@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
-import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -36,6 +35,8 @@ def _safe(value: object, limit: int = 1000) -> str:
 
 def build_task_alerts(snapshot, now: datetime) -> tuple[AgentAlert, ...]:
     """Build alerts from terminal task failures and leases that have expired."""
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("Monitor timestamps must be timezone-aware")
     current = now.astimezone(timezone.utc)
     expired_ids = set()
     for claim in snapshot.claims:
