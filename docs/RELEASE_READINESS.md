@@ -19,7 +19,7 @@ The seven seats are defined in `config/agent_roster.json`:
 6. Data Collection and Validation
 7. Research and Documentation
 
-A roster entry is a role definition and routing preference, not proof that an agent process is provisioned, has a valid free provider entitlement, or is currently working. The role contract currently implements only the engineering, auditor, and evidence-review permission classes. The other seats must be mapped to least-privilege permission classes before production dispatch; do not infer permissions from roster labels.
+A roster entry is a role definition and routing preference, not proof that an agent process is provisioned, has a valid free provider entitlement, or is currently working. The role contract now defines explicit least-privilege policy classes for all seven seats plus the separate auditor identity. These are policy primitives: production orchestration must still enforce them at every tool boundary and use isolated credentials; do not infer that a role label alone enforces access.
 
 ## Mandatory blockers before live activation
 
@@ -54,7 +54,7 @@ Capture run URLs, commit SHAs, PR URL, check names, review identity, ledger stat
 
 1. Finish the orchestration and isolation implementation.
 2. Validate all workflow permissions and protected environments.
-3. Run offline infrastructure E2E tests with a fake executor and mocked provider/GitHub boundaries.
+3. Run the network-restricted offline acceptance workflow with a fake executor and mocked provider/GitHub boundaries. This workflow uses a disposable Docker container with no runtime network, no secrets, no write token, a read-only root filesystem and bounded resources. It validates the offline integration path, not production provider dispatch or a cloud-hosted multi-tenant sandbox.
 4. Configure only verified zero-cost provider credentials and protected GitHub credentials.
 5. Run the controlled live acceptance task.
 6. Enable scheduled or recurring dispatch only after the acceptance evidence is reviewed and the owner explicitly authorizes activation.
@@ -65,7 +65,7 @@ Until all blockers are closed:
 - keep production dispatch disabled;
 - do not add provider keys or enable paid fallbacks;
 - do not claim background agents are active;
-- continue unit tests, static audits, offline simulations, and documentation;
+- continue unit tests, static audits, network-restricted offline simulations, and documentation;
 - preserve manual PR review and owner-controlled merge authority;
 - do not modify the football application or data-engine repositories while their work is paused.
 
