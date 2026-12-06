@@ -34,7 +34,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_EVENT_PATH: ${{ github.event_path }}
-          GITHUB_OUTPUT: ${{ github.output }}
         run: python -m openfooty_agents.coordinator.issue_intake
       - name: Confirm queued task
         if: success()
