@@ -25,6 +25,7 @@ def event(body=None, title="[Agent Task] Audit provider routing", number=51):
         "repository": {"full_name": "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"},
         "issue": {
             "number": number,
+            "author_association": "OWNER",
             "title": title,
             "body": body if body is not None else (
                 "### Target repository\nOpenFooty-Data-Engine/football-prediction-app\n\n"
