@@ -39,6 +39,12 @@ class PatchExecutionTests(unittest.TestCase):
         )
         self.assertTrue(result.success)
         self.assertEqual(result.changed_paths, ("sample.py",))
+        self.assertEqual(result.base_sha, subprocess.run(
+            ("git", "rev-parse", "HEAD"), cwd=root, check=True,
+            capture_output=True, text=True,
+        ).stdout.strip())
+        self.assertEqual(len(result.patch_sha256), 64)
+        self.assertEqual(len(result.result_tree_sha), 40)
 
     def test_does_not_report_success_when_test_fails(self):
         root = self.checkout()
@@ -48,6 +54,15 @@ class PatchExecutionTests(unittest.TestCase):
         )
         self.assertFalse(result.success)
         self.assertIn("failed", result.failure)
+
+    def test_rejects_test_commands_that_modify_the_checkout(self):
+        root = self.checkout()
+        result = execute_patch_in_checkout(
+            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            trusted_test_commands=[("python", "-c", "from pathlib import Path; Path('sample.py').write_text('tampered')")],
+        )
+        self.assertFalse(result.success)
+        self.assertIn("modified", result.failure)
 
     def test_requires_trusted_test_command(self):
         root = self.checkout()
