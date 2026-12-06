@@ -28,11 +28,12 @@ The router intentionally does not silently reinterpret specialized IDs as ordina
 
 ## Quota handling
 
-A model returning HTTP 429 is currently conservatively marked unavailable until the next
-midnight in America/Los_Angeles, the documented Gemini RPD reset boundary.
-This avoids repeatedly probing an exhausted model. It may also temporarily
-skip a model whose 429 was caused by RPM/TPM; finer-grained retry-after and
-quota-dimension parsing remains a follow-up hardening item.
+HTTP 429 responses are inspected for quota metadata and the standard
+`Retry-After` header without exposing provider error bodies or credentials.
+An explicitly identified per-day/RPD limit is cooled down until midnight in
+America/Los_Angeles. Other 429s use the provider's retry delay, or 60 seconds
+when absent, capped at one hour. This prevents a short RPM/TPM limit from
+silencing a model for the rest of the day.
 
 `QuotaLedger` supports local JSON for isolated tests. Production task-aware
 Gemini calls use `GitHubQuotaLedger`, which stores cooldowns in the private
