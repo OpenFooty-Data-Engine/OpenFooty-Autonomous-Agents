@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import base64
+import unittest
+from unittest.mock import patch
+
+from openfooty_agents.coordinator.ledger import LedgerSnapshot, encode_snapshot
+from openfooty_agents.integrations.github_ledger import (
+    DEFAULT_BRANCH,
+    DEFAULT_PATH,
+    DEFAULT_REPOSITORY,
+    GitHubContentsLedgerStore,
+    LedgerConflictError,
+    LedgerStoreError,
+)
+
+
+class GitHubContentsLedgerStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.store = GitHubContentsLedgerStore(token="test-token")
+        self.snapshot = LedgerSnapshot(tasks=())
+
+    def test_load_decodes_valid_snapshot_and_uses_blob_sha(self):
+        encoded = base64.b64encode(encode_snapshot(self.snapshot).encode()).decode()
+        with patch.object(self.store, "_request", return_value={
+            "type": "file",
+            "content": encoded,
+            "sha": "blob-sha",
+        }) as request:
+            version = self.store.load()
+        self.assertEqual(version.snapshot, self.snapshot)
+        self.assertEqual(version.blob_sha, "blob-sha")
+        self.assertIsNone(version.commit_sha)
+        request.assert_called_once_with("GET")
+
+    def test_save_requires_expected_blob_sha_and_returns_new_version(self):
+        with patch.object(self.store, "_request", return_value={
+            "content": {"sha": "new-blob-sha"},
+            "commit": {"sha": "new-commit-sha"},
+        }) as request:
+            version = self.store.save(self.snapshot, "old-blob-sha")
+        self.assertEqual(version.blob_sha, "new-blob-sha")
+        self.assertEqual(version.commit_sha, "new-commit-sha")
+        body = request.call_args.args[1]
+        self.assertEqual(body["sha"], "old-blob-sha")
+        self.assertEqual(body["branch"], DEFAULT_BRANCH)
+        self.assertEqual(
+            base64.b64decode(body["content"]).decode(),
+            encode_snapshot(self.snapshot),
+        )
+
+    def test_save_rejects_missing_expected_sha(self):
+        with self.assertRaises(ValueError):
+            self.store.save(self.snapshot, "")
+
+    def test_conflict_is_not_silently_retried(self):
+        with patch.object(self.store, "_request", side_effect=LedgerConflictError("conflict")) as request:
+            with self.assertRaises(LedgerConflictError):
+                self.store.save(self.snapshot, "old-blob-sha")
+        request.assert_called_once()
+
+    def test_restricts_storage_to_private_central_repository(self):
+        with self.assertRaises(ValueError):
+            GitHubContentsLedgerStore(token="test-token", repository="someone/other-repo")
+
+    def test_token_is_required(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(ValueError):
+                GitHubContentsLedgerStore(token="")
+
+    def test_load_rejects_malformed_stored_ledger(self):
+        encoded = base64.b64encode(b'{"version":99,"tasks":[],"claims":[]}').decode()
+        with patch.object(self.store, "_request", return_value={
+            "type": "file", "content": encoded, "sha": "blob-sha"
+        }):
+            with self.assertRaises(LedgerStoreError):
+                self.store.load()
+
+
+if __name__ == "__main__":
+    unittest.main()
