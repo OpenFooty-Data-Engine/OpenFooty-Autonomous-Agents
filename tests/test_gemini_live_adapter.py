@@ -13,7 +13,7 @@ FREE_ENV = {
     "GEMINI_API_KEY": "test-key",
     "GEMINI_ZERO_COST_CONFIRMED": "true",
     "GEMINI_FREE_MODELS": (
-        "gemini-4-live,gemini-3.8-live,gemini-3.8-live-extended-thinking"
+        "gemini-3.8-live,gemini-3.8-live-extended-thinking"
     ),
 }
 
@@ -69,7 +69,7 @@ class GeminiLiveAdapterTests(unittest.TestCase):
             client=client,
             environ=FREE_ENV,
         ))
-        self.assertEqual(result.model, "gemini-4-live")
+        self.assertEqual(result.model, "gemini-3.8-live-extended-thinking")
         self.assertEqual(result.text, "Hello from Live")
         self.assertEqual(session.sent, [{"text": "Summarize current status"}])
         self.assertEqual(client.aio.live.kwargs["config"]["response_modalities"], ["TEXT"])
@@ -79,6 +79,14 @@ class GeminiLiveAdapterTests(unittest.TestCase):
             asyncio.run(generate_live_text(
                 "hello", model="gemini-4-live",
                 environ={**FREE_ENV, "GEMINI_FREE_MODELS": "gemini-3.8-flash"},
+            ))
+        self.assertEqual(caught.exception.kind, FailureKind.CONFIGURATION)
+
+    def test_rejects_unverified_gemini_4_live_identifier(self):
+        with self.assertRaises(ProviderError) as caught:
+            asyncio.run(generate_live_text(
+                "hello", model="gemini-4-live",
+                environ=FREE_ENV,
             ))
         self.assertEqual(caught.exception.kind, FailureKind.CONFIGURATION)
 
