@@ -137,6 +137,7 @@ def dispatch_once(
     now: datetime,
     lease_seconds: int = 900,
     clock: Callable[[], datetime] | None = None,
+    heartbeat_interval_seconds: int | None = None,
 ) -> DispatchResult:
     """Recover stale claims, claim one ready task, execute it, and persist its result.
 
@@ -147,6 +148,11 @@ def dispatch_once(
     """
     if not callable(executor):
         raise TypeError("A callable task executor is required")
+    if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or lease_seconds < 2:
+        raise ValueError("Lease duration must be at least two seconds for safe heartbeats")
+    heartbeat_interval = heartbeat_interval_seconds
+    if heartbeat_interval is None:
+        heartbeat_interval = max(1, min(300, lease_seconds // 3))
     version = store.load()
     snapshot = version.snapshot
 
@@ -177,7 +183,11 @@ def dispatch_once(
     claimed_task = next(item for item in claimed.tasks if item.task_id == task.task_id)
 
     try:
-        outcome = executor(claimed_task)
+        heartbeat_executor = LeaseHeartbeatExecutor(
+            store, executor, owner=owner, lease_seconds=lease_seconds,
+            heartbeat_interval_seconds=heartbeat_interval, clock=clock,
+        )
+        outcome = heartbeat_executor(claimed_task)
         if not isinstance(outcome, ExecutionOutcome) or not isinstance(outcome.success, bool):
             outcome = ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, "Executor returned an invalid outcome")
     except Exception as exc:  # noqa: BLE001 - convert safely; never persist exception text
@@ -201,23 +211,35 @@ def dispatch_once(
 
     finished_at = (clock or (lambda: datetime.now(timezone.utc)))()
     if outcome.success:
-        settled = finish_task(
-            latest.snapshot, task.task_id, owner, finished_at, success=True
-        )
+        try:
+            settled = finish_task(
+                latest.snapshot, task.task_id, owner, finished_at, success=True
+            )
+        except ValueError:
+            return DispatchResult(
+                "lease_lost", task.task_id, owner,
+                "Execution ended after the durable lease expired; result was not settled",
+            )
         status = "completed"
     else:
         try:
             failure = FailureKind(outcome.failure_kind)
         except (TypeError, ValueError):
             failure = FailureKind.UNKNOWN
-        released = finish_task(
-            latest.snapshot,
-            task.task_id,
-            owner,
-            finished_at,
-            success=False,
-            error=f"Executor failed ({failure.value})",
-        )
+        try:
+            released = finish_task(
+                latest.snapshot,
+                task.task_id,
+                owner,
+                finished_at,
+                success=False,
+                error=f"Executor failed ({failure.value})",
+            )
+        except ValueError:
+            return DispatchResult(
+                "lease_lost", task.task_id, owner,
+                "Execution ended after the durable lease expired; failure was not settled",
+            )
         tasks = {item.task_id: item for item in released.tasks}
         failed_task = apply_failure(
             tasks[task.task_id],
