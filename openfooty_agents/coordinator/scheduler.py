@@ -10,6 +10,7 @@ from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
 
 _SCAN_ID = re.compile(r"^[0-9a-f]{64}$")
+_COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
 class TaskStatus(str, Enum):
@@ -45,6 +46,7 @@ class Task:
     checkpoint: str = ""
     last_error: str = ""
     reconnaissance_sha: str = ""
+    reconnaissance_base_sha: str = ""
     repair_of: str | None = None
 
 
@@ -65,10 +67,17 @@ def validate_task(task: Task) -> None:
         raise ValueError("Task retry counters are invalid")
     if not isinstance(task.status, TaskStatus):
         raise ValueError("Task status must be a valid TaskStatus")
-    if task.status is TaskStatus.RUNNING and not _SCAN_ID.fullmatch(task.reconnaissance_sha):
-        raise ValueError("A completed repository reconnaissance scan is required before work can run")
+    if task.status is TaskStatus.RUNNING and (
+        not _SCAN_ID.fullmatch(task.reconnaissance_sha)
+        or not _COMMIT_SHA.fullmatch(task.reconnaissance_base_sha)
+    ):
+        raise ValueError("A repository reconnaissance scan bound to a commit is required before work can run")
     if task.reconnaissance_sha and not _SCAN_ID.fullmatch(task.reconnaissance_sha):
         raise ValueError("Reconnaissance scan ID must be a full SHA-256 digest")
+    if task.reconnaissance_base_sha and not _COMMIT_SHA.fullmatch(task.reconnaissance_base_sha):
+        raise ValueError("Reconnaissance base must be a full Git commit SHA")
+    if bool(task.reconnaissance_sha) != bool(task.reconnaissance_base_sha):
+        raise ValueError("Reconnaissance scan ID and base commit must be stored together")
     if task.owner is not None and (not isinstance(task.owner, str) or not task.owner.strip()):
         raise ValueError("Task owner must be non-empty when assigned")
     if task.repair_of is not None and (not isinstance(task.repair_of, str) or not task.repair_of.strip() or task.repair_of == task.task_id):
@@ -181,11 +190,13 @@ def checkpoint_task(task: Task, checkpoint: str, owner: str | None = None) -> Ta
     return replace(task, checkpoint=checkpoint[:1000], owner=owner or task.owner)
 
 
-def attach_reconnaissance(task: Task, scan_id: str) -> Task:
-    """Attach a completed repository scan to a queued task before claiming it."""
+def attach_reconnaissance(task: Task, scan_id: str, base_sha: str) -> Task:
+    """Attach a completed scan and exact repository commit to a queued task."""
     validate_task(task)
     if task.status is not TaskStatus.QUEUED:
         raise ValueError("Reconnaissance can only be attached before a task is claimed")
     if not isinstance(scan_id, str) or not _SCAN_ID.fullmatch(scan_id):
         raise ValueError("A full SHA-256 reconnaissance scan ID is required")
-    return replace(task, reconnaissance_sha=scan_id)
+    if not isinstance(base_sha, str) or not _COMMIT_SHA.fullmatch(base_sha):
+        raise ValueError("A full Git commit SHA is required for reconnaissance")
+    return replace(task, reconnaissance_sha=scan_id, reconnaissance_base_sha=base_sha)
