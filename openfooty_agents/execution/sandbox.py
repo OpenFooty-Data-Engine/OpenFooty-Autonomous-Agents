@@ -122,6 +122,10 @@ def execute_patch_in_checkout(
         changed = _changed_paths(root, env)
         if not changed or set(changed) - set(allowed_paths):
             return ExecutionResult(False, changed, (), "Applied patch changed paths outside the task allowlist")
+        # Freeze the exact staged tree that the trusted checks are about to test.
+        tree_before_tests = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
+        if tree_before_tests.returncode or not re.fullmatch(r"[0-9a-f]{40}", tree_before_tests.stdout.strip()):
+            return ExecutionResult(False, changed, (), "Could not capture the pre-test Git tree")
         checks: list[CheckResult] = []
         for command in trusted_test_commands:
             argv = tuple(command)
@@ -143,6 +147,8 @@ def execute_patch_in_checkout(
         tree = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
         if tree.returncode or not re.fullmatch(r"[0-9a-f]{40}", tree.stdout.strip()):
             return ExecutionResult(False, changed, tuple(checks), "Could not verify tested Git tree")
+        if tree.stdout.strip() != tree_before_tests.stdout.strip():
+            return ExecutionResult(False, final_changed, tuple(checks), "Tests modified the staged Git tree")
         return ExecutionResult(
             True, changed, tuple(checks), "", base.stdout.strip(),
             patch_sha256, tree.stdout.strip(),
