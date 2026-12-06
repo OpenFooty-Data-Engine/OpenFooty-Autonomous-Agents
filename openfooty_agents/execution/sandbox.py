@@ -88,14 +88,16 @@ def execute_patch_in_checkout(
         raise ValueError("Execution requires an existing Git checkout")
     with tempfile.TemporaryDirectory(prefix="openfooty-agent-home-") as home:
         env = _safe_environment(home)
-        status = _run(("git", "status", "--porcelain", "--untracked-files=no"), cwd=root, timeout=20, env=env)
+        status = _run(("git", "status", "--porcelain", "--untracked-files=all"), cwd=root, timeout=20, env=env)
         if status.returncode or status.stdout.strip():
             raise ValueError("Checkout must have a clean tracked working tree")
-        patch_check = _run(("git", "apply", "--check", "--whitespace=error", "-"), cwd=root,
-                           timeout=30, env=env)
-        # Supply patch via a second, explicit stdin-capable invocation below.
-        if patch_check.returncode == 0:
-            raise RuntimeError("Patch validation unexpectedly ran without patch input")
+        patch_check = subprocess.run(
+            ("git", "apply", "--check", "--whitespace=error", "-"), cwd=str(root), env=env,
+            input=proposal.patch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
+        )
+        if patch_check.returncode:
+            return ExecutionResult(False, (), (), "Patch failed git apply --check")
         applied = subprocess.run(
             ("git", "apply", "--whitespace=error", "-"), cwd=str(root), env=env,
             input=proposal.patch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
