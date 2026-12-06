@@ -24,11 +24,17 @@ can be enabled.
 The worker must run in the central private repository with the shared
 `openfooty-central-task-ledger` concurrency group and
 `cancel-in-progress: false`. A worker run should use a lease longer than the
-provider request timeout. Long-running execution must call the new `renew_claim` primitive from a
-heartbeat controller. Renewal is accepted only for the same owner while the
-lease is still live; it cannot resurrect an expired claim. The caller must
-persist each renewal with CAS and reload/reconcile conflicts rather than blindly
-retrying. This primitive is not itself a background heartbeat scheduler.
+provider request timeout. Long-running execution can use `LeaseHeartbeatExecutor` from
+`openfooty_agents.coordinator.worker` to run a background heartbeat while the
+injected executor is active. It periodically reloads the ledger, renews only the
+same owner's still-live claim, and persists with the exact loaded blob SHA. It
+stops and joins the heartbeat thread before task settlement, preventing a
+heartbeat write from racing the final result write. A heartbeat/CAS failure
+invalidates the executor's result; the worker does not mark that task complete.
+The underlying `renew_claim` primitive cannot resurrect an expired claim. The
+caller must still serialize ledger writers with the documented Actions
+concurrency group; conflicts are surfaced, never blindly retried.
 
 Tests cover success, bounded transient retry, quota blocking, missing
-reconnaissance and secret-safe exception handling.
+reconnaissance, secret-safe exception handling, live heartbeat renewal and
+failure-safe settlement.
