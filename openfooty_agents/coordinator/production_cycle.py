@@ -368,8 +368,12 @@ def main(argv: list[str] | None = None) -> int:
     if not read_token or not github_token:
         print(json.dumps({"ok": False, "error": "required_github_credentials_missing"}))
         return 2
-    if read_token == publisher_token and publisher_token:
-        print(json.dumps({"ok": False, "error": "read_and_publish_credentials_must_be_separate"}))
+    if (
+        (publisher_token and publisher_token == read_token)
+        or publisher_token == github_token
+        or read_token == github_token
+    ):
+        print(json.dumps({"ok": False, "error": "ledger_read_and_publish_credentials_must_be_separate"}))
         return 2
     try:
         store = GitHubContentsLedgerStore(token=github_token)
