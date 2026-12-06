@@ -12,6 +12,7 @@ from openfooty_agents.coordinator.worker import (
     ExecutionOutcome, LeaseHeartbeatExecutor, dispatch_once,
 )
 from openfooty_agents.providers.routing import FailureKind
+from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint, reconcile_review_once
 
 
 NOW = datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc)
@@ -81,6 +82,51 @@ class DispatchOnceTests(unittest.TestCase):
         result = dispatch_once(store, lambda task: ExecutionOutcome(True), owner="worker-a", now=NOW, clock=lambda: NOW)
         self.assertEqual(result.status, "queued")
         self.assertNotEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
+
+    def test_published_pr_waits_for_review_then_reconciles_exact_head(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(),)))
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository="OpenFooty-Data-Engine/football-prediction-app",
+            pull_request=42, tested_base_sha="a" * 40, tested_tree_sha="c" * 40,
+            required_checks=("unit-tests", "handoff-action-smoke"),
+            auditor_logins=("trusted-auditor",),
+        ))
+        dispatched = dispatch_once(
+            store, lambda task: ExecutionOutcome(False, awaiting_review=True, checkpoint=checkpoint),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(dispatched.status, "awaiting_review")
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.AWAITING_REVIEW)
+        self.assertFalse(store.snapshot.claims)
+
+        class Reader:
+            def read(self, **kwargs):
+                return valid_completion()
+
+        reconciled = reconcile_review_once(store, Reader())
+        self.assertEqual(reconciled.completed_task_ids, ("task-1",))
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
+        self.assertEqual(store.snapshot.tasks[0].checkpoint, "")
+
+    def test_review_reconciliation_keeps_task_pending_without_approval(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(),)))
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository="OpenFooty-Data-Engine/football-prediction-app",
+            pull_request=42, tested_base_sha="a" * 40, tested_tree_sha="c" * 40,
+            required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+        ))
+        dispatch_once(
+            store, lambda task: ExecutionOutcome(False, awaiting_review=True, checkpoint=checkpoint),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        evidence = replace(valid_completion(),
+            independent_review=IndependentReview("", "", "", ""))
+        class Reader:
+            def read(self, **kwargs):
+                return evidence
+        reconciled = reconcile_review_once(store, Reader())
+        self.assertEqual(reconciled.pending_task_ids, ("task-1",))
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.AWAITING_REVIEW)
 
     def test_transient_failure_is_requeued_with_bounded_attempt(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
