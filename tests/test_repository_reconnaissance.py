@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import subprocess
 
 from openfooty_agents.recon.scanner import scan_repository
 
@@ -45,6 +46,27 @@ class RepositoryReconnaissanceTests(unittest.TestCase):
             paths = [item["path"] for item in scan_repository(root)["inventory"]]
             self.assertEqual(paths, ["src/main.py"])
 
+
+
+    def test_scan_binds_sanitized_github_repository_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", str(root), "config", "user.email", "test@example.invalid"], check=True)
+            (root / "README.md").write_text("# Repo\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(root), "add", "README.md"], check=True)
+            subprocess.run(["git", "-C", str(root), "commit", "-qm", "initial"], check=True)
+            subprocess.run([
+                "git", "-C", str(root), "remote", "add", "origin",
+                "https://agent-user:secret-token@github.com/OpenFooty-Data-Engine/football-prediction-app.git",
+            ], check=True)
+            report = scan_repository(root)
+            encoded = json.dumps(report)
+            self.assertEqual(report["repository"], "OpenFooty-Data-Engine/football-prediction-app")
+            self.assertEqual(len(report["git"]["head_sha"]), 40)
+            self.assertNotIn("secret-token", encoded)
+            self.assertNotIn("agent-user", encoded)
 
 if __name__ == "__main__":
     unittest.main()
