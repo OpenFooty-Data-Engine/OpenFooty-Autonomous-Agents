@@ -1,0 +1,84 @@
+name: Controlled Live Provider Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: One provider only; no automatic fallback
+        required: true
+        type: choice
+        options:
+          - gemini
+          - groq
+          - nvidia
+          - cloudflare
+      confirm_live_call:
+        description: I verified this exact account/model cannot incur charges
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: controlled-live-provider-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke-test:
+    if: inputs.confirm_live_call == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    env:
+      LIVE_PROVIDER: ${{ inputs.provider }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+      GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GROQ_MODEL: ${{ secrets.GROQ_MODEL }}
+      GROQ_ZERO_COST_CONFIRMED: ${{ secrets.GROQ_ZERO_COST_CONFIRMED }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
+      NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL }}
+      CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED }}
+    steps:
+      - name: Checkout runtime
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Make exactly one bounded provider call
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from openfooty_agents.providers.http_adapters import generate, load_provider_config
+
+          provider = os.environ["LIVE_PROVIDER"]
+          config = load_provider_config(provider)
+          response = generate(
+              provider,
+              "Reply with exactly: OPENFOOTY_PROVIDER_SMOKE_OK",
+              config=config,
+              timeout_seconds=30,
+              max_tokens=64,
+          )
+          print(json.dumps({
+              "status": "success",
+              "provider": response.provider,
+              "model": response.model,
+              "response_characters": len(response.text),
+              "response_content_logged": False,
+              "fallback_used": False,
+              "repository_write_performed": False,
+          }, sort_keys=True))
+          PY
