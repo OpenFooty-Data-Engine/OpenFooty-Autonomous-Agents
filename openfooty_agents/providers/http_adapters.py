@@ -131,17 +131,17 @@ def generate(
         raise ValueError("Timeout and token limit must be positive integers")
 
     if name == "gemini":
-        url = "https://generativelanguage.googleapis.com/v1beta/models/" + quote(selected.model, safe="") + ":generateContent?" + urlencode({"key": selected.api_key})
+        url = "https://generativelanguage.googleapis.com/v1beta/models/" + quote(selected.model, safe="") + ":generateContent"
         payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"maxOutputTokens": max_tokens}}
-        headers = {}
+        headers = {"x-goog-api-key": selected.api_key}
     elif name == "cloudflare":
         url = (
             "https://api.cloudflare.com/client/v4/accounts/"
             + quote(selected.account_id or "", safe="")
             + "/ai/run/"
-            + quote(selected.model, safe="")
+            + quote(selected.model, safe="/:@")
         )
-        payload = {"prompt": prompt, "max_tokens": max_tokens}
+        payload = {"messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens}
         headers = {"Authorization": f"Bearer {selected.api_key}"}
     else:
         url = (selected.base_url or "").rstrip("/") + "/chat/completions"
