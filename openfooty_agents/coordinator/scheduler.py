@@ -3,10 +3,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import Enum
+import re
 from typing import Iterable
 
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
+
+_SCAN_ID = re.compile(r"^[0-9a-f]{64}$")
 
 
 class TaskStatus(str, Enum):
@@ -40,6 +43,7 @@ class Task:
     max_attempts: int = 3
     checkpoint: str = ""
     last_error: str = ""
+    reconnaissance_sha: str = ""
 
 
 def validate_task(task: Task) -> None:
@@ -59,6 +63,10 @@ def validate_task(task: Task) -> None:
         raise ValueError("Task retry counters are invalid")
     if not isinstance(task.status, TaskStatus):
         raise ValueError("Task status must be a valid TaskStatus")
+    if task.status is TaskStatus.RUNNING and not _SCAN_ID.fullmatch(task.reconnaissance_sha):
+        raise ValueError("A completed repository reconnaissance scan is required before work can run")
+    if task.reconnaissance_sha and not _SCAN_ID.fullmatch(task.reconnaissance_sha):
+        raise ValueError("Reconnaissance scan ID must be a full SHA-256 digest")
     if task.owner is not None and (not isinstance(task.owner, str) or not task.owner.strip()):
         raise ValueError("Task owner must be non-empty when assigned")
     item_ids = [item.item_id for item in task.work_items]
@@ -85,7 +93,7 @@ def validate_task(task: Task) -> None:
 
 
 def split_task(task: Task, max_items: int = 2) -> tuple[Task, ...]:
-    """Split only at explicit independent work-item boundaries."""
+    """Split only at explicitly independent work-item boundaries."""
     validate_task(task)
     if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 1:
         raise ValueError("max_items must be a positive integer")
@@ -167,3 +175,13 @@ def checkpoint_task(task: Task, checkpoint: str, owner: str | None = None) -> Ta
     if not isinstance(checkpoint, str) or not checkpoint.strip():
         raise ValueError("A non-empty verified checkpoint is required")
     return replace(task, checkpoint=checkpoint[:1000], owner=owner or task.owner)
+
+
+def attach_reconnaissance(task: Task, scan_id: str) -> Task:
+    """Attach a completed repository scan to a queued task before claiming it."""
+    validate_task(task)
+    if task.status is not TaskStatus.QUEUED:
+        raise ValueError("Reconnaissance can only be attached before a task is claimed")
+    if not isinstance(scan_id, str) or not _SCAN_ID.fullmatch(scan_id):
+        raise ValueError("A full SHA-256 reconnaissance scan ID is required")
+    return replace(task, reconnaissance_sha=scan_id)
