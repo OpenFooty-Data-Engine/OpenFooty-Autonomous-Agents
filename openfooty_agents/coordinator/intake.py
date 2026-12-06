@@ -40,6 +40,8 @@ def parse_task_definition(raw: str) -> Task:
     optional = {"dependencies", "max_attempts"}
     if not isinstance(payload, dict) or not required.issubset(payload) or set(payload) - required - optional:
         raise ValueError("Task definition has missing or unsupported fields")
+    if any(not isinstance(payload[key], str) or not payload[key].strip() for key in ("task_id", "repository", "title")):
+        raise ValueError("Task identity, repository and title must be non-empty strings")
     if not isinstance(payload["work_items"], list) or not payload["work_items"]:
         raise ValueError("Task definition requires a non-empty work_items array")
     work_items = []
@@ -48,6 +50,8 @@ def parse_task_definition(raw: str) -> Task:
             "item_id", "title", "paths", "acceptance_criteria",
         }:
             raise ValueError("Every work item must use the strict work-item schema")
+        if any(not isinstance(item[key], str) or not item[key].strip() for key in ("item_id", "title")):
+            raise ValueError("Work-item identity and title must be non-empty strings")
         paths = item["paths"]
         criteria = item["acceptance_criteria"]
         if (
