@@ -17,6 +17,7 @@ from openfooty_agents.providers.routing import FailureKind
 
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 SCAN = "a" * 64
+SCAN_BASE = "b" * 40
 REPOSITORY = "OpenFooty-Data-Engine/football-prediction-app"
 
 
@@ -45,8 +46,22 @@ def task(task_id, priority, status=TaskStatus.QUEUED, checkpoint=""):
         work_items=(WorkItem(f"{task_id}-item", "Inspect bounded scope", (f"{task_id}.py",), ("Tests pass",)),),
         acceptance_criteria=("Verified evidence",),
     )
-    scanned = attach_reconnaissance(item, SCAN)
+    scanned = attach_reconnaissance(item, SCAN, SCAN_BASE)
     return replace(scanned, status=status, checkpoint=checkpoint)
+
+
+def scan_report(repository=REPOSITORY, scan_id=SCAN, head_sha=SCAN_BASE):
+    return {
+        "repository": repository,
+        "scan_id": scan_id,
+        "git": {"head_sha": head_sha, "working_tree_status": ""},
+        "scan_policy": {
+            "read_only": True,
+            "repository_code_executed": False,
+            "secret_file_contents_read": False,
+        },
+        "inventory_truncated": False,
+    }
 
 
 def checkpoint():
@@ -82,6 +97,10 @@ class RuntimeCycleTests(unittest.TestCase):
                 called.append("review")
                 return valid_evidence()
 
+        def scanner(selected):
+            called.append("scan")
+            return scan_report()
+
         def executor(selected):
             called.append("dispatch")
             self.assertEqual(selected.task_id, "task-next")
@@ -89,11 +108,11 @@ class RuntimeCycleTests(unittest.TestCase):
             return ExecutionOutcome(False, FailureKind.TRANSIENT, "temporary provider outage")
 
         result = run_cycle(
-            store, executor, Reader(), owner="worker-a", now=NOW, clock=lambda: NOW,
+            store, executor, Reader(), scanner, owner="worker-a", now=NOW, clock=lambda: NOW,
         )
         self.assertEqual(result.review.completed_task_ids, ("task-review",))
         self.assertEqual(result.dispatch.status, "queued")
-        self.assertEqual(called, ["review", "dispatch"])
+        self.assertEqual(called, ["review", "scan", "dispatch"])
 
     def test_pending_review_does_not_block_other_ready_work(self):
         waiting = task("task-review", 1, TaskStatus.AWAITING_REVIEW, checkpoint())
@@ -109,7 +128,7 @@ class RuntimeCycleTests(unittest.TestCase):
         result = run_cycle(
             store,
             lambda selected: (called.append(selected.task_id) or ExecutionOutcome(False, FailureKind.TRANSIENT)),
-            Reader(), owner="worker-a", now=NOW, clock=lambda: NOW,
+            Reader(), lambda selected: scan_report(), owner="worker-a", now=NOW, clock=lambda: NOW,
         )
         self.assertEqual(result.review.pending_task_ids, ("task-review",))
         self.assertEqual(result.dispatch.status, "queued")
@@ -126,7 +145,7 @@ class RuntimeCycleTests(unittest.TestCase):
 
         result = run_cycle(
             store, lambda _: self.fail("awaiting-review task must not be regenerated"),
-            Reader(), owner="worker-a", now=NOW, clock=lambda: NOW,
+            Reader(), lambda selected: self.fail("no queued task should be scanned"), owner="worker-a", now=NOW, clock=lambda: NOW,
         )
         self.assertEqual(result.review.completed_task_ids, ("task-review",))
         self.assertEqual(result.dispatch.status, "idle")
@@ -146,8 +165,58 @@ class RuntimeCycleTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "CAS conflict"):
             run_cycle(
                 store, lambda _: self.fail("must not dispatch after CAS conflict"),
-                Reader(), owner="worker-a", now=NOW, clock=lambda: NOW,
+                Reader(), lambda selected: self.fail("review conflict must stop before scanning"), owner="worker-a", now=NOW, clock=lambda: NOW,
             )
+
+
+
+    def test_unscanned_task_is_scanned_and_persisted_before_claim(self):
+        unscanned = replace(task("task-new", 1), reconnaissance_sha="", reconnaissance_base_sha="")
+        store = MemoryStore(LedgerSnapshot((unscanned,)))
+        seen = []
+
+        class Reader:
+            def read(self, **kwargs):
+                return valid_evidence()
+
+        def scanner(selected):
+            seen.append("scan")
+            return scan_report(scan_id="f" * 64, head_sha="e" * 40)
+
+        def executor(selected):
+            seen.append("dispatch")
+            self.assertEqual(selected.reconnaissance_sha, "f" * 64)
+            self.assertEqual(selected.reconnaissance_base_sha, "e" * 40)
+            return ExecutionOutcome(False, FailureKind.TRANSIENT)
+
+        result = run_cycle(
+            store, executor, Reader(), scanner,
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertTrue(result.reconnaissance.updated)
+        self.assertEqual(result.reconnaissance.base_sha, "e" * 40)
+        self.assertEqual(seen, ["scan", "dispatch"])
+
+    def test_wrong_repository_or_unsafe_scan_report_blocks_dispatch(self):
+        queued = task("task-new", 1)
+        store = MemoryStore(LedgerSnapshot((queued,)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return valid_evidence()
+
+        for bad_report in (
+            scan_report(repository="OpenFooty-Data-Engine/other-repo"),
+            {**scan_report(), "inventory_truncated": True},
+            {**scan_report(), "scan_policy": {"read_only": False}},
+            {**scan_report(), "git": {"head_sha": SCAN_BASE, "working_tree_status": " M src/a.py"}},
+        ):
+            with self.subTest(report=bad_report), self.assertRaises(ValueError):
+                run_cycle(
+                    store, lambda _: self.fail("unsafe scan must not dispatch"),
+                    Reader(), lambda selected: bad_report,
+                    owner="worker-a", now=NOW, clock=lambda: NOW,
+                )
 
 
 if __name__ == "__main__":
