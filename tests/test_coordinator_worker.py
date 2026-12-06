@@ -17,6 +17,7 @@ from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_
 
 NOW = datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc)
 SCAN = "a" * 64
+SCAN_BASE = "b" * 40
 
 
 def valid_completion():
@@ -61,7 +62,7 @@ def queued_task():
         work_items=(WorkItem("item-1", "Inspect one module", ("module.py",), ("Tests pass",)),),
         acceptance_criteria=("Verified result",),
     )
-    return attach_reconnaissance(task, SCAN)
+    return attach_reconnaissance(task, SCAN, SCAN_BASE)
 
 
 class DispatchOnceTests(unittest.TestCase):
