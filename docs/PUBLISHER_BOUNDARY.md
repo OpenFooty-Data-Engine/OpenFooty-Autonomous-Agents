@@ -19,11 +19,11 @@ A successful `ExecutionResult` binds:
 - successful trusted test command results;
 - the final staged Git tree SHA.
 
-The sandbox rechecks changed paths after tests and rejects test commands that modify the checkout. This prevents the publisher from accepting a tree different from the one that was tested.
+The sandbox records the staged Git tree before tests, then rechecks paths, unstaged changes and the exact staged tree after tests. It rejects even a test that modifies and re-stages a file, preventing the publisher from accepting a tree different from the one that was tested.
 
 ## Publisher contract
 
-`GitHubPullRequestPublisher.publish_draft`:
+`GitHubPullRequestPublisher.publish_pull_request`:
 - accepts only the two approved OpenFooty project repositories;
 - requires an exact `main` branch SHA and checks that the remote branch still points to it;
 - requires successful execution evidence, matching patch digest and exact changed-file set;
