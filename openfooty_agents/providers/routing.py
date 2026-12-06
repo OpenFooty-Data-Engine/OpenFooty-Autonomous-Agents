@@ -35,7 +35,7 @@ def classify_failure(status_code: int | None = None, message: str = "") -> Failu
     text = (message or "").casefold()
     if any(token in text for token in ("refusal", "safety policy", "blocked by safety")):
         return FailureKind.REFUSAL
-    if status_code in (401, 403) or any(token in text for token in ("permission denied", "unauthorized", "forbidden")):
+    if status_code in (401, 403, 410) or any(token in text for token in ("permission denied", "unauthorized", "forbidden", "public api endpoints access", "hosted inference access")):
         return FailureKind.PERMISSION
     if status_code == 429 or any(token in text for token in ("quota exhausted", "rate limit", "resource exhausted")):
         return FailureKind.QUOTA_EXHAUSTED
