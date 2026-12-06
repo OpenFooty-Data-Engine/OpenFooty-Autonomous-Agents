@@ -1,8 +1,8 @@
 """Narrow GitHub publisher, isolated from the patch/test execution process.
 
 The publisher accepts only successful sandbox evidence tied to the exact base
-commit, patch digest, changed paths and Git tree. It creates a draft PR and
-never approves, merges, or writes to the base branch.
+commit, patch digest, changed paths and Git tree. It creates a non-draft reviewable
+PR and never approves, merges, or writes to the base branch.
 """
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def _validate_path(path: str) -> bool:
 
 
 class GitHubPullRequestPublisher:
-    """Create a draft PR using a token held only by this separate publisher."""
+    """Create a reviewable PR using a token held only by this separate publisher."""
 
     def __init__(self, token: str, *, timeout_seconds: int = 20) -> None:
         if not isinstance(token, str) or not token.strip():
@@ -205,6 +205,15 @@ class GitHubPullRequestPublisher:
             raise
         number = pr.get("number")
         url = pr.get("html_url")
-        if isinstance(number, bool) or not isinstance(number, int) or number < 1 or not isinstance(url, str):
-            raise PublishError("GitHub returned an incomplete pull request response")
+        head = pr.get("head") or {}
+        base = pr.get("base") or {}
+        expected_url = f"https://github.com/{owner}/{name}/pull/{number}" if isinstance(number, int) and not isinstance(number, bool) else ""
+        if (
+            isinstance(number, bool) or not isinstance(number, int) or number < 1
+            or url != expected_url
+            or pr.get("state") != "open" or pr.get("draft") is not False
+            or head.get("ref") != branch_name or head.get("sha") != commit_sha
+            or base.get("ref") != base_branch or base.get("sha") != base_sha
+        ):
+            raise PublishError("GitHub PR response did not confirm the exact published head and base")
         return PublishedPullRequest(repository, branch_name, number, url, commit_sha, tree_sha)
