@@ -29,6 +29,7 @@ def event(body=None, title="[Agent Task] Audit provider routing", number=51):
             "title": title,
             "body": body if body is not None else (
                 "### Target repository\nOpenFooty-Data-Engine/football-prediction-app\n\n"
+                "### Agent seat\nengineering\n\n"
                 "### Priority\n2\n\n"
                 f"### Work items (JSON array)\n{WORK_ITEMS}\n\n"
                 "### Task acceptance criteria\n- No unapproved files changed\n- Tests pass\n\n"
