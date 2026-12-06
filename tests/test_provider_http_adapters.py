@@ -23,15 +23,37 @@ class ProviderAdapterTests(unittest.TestCase):
             load_provider_config("cloudflare", {
                 "CLOUDFLARE_API_TOKEN": "secret",
                 "CLOUDFLARE_MODEL": "@cf/model",
+                "CLOUDFLARE_ZERO_COST_CONFIRMED": "true",
             })
         cfg = load_provider_config("groq", {
             "GROQ_API_KEY": "secret",
             "GROQ_MODEL": "free-model",
+            "GROQ_ZERO_COST_CONFIRMED": "true",
         })
         self.assertEqual(cfg.base_url, "https://api.groq.com/openai/v1")
 
+
+    def test_provider_requires_explicit_zero_cost_confirmation(self):
+        with self.assertRaises(ProviderError):
+            load_provider_config("groq", {
+                "GROQ_API_KEY": "secret",
+                "GROQ_MODEL": "model",
+            })
+        with self.assertRaises(ProviderError):
+            generate(
+                "groq", "prompt",
+                config=ProviderConfig("groq", "secret", "model", base_url="https://example.test/v1"),
+            )
+
+    def test_unverified_zai_is_disabled_even_with_credentials(self):
+        with self.assertRaises(ProviderError):
+            load_provider_config("zai", {
+                "ZAI_API_KEY": "secret",
+                "ZAI_MODEL": "model",
+            })
+
     def test_gemini_request_shape_and_response(self):
-        cfg = ProviderConfig("gemini", "secret", "gemini-test")
+        cfg = ProviderConfig("gemini", "secret", "gemini-test", zero_cost_confirmed=True)
         with patch("openfooty_agents.providers.http_adapters._post", return_value={
             "candidates": [{"content": {"parts": [{"text": "Hello"}]}}]
         }) as post:
@@ -44,7 +66,7 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(args[1]["contents"][0]["parts"][0]["text"], "Say hello")
 
     def test_cloudflare_request_shape(self):
-        cfg = ProviderConfig("cloudflare", "secret", "@cf/model", account_id="account")
+        cfg = ProviderConfig("cloudflare", "secret", "@cf/model", account_id="account", zero_cost_confirmed=True)
         with patch("openfooty_agents.providers.http_adapters._post", return_value={
             "result": {"response": "Hello"}
         }) as post:
@@ -55,7 +77,7 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(post.call_args.args[1]["messages"][0]["content"], "Say hello")
 
     def test_openai_compatible_request_shape(self):
-        cfg = ProviderConfig("groq", "secret", "model", base_url="https://example.test/v1")
+        cfg = ProviderConfig("groq", "secret", "model", base_url="https://example.test/v1", zero_cost_confirmed=True)
         with patch("openfooty_agents.providers.http_adapters._post", return_value={
             "choices": [{"message": {"content": "Hello"}}]
         }) as post:
