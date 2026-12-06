@@ -74,22 +74,20 @@ This is a deliberate safety boundary, not a claim that the autonomous system is 
 
 ## Gemini Live model policy
 
-The Gemini Developer API pricing page lists Gemini 3.8 Live and Gemini 3.8
-Live Extended Thinking as free of charge on the Standard free tier. This means
-the listed token prices are zero while the project remains on that eligible
-free tier; it does not mean unlimited requests, unlimited concurrent sessions,
-or guaranteed capacity. Google applies model/project-specific rate limits and
-Live session concurrency quotas, and those limits may vary by project.
+The Gemini Developer API pricing page lists Gemini 4 Live, Gemini 3.8
+Live, and Gemini 3.8 Live Extended Thinking as free of charge on the Standard
+free tier. For Gemini 4 Live, Google's current free-tier rate-limit table lists
+65,000 tokens per minute and does not set fixed RPM or daily-request limits.
+That is a high-allowance route, not unlimited token throughput or guaranteed
+capacity. Model availability and actual capacity can vary by project.
 
-The only Live model IDs enabled by the router are
-`gemini-3.8-live` and `gemini-3.8-live-extended-thinking`. The previously
-configured `gemini-4-live` identifier is not verified in the official
-Gemini Developer API pricing catalogue and is rejected. Live models use the
-dedicated Gemini Live API adapter; they are not sent to generateContent and
-are not used as code-generation fallbacks. The owner-maintained
-`GEMINI_FREE_MODELS` allowlist and `GEMINI_ZERO_COST_CONFIRMED=true` remain
-mandatory. Any quota exhaustion pauses the model until its reset; paid
-overages, paid fallback, and automatic upgrades remain disabled.
+The router enables `gemini-4-live`, `gemini-3.8-live`, and
+`gemini-3.8-live-extended-thinking` only through the dedicated Gemini Live API
+adapter. They are not sent to generateContent and are not used as code-
+generation fallbacks. The owner-maintained `GEMINI_FREE_MODELS` allowlist and
+`GEMINI_ZERO_COST_CONFIRMED=true` remain mandatory. Quota exhaustion pauses
+the selected model; paid overages, paid fallback, and automatic upgrades remain
+disabled.
 
 Official references:
 - Gemini Developer API pricing: https://ai.google.dev/gemini-api/docs/pricing/
