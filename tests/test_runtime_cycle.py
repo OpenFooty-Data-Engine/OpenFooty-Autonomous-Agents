@@ -52,16 +52,16 @@ def task(task_id, priority, status=TaskStatus.QUEUED, checkpoint=""):
     return replace(scanned, status=status, checkpoint=checkpoint)
 
 
-def scan_report(repository=REPOSITORY, head_sha=SCAN_BASE, dirty=""):
+def scan_report(repository=REPOSITORY, head_sha=SCAN_BASE, dirty="", truncated=False, read_only=True):
     report = {
         "schema_version": 1,
         "repository_root_name": "football-prediction-app",
         "repository": repository,
         "git": {"head_sha": head_sha, "working_tree_status": dirty},
         "inventory": [],
-        "inventory_truncated": False,
+        "inventory_truncated": truncated,
         "scan_policy": {
-            "read_only": True,
+            "read_only": read_only,
             "repository_code_executed": False,
             "secret_file_contents_read": False,
         },
@@ -213,8 +213,8 @@ class RuntimeCycleTests(unittest.TestCase):
 
         for bad_report in (
             scan_report(repository="OpenFooty-Data-Engine/other-repo"),
-            {**scan_report(), "inventory_truncated": True},
-            {**scan_report(), "scan_policy": {"read_only": False}},
+            scan_report(truncated=True),
+            scan_report(read_only=False),
             {**scan_report(dirty=" M src/a.py")},
         ):
             with self.subTest(report=bad_report), self.assertRaises(ValueError):
