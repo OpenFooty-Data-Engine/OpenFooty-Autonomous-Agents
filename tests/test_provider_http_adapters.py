@@ -82,6 +82,45 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
         self.assertEqual(post.call_args.args[1]["messages"][0]["content"], "Say hello")
 
+    def test_cloudflare_glm_chat_completion_response_shape(self):
+        # GLM-4.7 Flash documents a chat-completions output under the
+        # Workers AI REST response's result field.
+        cfg = ProviderConfig("cloudflare", "secret", "@cf/zai-org/glm-4.7-flash", account_id="account", zero_cost_confirmed=True)
+        payload = {
+            "success": True,
+            "result": {
+                "id": "completion-id",
+                "object": "chat.completion",
+                "choices": [{
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "OPENFOOTY_PROVIDER_SMOKE_OK"},
+                    "finish_reason": "stop",
+                }],
+                "usage": {"prompt_tokens": 8, "completion_tokens": 4},
+            },
+            "errors": [],
+            "messages": [],
+        }
+        with patch.dict(os.environ, {"CLOUDFLARE_ZERO_COST_CONFIRMED": "true"}), patch(
+            "openfooty_agents.providers.http_adapters._post", return_value=payload
+        ):
+            result = generate("cloudflare", "Say hello", config=cfg)
+        self.assertEqual(result.text, "OPENFOOTY_PROVIDER_SMOKE_OK")
+
+    def test_cloudflare_legacy_response_shape_remains_supported(self):
+        result = _extract_text(
+            "cloudflare", "@cf/meta/llama-3.1-8b-instruct",
+            {"result": {"response": "Legacy response"}},
+        )
+        self.assertEqual(result.text, "Legacy response")
+
+    def test_cloudflare_unwrapped_chat_completion_is_supported(self):
+        result = _extract_text(
+            "cloudflare", "@cf/zai-org/glm-4.7-flash",
+            {"choices": [{"message": {"content": "Unwrapped response"}}]},
+        )
+        self.assertEqual(result.text, "Unwrapped response")
+
     def test_openai_compatible_request_shape(self):
         cfg = ProviderConfig("nvidia", "secret", "model", base_url="https://example.test/v1", zero_cost_confirmed=True)
         with patch.dict(os.environ, {"NVIDIA_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
