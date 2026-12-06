@@ -34,7 +34,7 @@ class IsolatedWorkerCommandTests(unittest.TestCase):
         self.assertIn("--cpus", command)
         self.assertNotIn("GITHUB_TOKEN", " ".join(command))
         self.assertNotIn("GEMINI_API_KEY", " ".join(command))
-        self.assertNotIn("OPENFOOTY_LEDGER_TOKEN", " ".join(command)
+        self.assertNotIn("OPENFOOTY_LEDGER_TOKEN", " ".join(command))
 
     def test_rejects_invalid_base_sha_and_missing_mounts(self):
         with tempfile.TemporaryDirectory() as directory:
