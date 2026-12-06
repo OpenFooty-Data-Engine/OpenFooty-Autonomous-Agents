@@ -119,7 +119,7 @@ def parse_json_output(content: str) -> dict | None:
     try:
         value = json.loads(candidate)
     except json.JSONDecodeError:
-        match = re.search(r"\\{.*\\}", candidate, flags=re.S)
+        match = re.search(r"\{.*\}", candidate, flags=re.S)
         if not match:
             return None
         try:
