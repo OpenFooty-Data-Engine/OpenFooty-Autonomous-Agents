@@ -64,6 +64,18 @@ class PatchExecutionTests(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertIn("modified", result.failure)
 
+    def test_rejects_tests_that_stage_tampered_file_contents(self):
+        root = self.checkout()
+        result = execute_patch_in_checkout(
+            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            trusted_test_commands=[(
+                "python", "-c",
+                "from pathlib import Path; import subprocess; Path('sample.py').write_text('VALUE = 3'); subprocess.run(['git', 'add', 'sample.py'], check=True)",
+            )],
+        )
+        self.assertFalse(result.success)
+        self.assertIn("staged Git tree", result.failure)
+
     def test_requires_trusted_test_command(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
