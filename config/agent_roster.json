@@ -193,6 +193,7 @@
       "must_block_paid_overage": true,
       "live_api": {
         "supported_models": [
+          "gemini-4-live",
           "gemini-3.8-live-extended-thinking",
           "gemini-3.8-live"
         ],
@@ -201,7 +202,7 @@
           "code-generation fallback",
           "bulk unattended task execution"
         ],
-        "quota_policy": "free-tier pricing is not unlimited capacity; respect project/model rate limits and concurrent session quotas"
+        "quota_policy": "free-tier pricing; Gemini 4 Live has 65,000 TPM with no fixed RPM/RPD set; respect token throughput, project controls and variable capacity"
       }
     },
     "cloudflare": {

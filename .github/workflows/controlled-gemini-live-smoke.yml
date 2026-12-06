@@ -8,6 +8,7 @@ on:
         required: true
         type: choice
         options:
+          - gemini-4-live
           - gemini-3.8-live-extended-thinking
           - gemini-3.8-live
       confirm_zero_cost:
