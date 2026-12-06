@@ -418,7 +418,13 @@ def main(argv: list[str] | None = None) -> int:
     read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "")
     publisher_token = os.environ.get("TARGET_REPOSITORY_PUBLISHER_TOKEN", "")
     github_token = os.environ.get("GITHUB_TOKEN", "")
-    policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "")
+    policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
+    if not policy_raw:
+        policy_path = Path(__file__).resolve().parents[2] / "config" / "runtime_policy.json"
+        try:
+            policy_raw = policy_path.read_text(encoding="utf-8")
+        except OSError:
+            policy_raw = ""
     image = os.environ.get("OPENFOOTY_EXECUTOR_IMAGE", "openfooty-agent-executor:runtime")
     owner = os.environ.get("GITHUB_RUN_ID", "manual-coordinator-cycle")
     if not read_token or not github_token:
