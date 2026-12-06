@@ -24,10 +24,16 @@ class ModelResponse:
 
 
 class ProviderError(RuntimeError):
-    def __init__(self, provider: str, kind: FailureKind, status_code: int | None = None):
+    def __init__(
+        self, provider: str, kind: FailureKind, status_code: int | None = None,
+        *, retry_after_seconds: float | None = None,
+        daily_quota_exhausted: bool = False,
+    ):
         self.provider = provider
         self.kind = kind
         self.status_code = status_code
+        self.retry_after_seconds = retry_after_seconds
+        self.daily_quota_exhausted = daily_quota_exhausted
         super().__init__(f"{provider} request failed ({kind.value})")
 
 
@@ -106,8 +112,51 @@ def _post(url: str, payload: dict, headers: dict[str, str], timeout: int) -> dic
         with urlopen(request, timeout=timeout) as response:
             result = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
-        # Never include exception body, URL, headers, or credential material.
-        raise ProviderError("provider", classify_failure(exc.code), exc.code) from None
+        # Parse only quota metadata and Retry-After. Never log or expose the
+        # provider body, URL, headers, or credential material.
+        body = ""
+        try:
+            body = exc.read(65536).decode("utf-8", errors="replace")
+        except (OSError, AttributeError):
+            pass
+        try:
+            error_payload = json.loads(body) if body else {}
+        except json.JSONDecodeError:
+            error_payload = {}
+
+        def strings(value):
+            if isinstance(value, str):
+                yield value
+            elif isinstance(value, dict):
+                for nested in value.values():
+                    yield from strings(nested)
+            elif isinstance(value, list):
+                for nested in value:
+                    yield from strings(nested)
+
+        metadata = " ".join(strings(error_payload)).casefold()
+        compact_metadata = metadata.replace("_", "").replace("-", "").replace(" ", "")
+        daily_exhausted = any(token in compact_metadata for token in (
+            "perday", "dailyquota", "requestsperday", "rpd",
+        ))
+        retry_after = None
+        header = exc.headers.get("Retry-After") if exc.headers else None
+        if header:
+            try:
+                retry_after = max(0.0, float(header))
+            except (TypeError, ValueError):
+                try:
+                    from email.utils import parsedate_to_datetime
+                    from datetime import datetime, timezone
+                    retry_time = parsedate_to_datetime(header)
+                    retry_after = max(0.0, (retry_time - datetime.now(timezone.utc)).total_seconds())
+                except (TypeError, ValueError, OverflowError):
+                    retry_after = None
+        raise ProviderError(
+            "provider", classify_failure(exc.code, metadata), exc.code,
+            retry_after_seconds=retry_after,
+            daily_quota_exhausted=daily_exhausted,
+        ) from None
     except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError):
         raise ProviderError("provider", FailureKind.TRANSIENT) from None
     if not isinstance(result, dict):
@@ -187,7 +236,11 @@ def generate(
         response = _post(url, payload, headers, timeout_seconds)
     except ProviderError as exc:
         if exc.provider == "provider":
-            raise ProviderError(name, exc.kind, exc.status_code) from None
+            raise ProviderError(
+                name, exc.kind, exc.status_code,
+                retry_after_seconds=exc.retry_after_seconds,
+                daily_quota_exhausted=exc.daily_quota_exhausted,
+            ) from None
         raise
     return _extract_text(name, selected.model, response)
 
