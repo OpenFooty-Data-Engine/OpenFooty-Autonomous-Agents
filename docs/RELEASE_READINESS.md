@@ -29,7 +29,7 @@ A roster entry is a role definition and routing preference, not proof that an ag
 4. **Trusted review identities:** configure the independent auditor allowlist in `OPENFOOTY_RUNTIME_POLICY_JSON`. A roster label or self-reported review is not an approval.
 5. **Free-tier verification:** confirm exact provider, model, region, account entitlement, quota, and overage controls before enabling a provider. Keep maximum spend at USD 0. A configured key alone does not prove a free entitlement. If none is verified, the system must remain paused.
 6. **Target repository policy:** configure `OPENFOOTY_RUNTIME_POLICY_JSON` with each target's required check names and trusted test command arrays; verify branch protections and GitHub App permissions. Test commands must come from owner-controlled policy, never task text or model output. The base worker includes Python, Git and pytest; any additional project dependencies must be supplied through a separately reviewed, credential-free dependency image/bundle before live execution. Keep existing project workflows enabled during migration.
-7. **Operational monitoring:** add alerts for expired leases, ledger conflicts, quota pauses, failed repair children, stale PR evidence, and stalled tasks. Human escalation must be available.
+7. **Operational monitoring:** `agent-health-monitor.yml` now checks the ledger every 30 minutes and creates/updates central GitHub issues for blocked tasks, exhausted retries and expired leases. It also opens an issue when the coordinator workflow fails (including ledger conflicts or provider/runtime errors). Task alerts close when the task is no longer in an alert state; a human-closed alert is treated as acknowledged and is not reopened automatically. Stale review checkpoints and repair-child lineage still need richer timestamps/monitoring.
 
 ## Offline lifecycle integration coverage
 
@@ -156,3 +156,10 @@ They must not be the same credential. The central Actions `GITHUB_TOKEN`
 needs Contents write only for the central ledger. Provider secrets and
 zero-cost confirmation are configured separately after entitlement checks.
 No secret value belongs in this repository or in task/model context.
+
+## Agent health alerts
+
+The monitor needs central `GITHUB_TOKEN` permissions `contents: read` and
+`issues: write`. It does not require target repository tokens or model API
+keys. Alert issues use the `[Agent Alert]` title prefix, so they are not
+accepted by the task-intake workflow, which only accepts `[Agent Task]`.
