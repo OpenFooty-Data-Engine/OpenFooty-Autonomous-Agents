@@ -9,6 +9,7 @@ from openfooty_agents.providers.http_adapters import (
     ProviderError,
     _extract_text,
     generate,
+    generate_with_fallback,
     load_provider_config,
 )
 from openfooty_agents.providers.routing import FailureKind
