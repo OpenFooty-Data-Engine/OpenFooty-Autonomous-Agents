@@ -18,7 +18,7 @@ The text candidate list includes Gemini 3.8 Flash, Gemini 3.6 Flash, Gemma 4 31B
 
 ## Entries in the owner's configured list that are not text-generation candidates
 
-- `gemini-4-live`, `gemini-3.8-live`, and `gemini-3.8-live-extended-thinking`: valid Live API models with Free-tier input/output pricing listed by Google. They require a dedicated Live API adapter and are only candidates for the `live_audio` profile; they are never fallback choices for ordinary text calls. Free pricing does not mean unlimited throughput: check the active project’s model-specific rate limits in AI Studio.
+- `gemini-4-live`, `gemini-3.8-live`, and `gemini-3.8-live-extended-thinking`: valid Live API models with Free-tier input/output pricing listed by Google. They require a dedicated Live API adapter and are only candidates for the `live_audio` profile; they are never fallback choices for ordinary text calls. For Gemini 4 Live, Google's published Free-tier standard interactive limits currently show RPM not set, TPM 65,000, and RPD not set. This means no published request-per-minute or request-per-day cap in that table, not infinite token throughput: the 65,000 TPM limit still applies, active project limits take precedence, and Google notes actual capacity can vary. Check the active project’s model-specific rate limits in AI Studio.
 - `gemini-embedding-001` and `gemini-embedding-2`: embedding models, not text-generation models. Gemini's pricing page lists free standard input, but they require a dedicated embedding adapter and task profile.
 - `antigravity-preview-09-2026`: a managed-agent identifier for the Interactions API, not a `generateContent` model ID.
 - `lyria-realtime-exp`: specialized real-time music-generation model, not a coding/reasoning text model.
