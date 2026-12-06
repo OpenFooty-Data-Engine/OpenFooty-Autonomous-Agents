@@ -6,6 +6,7 @@ Central control plane and shared runtime for autonomous agents serving the OpenF
 
 This repository owns reusable agent infrastructure:
 - task intake, prioritisation, deduplication and bounded task dispatch;
+- mandatory, safe repository reconnaissance before any task is claimed;
 - provider/model adapters, quota-aware routing and retry classification;
 - engineering, independent-auditor, evidence-review and recovery role contracts;
 - immutable handoff/evidence schemas and validation utilities;
@@ -15,6 +16,20 @@ This repository owns reusable agent infrastructure:
 The project repositories remain the source of truth for football-domain code, data, tests and deployment:
 - `OpenFooty-Data-Engine/football-prediction-app`
 - `OpenFooty-Data-Engine/OpenFooty-Data-Engine`
+
+## Mandatory pre-task reconnaissance
+
+Every agent must scan the exact target repository and commit before claiming or editing work. The scanner inventories project structure, safe instructions, manifests, tests, workflows, recent commits and working-tree status without executing project code or reading secret contents. Agents must inspect relevant source files after reading the scan report.
+
+Run:
+
+```bash
+python -m openfooty_agents.recon.scanner /path/to/checked-out/repository --output artifacts/repository-reconnaissance.json
+```
+
+Attach the resulting SHA-256 `scan_id` to the queued task using `attach_reconnaissance(task, scan_id)`. The durable ledger rejects a RUNNING task without this evidence. Repeat the scan if the target commit changes before work begins.
+
+See [Mandatory repository reconnaissance](docs/REPOSITORY_RECONNAISSANCE.md) for the required agent report and safety boundaries.
 
 ## Migration safety
 
@@ -27,7 +42,8 @@ All agent changes must use small, reviewable pull requests. Agents may propose c
 ## Initial structure
 
 - `openfooty_agents/contracts/`: shared role and handoff policy.
-- `openfooty_agents/coordinator/`: task scheduling and recovery.
+- `openfooty_agents/coordinator/`: task scheduling, reconnaissance gate and recovery.
+- `openfooty_agents/recon/`: bounded read-only repository scanner.
 - `openfooty_agents/providers/`: model/provider adapters and routing.
 - `openfooty_agents/integrations/`: thin clients for the two project repositories.
 - `openfooty_agents/monitoring/`: health, quota and progress reporting.

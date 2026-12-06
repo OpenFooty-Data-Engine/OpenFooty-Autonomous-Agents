@@ -1,0 +1,3 @@
+# Agent pre-task rule
+
+All seven roles in [the agent roster](../AGENT_ROSTER.md) must follow the mandatory repository reconnaissance procedure in [REPOSITORY_RECONNAISSANCE.md](../REPOSITORY_RECONNAISSANCE.md) before accepting work. This applies to coordinator, engineering, evidence review, testing/recovery, E2E readiness, data validation and research/documentation agents. Review-only agents must scan before producing a verdict; coding agents must scan before editing.
