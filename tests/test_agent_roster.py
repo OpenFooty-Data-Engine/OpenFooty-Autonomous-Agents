@@ -28,6 +28,15 @@ class AgentRosterConfigTests(unittest.TestCase):
             for fallback in agent["fallbacks"]:
                 self.assertIn(fallback["provider"], declared)
 
+
+    def test_assigned_routes_use_runtime_adapter_ids_and_no_disabled_provider(self):
+        allowed = {"gemini", "cloudflare", "nvidia", "groq"}
+        for agent in self.data["agents"]:
+            self.assertIn(agent["primary"]["provider"], allowed)
+            for fallback in agent["fallbacks"]:
+                self.assertIn(fallback["provider"], allowed)
+        self.assertFalse(self.data["providers"]["zai"]["enabled"])
+
     def test_cost_policy_forbids_paid_fallbacks(self):
         policy = self.data["cost_policy"]
         self.assertTrue(policy["require_free_tier"])
