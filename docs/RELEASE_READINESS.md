@@ -23,7 +23,7 @@ A roster entry is a role definition and routing preference, not proof that an ag
 
 ## Mandatory blockers before live activation
 
-1. **Runtime orchestration:** `production_cycle.py` and the disabled-by-default `coordinator-cycle.yml` now connect the durable ledger, review reconciliation, target reconnaissance, role-based provider routing, patch validation, isolated execution, PR publication, and review checkpoint settlement. Each cycle dispatches at most one task. Intake and coordinator workflows share one ledger concurrency group. The real provider/PR lifecycle still needs controlled live acceptance.
+1. **Runtime orchestration:** `production_cycle.py` and the disabled-by-default `coordinator-cycle.yml` now connect the durable ledger, review reconciliation, target reconnaissance, role-based provider routing, patch validation, isolated execution, PR publication, and review checkpoint settlement. A run processes up to five task attempts sequentially with a four-hour hard workflow timeout; each individual cycle dispatches at most one task. Intake and coordinator workflows share one ledger concurrency group. The real provider/PR lifecycle still needs controlled live acceptance.
 2. **Execution isolation:** `isolated_worker.py` now launches the patch executor in a disposable Docker container with no network, no credentials, a read-only root, bounded resources, and a writable checkout mount. A real Docker smoke test applies a patch and runs a trusted test successfully. The Docker host and image build remain part of the trusted runner boundary.
 3. **Credential separation:** the central workflow token writes only the central ledger; a separate read token clones targets and reads PR evidence; a separate publisher token creates reviewable PRs; provider keys remain in the host coordinator. No host environment variables or credentials are passed into the isolated container.
 4. **Trusted review identities:** configure the independent auditor allowlist in `OPENFOOTY_RUNTIME_POLICY_JSON`. A roster label or self-reported review is not an approval.
@@ -111,7 +111,10 @@ Official references:
 ## Production coordinator workflow configuration
 
 The coordinator workflow is present but remains disabled unless the repository
-variable `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` is exactly `true`. Before
+variable `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` is exactly `true`. When
+enabled, it checks the queue before building the worker image, then processes
+up to five task attempts sequentially in a single run (maximum four hours).
+This is a serialized pilot worker, not seven parallel agent processes. Before
 enabling it, configure the owner-maintained `OPENFOOTY_RUNTIME_POLICY_JSON`
 variable with trusted auditor logins and, for each target repository, required
 check names, trusted test command argument arrays, and a command timeout.

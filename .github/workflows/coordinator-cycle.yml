@@ -16,7 +16,7 @@ jobs:
   coordinator-cycle:
     if: ${{ vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 240
     permissions:
       contents: write
     steps:
