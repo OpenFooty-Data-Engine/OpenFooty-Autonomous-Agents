@@ -20,6 +20,11 @@ class PatchExecutionTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         return root
 
+    def head_sha(self, root):
+        return subprocess.check_output(
+            ("git", "rev-parse", "HEAD"), cwd=root, text=True,
+        ).strip()
+
     def proposal(self):
         patch = (
             "diff --git a/sample.py b/sample.py\n"
@@ -34,7 +39,7 @@ class PatchExecutionTests(unittest.TestCase):
     def test_applies_scoped_patch_and_runs_trusted_check(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
-            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root), allowed_paths=["sample.py"],
             trusted_test_commands=[("python", "-c", "from pathlib import Path; assert 'VALUE = 2' in Path('sample.py').read_text()")],
         )
         self.assertTrue(result.success)
@@ -46,10 +51,19 @@ class PatchExecutionTests(unittest.TestCase):
         self.assertEqual(len(result.patch_sha256), 64)
         self.assertEqual(len(result.result_tree_sha), 40)
 
+    def test_rejects_checkout_that_moved_since_reconnaissance(self):
+        root = self.checkout()
+        with self.assertRaisesRegex(ValueError, "changed since reconnaissance"):
+            execute_patch_in_checkout(
+                self.proposal(), checkout=root, expected_base_sha="a" * 40,
+                allowed_paths=["sample.py"],
+                trusted_test_commands=[("python", "-c", "pass")],
+            )
+
     def test_does_not_report_success_when_test_fails(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
-            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root), allowed_paths=["sample.py"],
             trusted_test_commands=[("python", "-c", "raise SystemExit(3)")],
         )
         self.assertFalse(result.success)
@@ -58,7 +72,7 @@ class PatchExecutionTests(unittest.TestCase):
     def test_rejects_test_commands_that_modify_the_checkout(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
-            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root), allowed_paths=["sample.py"],
             trusted_test_commands=[("python", "-c", "from pathlib import Path; Path('sample.py').write_text('tampered')")],
         )
         self.assertFalse(result.success)
@@ -67,7 +81,7 @@ class PatchExecutionTests(unittest.TestCase):
     def test_rejects_tests_that_stage_tampered_file_contents(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
-            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root), allowed_paths=["sample.py"],
             trusted_test_commands=[(
                 "python", "-c",
                 "from pathlib import Path; import subprocess; Path('sample.py').write_text('VALUE = 3'); subprocess.run(['git', 'add', 'sample.py'], check=True)",
@@ -79,7 +93,7 @@ class PatchExecutionTests(unittest.TestCase):
     def test_requires_trusted_test_command(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
-            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root), allowed_paths=["sample.py"],
             trusted_test_commands=[],
         )
         self.assertFalse(result.success)

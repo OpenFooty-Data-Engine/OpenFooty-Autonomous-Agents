@@ -12,6 +12,7 @@ from openfooty_agents.coordinator.scheduler import (
 
 NOW = datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc)
 SCAN_ID = "a" * 64
+BASE_SHA = "b" * 40
 
 
 def task(task_id="task-1", max_attempts=3):
@@ -20,10 +21,18 @@ def task(task_id="task-1", max_attempts=3):
     queued = Task(task_id, "OpenFooty-Data-Engine/football-prediction-app",
                   "Example task", 1, (item,), ("Acceptance criteria pass",),
                   max_attempts=max_attempts)
-    return attach_reconnaissance(queued, SCAN_ID)
+    return attach_reconnaissance(queued, SCAN_ID, BASE_SHA)
 
 
 class TaskLedgerTests(unittest.TestCase):
+    def test_reconnaissance_attachment_requires_full_commit_sha(self):
+        item = WorkItem("item-1", "Implement isolated change", ("src/example.py",),
+                        ("Focused tests pass",))
+        queued = Task("task-unscanned", "OpenFooty-Data-Engine/football-prediction-app",
+                      "Example", 1, (item,), ("Acceptance criteria pass",))
+        with self.assertRaisesRegex(ValueError, "Git commit SHA"):
+            attach_reconnaissance(queued, SCAN_ID, "short-sha")
+
     def test_claim_requires_repository_reconnaissance(self):
         item = WorkItem("item-1", "Implement isolated change", ("src/example.py",),
                         ("Focused tests pass",))
@@ -36,6 +45,7 @@ class TaskLedgerTests(unittest.TestCase):
         snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 300)
         self.assertEqual(snapshot.tasks[0].status, TaskStatus.RUNNING)
         self.assertEqual(snapshot.tasks[0].reconnaissance_sha, SCAN_ID)
+        self.assertEqual(snapshot.tasks[0].reconnaissance_base_sha, BASE_SHA)
         snapshot = checkpoint_claim(snapshot, "task-1", "agent-a",
                                     "tests passed at exact SHA", NOW + timedelta(seconds=10))
         self.assertEqual(snapshot.tasks[0].checkpoint, "tests passed at exact SHA")
@@ -104,6 +114,7 @@ class TaskLedgerTests(unittest.TestCase):
         encoded = encode_snapshot(snapshot)
         decoded = decode_snapshot(encoded)
         self.assertEqual(decoded.tasks[0].reconnaissance_sha, SCAN_ID)
+        self.assertEqual(decoded.tasks[0].reconnaissance_base_sha, BASE_SHA)
         self.assertEqual(encode_snapshot(decoded), encoded)
 
     def test_malformed_or_unsupported_ledger_is_rejected(self):

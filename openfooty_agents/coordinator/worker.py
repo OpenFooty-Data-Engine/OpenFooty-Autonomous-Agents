@@ -175,14 +175,16 @@ def dispatch_once(
         task.task_id for task in snapshot.tasks
         if task.status is TaskStatus.COMPLETED
     }
-    eligible = tuple(
-        task for task in snapshot.tasks
-        if task.status is TaskStatus.QUEUED and bool(task.reconnaissance_sha)
-    )
-    ready = select_ready_tasks(
-        eligible,
+    ready_candidates = select_ready_tasks(
+        snapshot.tasks,
         completed_ids=completed,
         max_concurrent=1,
+    )
+    # Keep running-task path locks in the scheduler input, then fail closed if
+    # the highest-priority ready task has not completed commit-bound scanning.
+    ready = tuple(
+        task for task in ready_candidates
+        if task.reconnaissance_sha and task.reconnaissance_base_sha
     )
     if not ready:
         return DispatchResult("idle", detail="No queued task has satisfied dependencies and reconnaissance")

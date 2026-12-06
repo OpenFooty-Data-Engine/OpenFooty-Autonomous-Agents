@@ -84,7 +84,23 @@ ordering for one coordinator tick:
 4. Stop on ledger CAS/storage conflicts; do not retry stale writes.
 
 This is tested with an in-memory ledger and fake evidence/executor boundaries.
-It is not a hosted scheduler, does not create tasks or perform reconnaissance,
-and does not provision isolated workers. A production caller must serialize
+It is not a hosted scheduler, does not create tasks, and does not provision
+isolated workers. A production caller must serialize
 all invocations using the shared ledger concurrency group and supply separately
 permissioned evidence, provider, sandbox and publisher components.
+
+
+## Commit-bound reconnaissance before dispatch
+
+The bounded runtime cycle now invokes the read-only scanner for the
+highest-priority ready task before dispatch. The report must identify the
+exact GitHub repository, contain a complete inventory, prove a clean working
+tree and safe scan policy, and include the current Git HEAD. The coordinator
+recomputes the report digest and persists both its SHA-256 scan ID and the
+40-character base commit SHA. It refreshes this evidence before every dispatch.
+
+The sandbox executor requires that exact base SHA as `expected_base_sha` and
+refuses to apply a patch if the checkout has moved since reconnaissance. The
+publisher separately verifies the tested base against the target branch before
+creating a PR. A report mismatch, dirty checkout, incomplete scan, digest
+mismatch, or CAS conflict stops the cycle before the task is claimed.

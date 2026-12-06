@@ -73,6 +73,7 @@ def execute_patch_in_checkout(
     proposal: CodePatchProposal,
     *,
     checkout: str | Path,
+    expected_base_sha: str,
     allowed_paths: Sequence[str],
     trusted_test_commands: Sequence[Sequence[str]],
     command_timeout_seconds: int = 300,
@@ -85,6 +86,8 @@ def execute_patch_in_checkout(
     """
     if command_timeout_seconds < 1 or command_timeout_seconds > 900:
         raise ValueError("Command timeout must be between 1 and 900 seconds")
+    if not isinstance(expected_base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_base_sha):
+        raise ValueError("A full reconnaissance base commit SHA is required")
     # Re-parse at the execution boundary; do not trust a caller-created object.
     proposal = parse_patch_proposal(
         __import__("json").dumps({
@@ -104,6 +107,8 @@ def execute_patch_in_checkout(
         base = _run(("git", "rev-parse", "HEAD"), cwd=root, timeout=20, env=env)
         if base.returncode or not re.fullmatch(r"[0-9a-f]{40}", base.stdout.strip()):
             raise ValueError("Checkout base commit could not be verified")
+        if base.stdout.strip() != expected_base_sha:
+            raise ValueError("Checkout commit changed since reconnaissance; rescan before execution")
         patch_sha256 = hashlib.sha256(proposal.patch.encode("utf-8")).hexdigest()
         patch_check = subprocess.run(
             ("git", "apply", "--check", "--index", "--whitespace=error", "-"), cwd=str(root), env=env,

@@ -12,7 +12,8 @@ def make_task(task_id, priority=5, paths=("src/a.py",), dependencies=(), status=
     return Task(task_id, "OpenFooty-Data-Engine/football-prediction-app",
                 task_id, priority, (item,), ("Acceptance criteria pass",),
                 tuple(dependencies), status=status,
-                reconnaissance_sha=("a" * 64 if status is TaskStatus.RUNNING else ""))
+                reconnaissance_sha=("a" * 64 if status is TaskStatus.RUNNING else ""),
+                reconnaissance_base_sha=("b" * 40 if status is TaskStatus.RUNNING else ""))
 
 
 class TaskSchedulerTests(unittest.TestCase):
@@ -71,6 +72,16 @@ class TaskSchedulerTests(unittest.TestCase):
         invalid = Task(task.task_id, "external/repo", task.title, task.priority,
                        task.work_items, task.acceptance_criteria)
         with self.assertRaises(ValueError):
+            validate_task(invalid)
+
+    def test_running_task_requires_scan_id_and_exact_base_sha(self):
+        task = make_task("scanned", status=TaskStatus.RUNNING)
+        invalid = Task(
+            task.task_id, task.repository, task.title, task.priority,
+            task.work_items, task.acceptance_criteria,
+            status=TaskStatus.RUNNING, reconnaissance_sha="a" * 64,
+        )
+        with self.assertRaisesRegex(ValueError, "commit"):
             validate_task(invalid)
 
     def test_running_task_requires_scan_id(self):
