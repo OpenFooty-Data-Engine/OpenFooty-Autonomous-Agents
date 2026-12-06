@@ -96,6 +96,25 @@ def decode_review_checkpoint(raw: str) -> ReviewCheckpoint:
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
         raise ValueError("Stored review checkpoint is invalid") from None
 
+def _evidence_matches_checkpoint(evidence, checkpoint: ReviewCheckpoint) -> bool:
+    """Bind the returned packet to the exact checkpoint and trusted reviewer."""
+    if getattr(evidence, "repository", None) != checkpoint.repository:
+        return False
+    if getattr(evidence, "pull_request", None) != checkpoint.pull_request:
+        return False
+    if getattr(evidence, "tested_base_sha", None) != checkpoint.tested_base_sha:
+        return False
+    if getattr(evidence, "tested_tree_sha", None) != checkpoint.tested_tree_sha:
+        return False
+    required = getattr(evidence, "required_checks", None)
+    if not isinstance(required, tuple) or set(required) != set(checkpoint.required_checks):
+        return False
+    review = getattr(evidence, "independent_review", None)
+    if getattr(review, "reviewer_id", None) not in checkpoint.auditor_logins:
+        return False
+    return True
+
+
 def reconcile_review_once(store, evidence_reader: EvidenceReader) -> ReviewReconcileResult:
     """Complete only tasks whose current GitHub evidence passes the exact-head gate."""
     version = store.load()
@@ -127,6 +146,9 @@ def reconcile_review_once(store, evidence_reader: EvidenceReader) -> ReviewRecon
                 owner_logins=checkpoint.owner_logins,
             )
         except Exception:
+            pending.append(task.task_id)
+            continue
+        if not _evidence_matches_checkpoint(evidence, checkpoint):
             pending.append(task.task_id)
             continue
         if completion_evidence_errors(evidence):
