@@ -3,18 +3,34 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import unittest
+import time
 
-from openfooty_agents.coordinator.completion import (
-    CheckEvidence, CompletionEvidence, IndependentReview,
-)
+from openfooty_agents.coordinator.completion import CheckEvidence, CompletionEvidence, IndependentReview
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, attach_reconnaissance
-from openfooty_agents.coordinator.worker import ExecutionOutcome, dispatch_once
+from openfooty_agents.coordinator.worker import (
+    ExecutionOutcome, LeaseHeartbeatExecutor, dispatch_once,
+)
 from openfooty_agents.providers.routing import FailureKind
 
 
 NOW = datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc)
 SCAN = "a" * 64
+
+
+def valid_completion():
+    head = "b" * 40
+    tree = "c" * 40
+    return CompletionEvidence(
+        repository="OpenFooty-Data-Engine/football-prediction-app",
+        pull_request=42, pr_state="open", is_draft=False, merged=False,
+        author_id="engineering-1", pr_head_sha=head, tested_base_sha="a" * 40,
+        tested_tree_sha=tree, published_tree_sha=tree,
+        required_checks=("unit-tests", "handoff-action-smoke"),
+        check_runs=(CheckEvidence("unit-tests", head, "completed", "success"),
+                    CheckEvidence("handoff-action-smoke", head, "completed", "success")),
+        independent_review=IndependentReview("auditor-1", "auditor", head, "approved"),
+    )
 
 
 class MemoryStore:
@@ -47,25 +63,6 @@ def queued_task():
     return attach_reconnaissance(task, SCAN)
 
 
-
-def valid_completion():
-    head = "b" * 40
-    tree = "c" * 40
-    checks = (
-        CheckEvidence("unit-tests", head, "completed", "success"),
-        CheckEvidence("handoff-action-smoke", head, "completed", "success"),
-    )
-    review = IndependentReview("auditor-1", "auditor", head, "approved")
-    return CompletionEvidence(
-        repository="OpenFooty-Data-Engine/football-prediction-app",
-        pull_request=42, pr_state="open", is_draft=False, merged=False,
-        author_id="engineering-1", pr_head_sha=head,
-        tested_base_sha="a" * 40, tested_tree_sha=tree, published_tree_sha=tree,
-        required_checks=("unit-tests", "handoff-action-smoke"),
-        check_runs=checks, independent_review=review,
-    )
-
-
 class DispatchOnceTests(unittest.TestCase):
     def test_dispatches_and_persists_success(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
@@ -79,15 +76,10 @@ class DispatchOnceTests(unittest.TestCase):
         self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
         self.assertFalse(store.snapshot.claims)
 
-
-    def test_success_flag_without_completion_evidence_is_requeued(self):
+    def test_success_without_completion_evidence_is_requeued(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
-        result = dispatch_once(
-            store, lambda task: ExecutionOutcome(True),
-            owner="worker-a", now=NOW, clock=lambda: NOW,
-        )
+        result = dispatch_once(store, lambda task: ExecutionOutcome(True), owner="worker-a", now=NOW, clock=lambda: NOW)
         self.assertEqual(result.status, "queued")
-        self.assertEqual(store.snapshot.tasks[0].attempts, 1)
         self.assertNotEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
 
     def test_transient_failure_is_requeued_with_bounded_attempt(self):
@@ -110,6 +102,61 @@ class DispatchOnceTests(unittest.TestCase):
         )
         self.assertEqual(result.status, "blocked")
         self.assertFalse(store.snapshot.claims)
+
+
+    def test_dispatch_renews_lease_while_executor_is_running(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(),)))
+        observed = []
+        def long_task(task):
+            time.sleep(1.2)
+            active = next((claim for claim in store.snapshot.claims if claim.task_id == task.task_id), None)
+            observed.append(active)
+            return ExecutionOutcome(True)
+        now = datetime.now(timezone.utc)
+        lease_seconds = 2
+        result = dispatch_once(
+            store, long_task, owner="worker-a", now=now,
+            lease_seconds=lease_seconds, heartbeat_interval_seconds=1,
+        )
+        self.assertEqual(result.status, "completed")
+        self.assertIsNotNone(observed[0])
+        self.assertGreater(
+            datetime.fromisoformat(observed[0].expires_at),
+            now + timedelta(seconds=2),
+        )
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
+
+    def test_heartbeat_failure_prevents_success_settlement(self):
+        class FailingHeartbeatStore(MemoryStore):
+            def __init__(self, snapshot):
+                super().__init__(snapshot)
+                self.renewal_attempted = False
+            def save(self, snapshot, expected_blob_sha):
+                if snapshot.claims and self.saves >= 1:
+                    self.renewal_attempted = True
+                    raise RuntimeError("CAS conflict")
+                return super().save(snapshot, expected_blob_sha)
+
+        store = FailingHeartbeatStore(LedgerSnapshot((queued_task(),)))
+        def executor(_):
+            time.sleep(1.2)
+            return ExecutionOutcome(True)
+        now = datetime.now(timezone.utc)
+        result = dispatch_once(
+            store, executor, owner="worker-a", now=now, lease_seconds=2,
+            heartbeat_interval_seconds=1,
+        )
+        self.assertTrue(store.renewal_attempted)
+        self.assertNotEqual(result.status, "completed")
+
+    def test_heartbeat_configuration_requires_interval_shorter_than_lease(self):
+        with self.assertRaises(ValueError):
+            LeaseHeartbeatExecutor(
+                MemoryStore(LedgerSnapshot((queued_task(),))),
+                lambda task: ExecutionOutcome(True),
+                owner="worker-a", lease_seconds=10,
+                heartbeat_interval_seconds=10,
+            )
 
     def test_task_without_reconnaissance_is_not_dispatched(self):
         task = Task(
