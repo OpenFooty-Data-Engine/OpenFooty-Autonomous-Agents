@@ -28,7 +28,7 @@ A roster entry is a role definition and routing preference, not proof that an ag
 3. **Credential separation:** the central workflow token writes only the central ledger; a separate read token clones targets and reads PR evidence; a separate publisher token creates reviewable PRs; provider keys remain in the host coordinator. No host environment variables or credentials are passed into the isolated container.
 4. **Trusted review identities:** configure the independent auditor allowlist in `OPENFOOTY_RUNTIME_POLICY_JSON`. A roster label or self-reported review is not an approval.
 5. **Free-tier verification:** confirm exact provider, model, region, account entitlement, quota, and overage controls before enabling a provider. Keep maximum spend at USD 0. A configured key alone does not prove a free entitlement. If none is verified, the system must remain paused.
-6. **Target repository policy:** configure `OPENFOOTY_RUNTIME_POLICY_JSON` with each target's required check names and trusted test command arrays; verify branch protections and GitHub App permissions. Test commands must come from owner-controlled policy, never task text or model output. Keep existing project workflows enabled during migration.
+6. **Target repository policy:** configure `OPENFOOTY_RUNTIME_POLICY_JSON` with each target's required check names and trusted test command arrays; verify branch protections and GitHub App permissions. Test commands must come from owner-controlled policy, never task text or model output. The base worker includes Python, Git and pytest; any additional project dependencies must be supplied through a separately reviewed, credential-free dependency image/bundle before live execution. Keep existing project workflows enabled during migration.
 7. **Operational monitoring:** add alerts for expired leases, ledger conflicts, quota pauses, failed repair children, stale PR evidence, and stalled tasks. Human escalation must be available.
 
 ## Offline lifecycle integration coverage
@@ -138,7 +138,10 @@ illustrative names/commands with values verified from each target repository):
 
 Only include a target after its real required check names and trusted test
 commands have been confirmed. The example command is illustrative, not an
-assertion about the paused football repositories. Set owner sign-off to true
+assertion about the paused football repositories. Additional packages imported
+by target tests are not automatically installed from target requirements; they
+must be included in a reviewed worker dependency image/bundle without exposing
+provider or publisher credentials. Set owner sign-off to true
 with an explicit owner login allowlist when the task touches a path that
 requires it.
 
