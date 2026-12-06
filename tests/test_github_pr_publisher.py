@@ -62,7 +62,7 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
     def test_rejects_tree_that_differs_from_tested_tree_before_creating_ref(self):
         publisher = FakePublisher(tree_sha="f" * 40)
         with self.assertRaises(PublishError):
-            publisher.publish_draft(
+            publisher.publish_pull_request(
                 repository="OpenFooty-Data-Engine/football-prediction-app",
                 task_id="task-42", base_branch="main", base_sha=BASE,
                 files={"sample.py": "VALUE = 2\n"}, patch=PATCH,
@@ -75,7 +75,7 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         publisher = FakePublisher()
         failed = ExecutionResult(False, ("sample.py",), (), "test failed")
         with self.assertRaises(ValueError):
-            publisher.publish_draft(
+            publisher.publish_pull_request(
                 repository="OpenFooty-Data-Engine/football-prediction-app",
                 task_id="task-42", base_branch="main", base_sha=BASE,
                 files={"sample.py": "VALUE = 2\n"}, patch=PATCH,
@@ -85,13 +85,13 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
     def test_rejects_stale_base_and_unsafe_paths(self):
         publisher = FakePublisher()
         with self.assertRaises(ValueError):
-            publisher.publish_draft(
+            publisher.publish_pull_request(
                 repository="external/repo", task_id="task-42", base_branch="main",
                 base_sha=BASE, files={"sample.py": "VALUE = 2\n"}, patch=PATCH,
                 execution=execution(), title="Update sample", body="",
             )
         with self.assertRaises(ValueError):
-            publisher.publish_draft(
+            publisher.publish_pull_request(
                 repository="OpenFooty-Data-Engine/football-prediction-app",
                 task_id="task-42", base_branch="main", base_sha=BASE,
                 files={".env": "SECRET"}, patch=PATCH, execution=execution(),
@@ -105,7 +105,7 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
                     return {"object": {"type": "commit", "sha": "f" * 40}}
                 return super()._request(method, path, payload)
         with self.assertRaises(PublishError):
-            StaleBase().publish_draft(
+            StaleBase().publish_pull_request(
                 repository="OpenFooty-Data-Engine/football-prediction-app",
                 task_id="task-42", base_branch="main", base_sha=BASE,
                 files={"sample.py": "VALUE = 2\n"}, patch=PATCH,
