@@ -51,20 +51,37 @@ def validate_task(task: Task) -> None:
         raise ValueError("Priority must be a positive integer (1 is highest)")
     if not task.work_items or not task.acceptance_criteria:
         raise ValueError("Task requires scoped work items and acceptance criteria")
-    if task.attempts < 0 or task.max_attempts < 1 or task.attempts > task.max_attempts:
+    if (
+        isinstance(task.attempts, bool) or not isinstance(task.attempts, int)
+        or isinstance(task.max_attempts, bool) or not isinstance(task.max_attempts, int)
+        or task.attempts < 0 or task.max_attempts < 1 or task.attempts > task.max_attempts
+    ):
         raise ValueError("Task retry counters are invalid")
+    if not isinstance(task.status, TaskStatus):
+        raise ValueError("Task status must be a valid TaskStatus")
+    if task.owner is not None and (not isinstance(task.owner, str) or not task.owner.strip()):
+        raise ValueError("Task owner must be non-empty when assigned")
     item_ids = [item.item_id for item in task.work_items]
     if len(item_ids) != len(set(item_ids)) or any(not item_id.strip() for item_id in item_ids):
         raise ValueError("Work item IDs must be non-empty and unique")
     all_paths: list[str] = []
     for item in task.work_items:
-        if not item.title.strip() or not item.paths or not item.acceptance_criteria:
-            raise ValueError("Every work item needs a title, paths and acceptance criteria")
+        if (
+            not isinstance(item.title, str) or not item.title.strip()
+            or not item.paths or not item.acceptance_criteria
+            or any(not isinstance(path, str) or not path.strip() for path in item.paths)
+            or any(not isinstance(value, str) or not value.strip() for value in item.acceptance_criteria)
+        ):
+            raise ValueError("Every work item needs a title, valid paths and acceptance criteria")
         all_paths.extend(item.paths)
     if len(all_paths) != len(set(all_paths)):
         raise ValueError("Task work items cannot claim the same path twice")
-    if len(task.dependencies) != len(set(task.dependencies)) or task.task_id in task.dependencies:
-        raise ValueError("Task dependencies must be unique and cannot include the task itself")
+    if (
+        any(not isinstance(dependency, str) or not dependency.strip() for dependency in task.dependencies)
+        or len(task.dependencies) != len(set(task.dependencies))
+        or task.task_id in task.dependencies
+    ):
+        raise ValueError("Task dependencies must be non-empty, unique and cannot include the task itself")
 
 
 def split_task(task: Task, max_items: int = 2) -> tuple[Task, ...]:
