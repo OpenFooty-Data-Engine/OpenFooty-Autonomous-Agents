@@ -24,17 +24,29 @@ can be enabled.
 The worker must run in the central private repository with the shared
 `openfooty-central-task-ledger` concurrency group and
 `cancel-in-progress: false`. A worker run should use a lease longer than the
-provider request timeout. Long-running execution can use `LeaseHeartbeatExecutor` from
-`openfooty_agents.coordinator.worker` to run a background heartbeat while the
-injected executor is active. It periodically reloads the ledger, renews only the
-same owner's still-live claim, and persists with the exact loaded blob SHA. It
-stops and joins the heartbeat thread before task settlement, preventing a
-heartbeat write from racing the final result write. A heartbeat/CAS failure
-invalidates the executor's result; the worker does not mark that task complete.
-The underlying `renew_claim` primitive cannot resurrect an expired claim. The
-caller must still serialize ledger writers with the documented Actions
-concurrency group; conflicts are surfaced, never blindly retried.
+provider request timeout. Long-running execution is wrapped by a CAS-backed lease heartbeat. The worker
+renews only the same owner's still-live claim, reloads before each write, and
+persists against the exact blob SHA. Heartbeat failures, conflicts, ownership
+loss and lease expiry prevent settlement. The heartbeat thread is stopped and
+joined before final settlement. The production workflow must still serialize
+ledger writers; the heartbeat is not itself a production scheduler.
 
 Tests cover success, bounded transient retry, quota blocking, missing
-reconnaissance, secret-safe exception handling, live heartbeat renewal and
-failure-safe settlement.
+reconnaissance and secret-safe exception handling.
+
+
+## Mandatory completion evidence gate
+
+A successful executor boolean is not sufficient to settle a task. The worker
+now requires a `CompletionEvidence` packet validated by
+`openfooty_agents.coordinator.completion`. It must bind the PR to the approved
+repository and exact head SHA, prove the published Git tree equals the tested
+tree, show every required check completed successfully on that exact head,
+and include an approval from an independent auditor reviewing the same SHA.
+Draft PRs, stale checks/reviews, missing evidence and required-but-missing owner
+sign-off are rejected. Invalid success claims become bounded invalid-output
+failures and are requeued or failed according to the task retry budget.
+
+This gate verifies supplied evidence; a production monitor must retrieve the
+PR, commit tree, check runs and review from GitHub itself. Never trust model
+narrative or a manually typed "tests passed" claim as evidence.
