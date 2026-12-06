@@ -142,7 +142,7 @@ def generate(
 ) -> ModelResponse:
     """Generate one response; no hidden retries and no fallback around refusals."""
     name = provider.strip().lower()
-    if name in PAID_DIRECT_PROVIDERS:
+    if name in DISABLED_PROVIDERS:
         raise ProviderError(name, FailureKind.CONFIGURATION)
     selected = config or load_provider_config(name)
     if selected.provider != name or selected.zero_cost_confirmed is not True or name in DISABLED_PROVIDERS:
