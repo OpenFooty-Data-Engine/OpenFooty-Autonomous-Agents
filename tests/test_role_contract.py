@@ -1,0 +1,44 @@
+"""Regression tests for shared role capabilities and SHA-bound handoffs."""
+import unittest
+
+from openfooty_agents.contracts.role_contract import Action, HandoffManifest, Role, permits
+
+
+class RoleCapabilityTests(unittest.TestCase):
+    def test_auditor_can_review_but_cannot_edit_or_merge(self):
+        self.assertTrue(permits(Role.AUDITOR, Action.APPROVE_PR))
+        for action in (Action.PROPOSE_PATCH, Action.PUBLISH_PR, Action.MERGE_PR,
+                       Action.MERGE_ELIGIBLE_PR, Action.CHANGE_CONTROL_PLANE):
+            self.assertFalse(permits(Role.AUDITOR, action))
+
+    def test_engineering_and_evidence_review_cannot_approve(self):
+        for role in (Role.ENGINEERING, Role.EVIDENCE_REVIEW):
+            self.assertFalse(permits(role, Action.APPROVE_PR))
+
+    def test_handoff_is_bound_to_exact_sha_and_file_set(self):
+        sha = "a" * 40
+        files = ("README.md", "src/openfooty/example.py")
+        manifest = HandoffManifest.create(
+            "OpenFooty-Data-Engine/OpenFooty-Data-Engine", 12, sha, files)
+        self.assertTrue(manifest.matches_snapshot(sha, files))
+        self.assertFalse(manifest.matches_snapshot("b" * 40, files))
+        self.assertFalse(manifest.matches_snapshot(sha, ("README.md",)))
+
+    def test_invalid_repository_sha_pr_and_duplicate_files_are_rejected(self):
+        valid_repo = "OpenFooty-Data-Engine/OpenFooty-Data-Engine"
+        with self.assertRaises(ValueError):
+            HandoffManifest.create("external/repo", 1, "a" * 40, ("README.md",))
+        with self.assertRaises(ValueError):
+            HandoffManifest.create(valid_repo, 0, "a" * 40, ("README.md",))
+        with self.assertRaises(ValueError):
+            HandoffManifest.create(valid_repo, 1, "bad-sha", ("README.md",))
+        with self.assertRaises(ValueError):
+            HandoffManifest.create(valid_repo, 1, "a" * 40, ("README.md", "README.md"))
+
+    def test_unknown_role_or_action_fails_closed(self):
+        self.assertFalse(permits("unknown", Action.READ_REPOSITORY))
+        self.assertFalse(permits(Role.ENGINEERING, "unknown"))
+
+
+if __name__ == "__main__":
+    unittest.main()
