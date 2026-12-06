@@ -1,0 +1,60 @@
+{
+  "auditor_logins": [
+    "jacksonader003-ship-it"
+  ],
+  "repositories": {
+    "OpenFooty-Data-Engine/football-prediction-app": {
+      "required_checks": [
+        "Python 3.11 checks"
+      ],
+      "trusted_test_commands": [
+        [
+          "python",
+          "-m",
+          "compileall",
+          "-q",
+          "."
+        ],
+        [
+          "python",
+          "-m",
+          "unittest",
+          "discover",
+          "-v"
+        ],
+        [
+          "python",
+          "deployment_smoke_check.py"
+        ]
+      ],
+      "command_timeout_seconds": 600,
+      "owner_signoff_required": false,
+      "owner_logins": [
+        "jacksonader003-ship-it"
+      ]
+    },
+    "OpenFooty-Data-Engine/OpenFooty-Data-Engine": {
+      "required_checks": [
+        "test"
+      ],
+      "trusted_test_commands": [
+        [
+          "pytest",
+          "-q"
+        ],
+        [
+          "python",
+          "-m",
+          "ruff",
+          "check",
+          "."
+        ]
+      ],
+      "command_timeout_seconds": 600,
+      "owner_signoff_required": false,
+      "owner_logins": [
+        "jacksonader003-ship-it"
+      ]
+    }
+  }
+}

@@ -115,9 +115,9 @@ variable `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` is exactly `true`. When
 enabled, it checks the queue before building the worker image, then processes
 up to five task attempts sequentially in a single run (maximum four hours).
 This is a serialized pilot worker, not seven parallel agent processes. Before
-enabling it, configure the owner-maintained `OPENFOOTY_RUNTIME_POLICY_JSON`
-variable with trusted auditor logins and, for each target repository, required
-check names, trusted test command argument arrays, and a command timeout.
+enabling it, review `config/runtime_policy.json`, which defines the trusted
+auditor and, for each target repository, required check names, trusted test
+command argument arrays, and a command timeout.
 Commands must be reviewed and must use only the executor's permitted
 `python`, `python3`, or `pytest` executables.
 
