@@ -15,6 +15,7 @@ _SCAN_ID = re.compile(r"^[0-9a-f]{64}$")
 class TaskStatus(str, Enum):
     QUEUED = "queued"
     RUNNING = "running"
+    AWAITING_REVIEW = "awaiting_review"
     BLOCKED = "blocked"
     COMPLETED = "completed"
     FAILED = "failed"
