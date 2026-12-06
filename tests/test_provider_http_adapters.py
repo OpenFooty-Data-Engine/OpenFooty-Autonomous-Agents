@@ -84,7 +84,7 @@ class ProviderAdapterTests(unittest.TestCase):
 
     def test_openai_compatible_request_shape(self):
         cfg = ProviderConfig("nvidia", "secret", "model", base_url="https://example.test/v1", zero_cost_confirmed=True)
-        with patch.dict(os.environ, {"GROQ_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
+        with patch.dict(os.environ, {"NVIDIA_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
             "choices": [{"message": {"content": "Hello"}}]
         }) as post:
             result = generate("nvidia", "Say hello", config=cfg)
