@@ -76,5 +76,47 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
 
 
+    def test_quota_failure_falls_back_without_retrying_same_provider(self):
+        from openfooty_agents.providers.http_adapters import ModelResponse
+        from openfooty_agents.providers.http_adapters import ProviderError
+        from openfooty_agents.providers.routing import FailureKind
+        calls = []
+        def fake(provider, prompt, **kwargs):
+            calls.append(provider)
+            if provider == "nvidia":
+                raise ProviderError(provider, FailureKind.QUOTA_EXHAUSTED, 429)
+            return ModelResponse(provider, "model", "ok")
+        with patch("openfooty_agents.providers.http_adapters.generate", side_effect=fake):
+            result = generate_with_fallback(("nvidia", "gemini"), "prompt")
+        self.assertEqual(result.provider, "gemini")
+        self.assertEqual(calls, ["nvidia", "gemini"])
+
+    def test_refusal_does_not_fallback(self):
+        from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
+        from openfooty_agents.providers.routing import FailureKind
+        calls = []
+        def fake(provider, prompt, **kwargs):
+            calls.append(provider)
+            raise ProviderError(provider, FailureKind.REFUSAL)
+        with patch("openfooty_agents.providers.http_adapters.generate", side_effect=fake):
+            with self.assertRaises(ProviderError):
+                generate_with_fallback(("nvidia", "gemini"), "prompt")
+        self.assertEqual(calls, ["nvidia"])
+
+    def test_transient_retries_once_then_falls_back(self):
+        from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
+        from openfooty_agents.providers.routing import FailureKind
+        calls = []
+        def fake(provider, prompt, **kwargs):
+            calls.append(provider)
+            if provider == "nvidia":
+                raise ProviderError(provider, FailureKind.TRANSIENT, 503)
+            return ModelResponse(provider, "model", "ok")
+        with patch("openfooty_agents.providers.http_adapters.generate", side_effect=fake):
+            result = generate_with_fallback(("nvidia", "gemini"), "prompt")
+        self.assertEqual(result.provider, "gemini")
+        self.assertEqual(calls, ["nvidia", "nvidia", "gemini"])
+
+
 if __name__ == "__main__":
     unittest.main()
