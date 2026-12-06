@@ -14,7 +14,7 @@ class CodePatchAgentTests(unittest.TestCase):
             title="Fix a small parser bug",
             acceptance_criteria=["Preserve existing API", "Add regression coverage"],
             allowed_paths=["src/parser.py"],
-            source_files={"src/parser.py": "def parse(value):\\n    return value\\n"},
+            source_files={"src/parser.py": "def parse(value):\n    return value\n"},
         )
 
     def test_prompt_is_bounded_to_explicit_files(self):
@@ -37,9 +37,9 @@ class CodePatchAgentTests(unittest.TestCase):
     def test_calls_quota_aware_provider_fallback_and_validates_diff(self, generate):
         import json
         patch_text = (
-            "diff --git a/src/parser.py b/src/parser.py\\n"
-            "--- a/src/parser.py\\n+++ b/src/parser.py\\n"
-            "@@ -1 +1 @@\\n-old\\n+new\\n"
+            "diff --git a/src/parser.py b/src/parser.py\n"
+            "--- a/src/parser.py\n+++ b/src/parser.py\n"
+            "@@ -1 +1 @@\n-old\n+new\n"
         )
         generate.return_value = ModelResponse(
             "gemini", "test-model",
@@ -53,7 +53,7 @@ class CodePatchAgentTests(unittest.TestCase):
     @patch("openfooty_agents.providers.http_adapters.generate_with_fallback")
     def test_rejects_model_patch_outside_scope(self, generate):
         import json
-        patch_text = "diff --git a/.env b/.env\\n--- a/.env\\n+++ b/.env\\n"
+        patch_text = "diff --git a/.env b/.env\n--- a/.env\n+++ b/.env\n"
         generate.return_value = ModelResponse(
             "gemini", "test-model",
             json.dumps({"summary": "Bad", "patch": patch_text, "tests": ["No-op"]}),
