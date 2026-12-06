@@ -6,11 +6,14 @@ import json
 import unittest
 
 from openfooty_agents.coordinator.completion import (
-    CheckEvidence, CompletionEvidence, IndependentReview,
+    CheckEvidence, CompletionEvidence, IndependentReview, completion_evidence_errors,
 )
 from openfooty_agents.coordinator.intake import enqueue_task, parse_task_definition
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
-from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+from openfooty_agents.coordinator.review import (
+    ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
+    _evidence_matches_checkpoint,
+)
 from openfooty_agents.coordinator.runtime import run_cycle
 from openfooty_agents.coordinator.scheduler import TaskStatus
 from openfooty_agents.coordinator.worker import ExecutionOutcome
@@ -158,13 +161,17 @@ class ControlledOfflineLifecycleAcceptance(unittest.TestCase):
         self.assertTrue(waiting.checkpoint)
         self.assertEqual(calls, ["reconnaissance", "executor"])
 
+        evidence = approved_evidence()
+        decoded_checkpoint = decode_review_checkpoint(checkpoint)
+        self.assertEqual(completion_evidence_errors(evidence), ())
+        self.assertTrue(_evidence_matches_checkpoint(evidence, decoded_checkpoint))
+        reader_args = []
+
         class ApprovedReader:
             def read(self, **kwargs):
                 calls.append("approved-evidence-read")
-                self.assertEqual(kwargs["repository"], REPOSITORY)
-                self.assertEqual(kwargs["pull_request"], 42)
-                self.assertEqual(kwargs["tested_base_sha"], BASE_SHA)
-                return approved_evidence()
+                reader_args.append(kwargs)
+                return evidence
 
         second = run_cycle(
             store,
@@ -175,6 +182,9 @@ class ControlledOfflineLifecycleAcceptance(unittest.TestCase):
             now=NOW,
             clock=lambda: NOW,
         )
+        self.assertEqual(reader_args[0]["repository"], REPOSITORY)
+        self.assertEqual(reader_args[0]["pull_request"], 42)
+        self.assertEqual(reader_args[0]["tested_base_sha"], BASE_SHA)
         self.assertEqual(second.review.completed_task_ids, ("offline-e2e-task",))
         self.assertEqual(second.dispatch.status, "idle")
         completed = store.snapshot.tasks[0]
