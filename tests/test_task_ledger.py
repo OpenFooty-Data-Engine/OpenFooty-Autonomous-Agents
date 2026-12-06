@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from openfooty_agents.coordinator.ledger import (
     LedgerSnapshot, claim_task, checkpoint_claim, decode_snapshot,
-    encode_snapshot, finish_task, recover_expired_claims,
+    encode_snapshot, finish_task, recover_expired_claims, renew_claim,
 )
 from openfooty_agents.coordinator.scheduler import (
     Task, TaskStatus, WorkItem, attach_reconnaissance,
@@ -73,6 +73,31 @@ class TaskLedgerTests(unittest.TestCase):
             checkpoint_claim(snapshot, "task-1", "agent-a", "late checkpoint", late)
         with self.assertRaises(ValueError):
             finish_task(snapshot, "task-1", "agent-a", late, True)
+
+
+    def test_renew_claim_extends_only_a_live_owner_lease(self):
+        snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 30)
+        renewed = renew_claim(snapshot, "task-1", "agent-a",
+                              NOW + timedelta(seconds=20), 60)
+        self.assertEqual(renewed.claims[0].claimed_at, snapshot.claims[0].claimed_at)
+        self.assertEqual(
+            datetime.fromisoformat(renewed.claims[0].expires_at),
+            NOW + timedelta(seconds=80),
+        )
+        self.assertEqual(renewed.tasks[0].owner, "agent-a")
+
+    def test_expired_or_wrong_owner_cannot_renew_claim(self):
+        snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 10)
+        with self.assertRaises(ValueError):
+            renew_claim(snapshot, "task-1", "agent-b", NOW + timedelta(seconds=5), 30)
+        with self.assertRaises(ValueError):
+            renew_claim(snapshot, "task-1", "agent-a", NOW + timedelta(seconds=10), 30)
+
+    def test_renew_claim_rejects_invalid_lease_duration(self):
+        snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 30)
+        for duration in (0, -1, True, 1.5):
+            with self.subTest(duration=duration), self.assertRaises(ValueError):
+                renew_claim(snapshot, "task-1", "agent-a", NOW + timedelta(seconds=1), duration)
 
     def test_ledger_round_trip_is_deterministic(self):
         snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 300)
