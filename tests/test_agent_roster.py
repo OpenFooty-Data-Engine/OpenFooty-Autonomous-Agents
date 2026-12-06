@@ -1,0 +1,44 @@
+import json
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "config" / "agent_roster.json"
+
+
+class AgentRosterConfigTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = json.loads(CONFIG.read_text(encoding="utf-8"))
+
+    def test_seven_roles_have_primary_and_fallback(self):
+        agents = self.data["agents"]
+        self.assertEqual(len(agents), 7)
+        self.assertEqual(len({agent["id"] for agent in agents}), 7)
+        for agent in agents:
+            self.assertTrue(agent["primary"]["provider"])
+            self.assertTrue(agent["primary"]["model_family"])
+            self.assertTrue(agent["fallbacks"])
+
+    def test_every_assigned_provider_is_declared(self):
+        declared = set(self.data["providers"])
+        for agent in self.data["agents"]:
+            self.assertIn(agent["primary"]["provider"], declared)
+            for fallback in agent["fallbacks"]:
+                self.assertIn(fallback["provider"], declared)
+
+    def test_cost_policy_forbids_paid_fallbacks(self):
+        policy = self.data["cost_policy"]
+        self.assertTrue(policy["require_free_tier"])
+        self.assertFalse(policy["paid_calls_allowed"])
+        self.assertTrue(policy["never_store_credentials_in_repository"])
+
+    def test_safety_and_quota_rules_are_present(self):
+        rules = self.data["routing_rules"]
+        self.assertEqual(rules["quota_exhausted"], "skip_provider_until_reset")
+        self.assertEqual(rules["safety_refusal"], "terminal_no_provider_circumvention")
+
+
+if __name__ == "__main__":
+    unittest.main()
