@@ -8,9 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable, Mapping
 import re
-from dataclasses import replace
+from typing import Callable, Mapping
 
 from openfooty_agents.coordinator.review import (
     EvidenceReader,
@@ -71,6 +70,17 @@ def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner) -> Reconnai
         raise ValueError("Reconnaissance report omitted a full SHA-256 scan ID")
     if not isinstance(base_sha, str) or not _COMMIT_SHA.fullmatch(base_sha):
         raise ValueError("Reconnaissance report omitted a full Git commit SHA")
+    if git.get("working_tree_status") != "":
+        raise ValueError("Reconnaissance requires a clean checkout")
+    policy = report.get("scan_policy")
+    if not isinstance(policy, Mapping) or (
+        policy.get("read_only") is not True
+        or policy.get("repository_code_executed") is not False
+        or policy.get("secret_file_contents_read") is not False
+    ):
+        raise ValueError("Reconnaissance report does not prove the required safe scan policy")
+    if report.get("inventory_truncated") is not False:
+        raise ValueError("Reconnaissance inventory must be complete before dispatch")
     scanned = attach_reconnaissance(task, scan_id, base_sha)
     if (
         scanned.reconnaissance_sha == task.reconnaissance_sha
@@ -106,10 +116,12 @@ def run_cycle(
     clock: Callable[[], datetime] | None = None,
     heartbeat_interval_seconds: int | None = None,
 ) -> RuntimeCycleResult:
-    """Reconcile review checkpoints, then dispatch no more than one ready task.
+    """Reconcile review, scan a ready task, then dispatch at most one task.
 
     Review reconciliation is intentionally first. A published PR is never sent
-    back through patch generation while it awaits checks or trusted review.
+    back through patch generation while it awaits checks or trusted review. The
+    scanner must return a clean, complete, read-only report for the exact task
+    repository and current commit before dispatch is allowed.
     Ledger conflicts and storage failures propagate; this function never retries
     stale writes. Production callers must serialize invocations across workers
     using a shared GitHub Actions concurrency group or equivalent lock.
