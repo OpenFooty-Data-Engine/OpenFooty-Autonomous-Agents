@@ -114,8 +114,8 @@ def request_model(api_key: str, model: str, prompt: str, timeout: int) -> tuple[
 
 def parse_json_output(content: str) -> dict | None:
     candidate = content.strip()
-    candidate = re.sub(r"^\`\`\`(?:json)?\\s*", "", candidate, flags=re.I)
-    candidate = re.sub(r"\\s*\`\`\`$", "", candidate)
+    candidate = re.sub(r"^```(?:json)?\s*", "", candidate, flags=re.I)
+    candidate = re.sub(r"\s*```$", "", candidate)
     try:
         value = json.loads(candidate)
     except json.JSONDecodeError:
