@@ -1,0 +1,474 @@
+"""Gated production coordinator cycle wiring trusted control-plane components.
+
+The host orchestrator handles repository reads, provider requests and GitHub
+publication. Untrusted patch application and test execution happen only in the
+credential-free isolated Docker worker.
+"""
+from __future__ import annotations
+
+import base64
+from datetime import datetime, timezone
+import json
+import sys
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from typing import Any
+
+from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+from openfooty_agents.policies.access_policy import (
+    APP_PROFILE, ENGINE_PROFILE, MAX_TARGETS, requires_owner_signoff, safe_relative,
+)
+from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+from openfooty_agents.coordinator.runtime import run_cycle
+from openfooty_agents.coordinator.ledger import recover_expired_claims
+from openfooty_agents.coordinator.scheduler import TaskStatus, select_ready_tasks
+from openfooty_agents.coordinator.worker import ExecutionOutcome
+from openfooty_agents.execution.isolated_worker import run_isolated_patch
+from openfooty_agents.integrations.github_completion import GitHubCompletionEvidenceReader
+from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
+from openfooty_agents.integrations.github_pr_publisher import (
+    GitHubPullRequestPublisher, PublishError,
+)
+from openfooty_agents.providers.code_patch_agent import generate_code_patch_proposal_for_role
+from openfooty_agents.providers.code_patch import PatchProposalError
+from openfooty_agents.providers.routing import FailureKind
+from openfooty_agents.recon.scanner import scan_repository
+
+
+class RuntimeConfigurationError(ValueError):
+    """Missing or invalid owner-controlled production runtime configuration."""
+
+
+class RepositoryCheckoutError(RuntimeError):
+    """A safe failure while obtaining a read-only target checkout."""
+
+
+def load_runtime_policy(raw: str) -> dict[str, Any]:
+    """Parse owner-maintained policy; no task or model text can set test commands."""
+    try:
+        payload = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        raise RuntimeConfigurationError("Runtime policy must be valid JSON") from None
+    if not isinstance(payload, dict) or set(payload) != {"auditor_logins", "repositories"}:
+        raise RuntimeConfigurationError("Runtime policy schema is invalid")
+    auditors = payload["auditor_logins"]
+    repositories = payload["repositories"]
+    if (
+        not isinstance(auditors, list) or not auditors
+        or any(not isinstance(login, str) or not login.strip() for login in auditors)
+        or len(auditors) != len(set(auditors))
+    ):
+        raise RuntimeConfigurationError("A unique trusted auditor allowlist is required")
+    if not isinstance(repositories, dict) or not repositories:
+        raise RuntimeConfigurationError("At least one target repository policy is required")
+    if set(repositories) - ALLOWED_REPOSITORIES:
+        raise RuntimeConfigurationError("Runtime policy includes an unapproved repository")
+    for repository, policy in repositories.items():
+        if not isinstance(policy, dict) or set(policy) - {
+            "required_checks", "trusted_test_commands", "command_timeout_seconds",
+            "owner_signoff_required", "owner_logins",
+        } or not {"required_checks", "trusted_test_commands", "command_timeout_seconds"}.issubset(policy):
+            raise RuntimeConfigurationError(f"Execution policy is invalid for {repository}")
+        checks = policy["required_checks"]
+        commands = policy["trusted_test_commands"]
+        timeout = policy["command_timeout_seconds"]
+        if (
+            not isinstance(checks, list) or not checks
+            or any(not isinstance(item, str) or not item.strip() for item in checks)
+            or len(checks) != len(set(checks))
+        ):
+            raise RuntimeConfigurationError(f"Required checks are invalid for {repository}")
+        if (
+            not isinstance(commands, list) or not commands
+            or any(
+                not isinstance(command, list) or not command
+                or any(not isinstance(part, str) or not part for part in command)
+                for command in commands
+            )
+        ):
+            raise RuntimeConfigurationError(f"Trusted test commands are invalid for {repository}")
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 900:
+            raise RuntimeConfigurationError(f"Command timeout is invalid for {repository}")
+        owner_required = policy.get("owner_signoff_required", False)
+        owner_logins = policy.get("owner_logins", [])
+        if not isinstance(owner_required, bool) or not isinstance(owner_logins, list):
+            raise RuntimeConfigurationError(f"Owner sign-off policy is invalid for {repository}")
+        if any(not isinstance(login, str) or not login.strip() for login in owner_logins) or len(owner_logins) != len(set(owner_logins)):
+            raise RuntimeConfigurationError(f"Owner login allowlist is invalid for {repository}")
+        if owner_required and not owner_logins:
+            raise RuntimeConfigurationError(f"Required owner sign-off needs owner logins for {repository}")
+    return payload
+
+
+def _git_checkout(repository: str, token: str, destination: Path) -> str:
+    if repository not in ALLOWED_REPOSITORIES:
+        raise RepositoryCheckoutError("Target repository is outside the approved allowlist")
+    if not token.strip():
+        raise RepositoryCheckoutError("A read-only target repository token is required")
+    owner, name = repository.split("/", 1)
+    encoded = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
+    with tempfile.TemporaryDirectory(prefix="openfooty-git-home-") as home:
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": home,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+            "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {encoded}",
+        }
+        result = subprocess.run(
+            [
+                "git", "clone", "--depth", "1", "--branch", "main",
+                f"https://github.com/{owner}/{name}.git", str(destination),
+            ],
+            shell=False, check=False, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=180, env=env,
+        )
+    if result.returncode:
+        raise RepositoryCheckoutError(
+            f"Read-only checkout failed (git exit {result.returncode})"
+        )
+    head = subprocess.run(
+        ["git", "-C", str(destination), "rev-parse", "HEAD"],
+        shell=False, check=False, capture_output=True, text=True, timeout=15,
+        env={"PATH": os.environ.get("PATH", ""), "HOME": str(destination)},
+    )
+    value = head.stdout.strip()
+    if head.returncode or len(value) != 40:
+        raise RepositoryCheckoutError("Target checkout did not provide a valid commit SHA")
+    return value
+
+
+def _build_reconnaissance_context(report: dict[str, Any], *, expected_scan_id: str, expected_base_sha: str) -> str:
+    """Build a small, secret-safe context packet from the mandatory repository scan."""
+    git = report.get("git")
+    safe_context = report.get("safe_project_context")
+    if (
+        report.get("scan_id") != expected_scan_id
+        or not isinstance(git, dict)
+        or git.get("head_sha") != expected_base_sha
+        or not isinstance(safe_context, dict)
+    ):
+        raise RuntimeConfigurationError("Task reconnaissance does not match the claimed base commit")
+    allowed_names = {
+        "README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md",
+        "pyproject.toml", "pytest.ini", "tox.ini", "requirements.txt", "Makefile",
+        "package.json", "Cargo.toml", "go.mod",
+    }
+    selected_context = {}
+    remaining = 4_000
+    for path, content in sorted(safe_context.items()):
+        if (
+            not isinstance(path, str) or Path(path).name not in allowed_names
+            or not isinstance(content, str) or remaining <= 0
+        ):
+            continue
+        excerpt = content[:remaining]
+        if excerpt:
+            selected_context[path] = excerpt
+            remaining -= len(excerpt)
+    summary = {
+        "repository": report.get("repository"),
+        "scan_id": expected_scan_id,
+        "head_sha": expected_base_sha,
+        "top_level_entries": [str(item)[:100] for item in report.get("top_level_entries", [])[:25]],
+        "category_counts": report.get("category_counts", {}),
+        "workflow_files": [str(item)[:120] for item in report.get("workflow_files", [])[:12]],
+        "test_paths": [str(item)[:120] for item in report.get("test_paths", [])[:12]],
+        "manifest_and_config_files": [str(item)[:120] for item in report.get("manifest_and_config_files", [])[:12]],
+        "agent_instruction_files": [str(item)[:120] for item in report.get("agent_instruction_files", [])[:8]],
+        "safe_project_context": selected_context,
+    }
+    encoded = json.dumps(summary, sort_keys=True, ensure_ascii=False)
+    if len(encoded.encode("utf-8")) > 16_000:
+        raise RuntimeConfigurationError("Repository reconnaissance summary exceeds the prompt limit")
+    return encoded
+
+
+class ProductionExecutor:
+    """Generate a scoped patch, execute it in Docker, and publish a review PR."""
+
+    def __init__(self, *, read_token: str, publisher_token: str, runtime_policy: str, image: str, reconnaissance_reports: dict[str, Any] | None = None):
+        self.read_token = read_token
+        self.publisher_token = publisher_token
+        self.runtime_policy_raw = runtime_policy
+        self.image = image
+        self.reconnaissance_reports = reconnaissance_reports if reconnaissance_reports is not None else {}
+
+    def __call__(self, task) -> ExecutionOutcome:
+        try:
+            if not self.publisher_token.strip():
+                return ExecutionOutcome(
+                    False, FailureKind.CONFIGURATION,
+                    "A separate target-repository publisher token is required",
+                )
+            policy = load_runtime_policy(self.runtime_policy_raw)
+            repository_policy = policy["repositories"].get(task.repository)
+            if repository_policy is None:
+                return ExecutionOutcome(
+                    False, FailureKind.CONFIGURATION,
+                    "No reviewed execution policy exists for the target repository",
+                )
+            allowed_paths = tuple(dict.fromkeys(
+                path for item in task.work_items for path in item.paths
+            ))
+            profile = {
+                APP_PROFILE.repository: APP_PROFILE,
+                ENGINE_PROFILE.repository: ENGINE_PROFILE,
+            }.get(task.repository)
+            if (
+                profile is None or not allowed_paths or len(allowed_paths) > MAX_TARGETS
+                or not all(safe_relative(path, profile) for path in allowed_paths)
+            ):
+                return ExecutionOutcome(False, FailureKind.PERMISSION,
+                    "Task paths failed the target repository access policy")
+            recon_report = self.reconnaissance_reports.get(task.task_id)
+            if not isinstance(recon_report, dict):
+                return ExecutionOutcome(False, FailureKind.PERMISSION,
+                    "Mandatory repository reconnaissance report is missing")
+            repository_context = _build_reconnaissance_context(
+                recon_report, expected_scan_id=task.reconnaissance_sha,
+                expected_base_sha=task.reconnaissance_base_sha,
+            )
+            owner_required = (
+                requires_owner_signoff(allowed_paths, profile)
+                or repository_policy.get("owner_signoff_required", False)
+            )
+            if owner_required and not repository_policy.get("owner_signoff_required", False):
+                return ExecutionOutcome(False, FailureKind.CONFIGURATION,
+                    "This path scope requires an explicit owner-signoff policy")
+
+            with tempfile.TemporaryDirectory(prefix="openfooty-agent-task-") as temp:
+                checkout = Path(temp) / "checkout"
+                base_sha = _git_checkout(task.repository, self.read_token, checkout)
+                if base_sha != task.reconnaissance_base_sha:
+                    return ExecutionOutcome(
+                        False, FailureKind.TRANSIENT,
+                        "Target main branch moved after reconnaissance; retry with a fresh scan",
+                    )
+                source_files = {}
+                for relative in allowed_paths:
+                    path = checkout.joinpath(*relative.split("/"))
+                    if path.is_symlink():
+                        return ExecutionOutcome(
+                            False, FailureKind.PERMISSION,
+                            "Task scope resolves to a symbolic link; refusing to read it",
+                        )
+                    if path.exists():
+                        if not path.is_file() or path.stat().st_size > 256_000:
+                            return ExecutionOutcome(
+                                False, FailureKind.INVALID_OUTPUT,
+                                "A scoped source file is not a bounded regular text file",
+                            )
+                        source_files[relative] = path.read_text(encoding="utf-8")
+                    else:
+                        source_files[relative] = ""
+
+                try:
+                    proposal = generate_code_patch_proposal_for_role(
+                        role=task.role,
+                        title=task.title,
+                        acceptance_criteria=task.acceptance_criteria,
+                        allowed_paths=allowed_paths,
+                        source_files=source_files,
+                        repository_context=repository_context,
+                    )
+                except PatchProposalError:
+                    return ExecutionOutcome(False, FailureKind.INVALID_OUTPUT,
+                        "Model proposal did not satisfy the strict patch contract")
+                except ValueError:
+                    return ExecutionOutcome(False, FailureKind.CONFIGURATION,
+                        "The selected agent seat is not configured for code-patch work")
+                execution = run_isolated_patch(
+                    proposal,
+                    checkout=checkout,
+                    expected_base_sha=base_sha,
+                    allowed_paths=allowed_paths,
+                    trusted_test_commands=repository_policy["trusted_test_commands"],
+                    image=self.image,
+                    container_timeout_seconds=min(
+                        1020, repository_policy["command_timeout_seconds"] + 30,
+                    ),
+                )
+                if not execution.success:
+                    return ExecutionOutcome(
+                        False, FailureKind.INVALID_OUTPUT,
+                        "Isolated patch validation or trusted tests did not pass",
+                    )
+                changed_files = {}
+                for relative in execution.changed_paths:
+                    path = checkout.joinpath(*relative.split("/"))
+                    if path.is_symlink() or not path.is_file():
+                        return ExecutionOutcome(
+                            False, FailureKind.PERMISSION,
+                            "Validated patch produced a non-regular file",
+                        )
+                    changed_files[relative] = path.read_text(encoding="utf-8")
+
+                checks = tuple(repository_policy["required_checks"])
+                auditors = tuple(policy["auditor_logins"])
+                # Validate the complete checkpoint shape before creating a PR.
+                owner_logins = tuple(repository_policy.get("owner_logins", ()))
+                encode_review_checkpoint(ReviewCheckpoint(
+                    repository=task.repository, pull_request=1,
+                    tested_base_sha=base_sha, tested_tree_sha=execution.result_tree_sha,
+                    required_checks=checks, auditor_logins=auditors,
+                    owner_signoff_required=owner_required,
+                    owner_logins=owner_logins if owner_required else (),
+                ))
+                publisher = GitHubPullRequestPublisher(self.publisher_token)
+                published = publisher.publish_pull_request(
+                    repository=task.repository,
+                    task_id=task.task_id,
+                    base_branch="main",
+                    base_sha=base_sha,
+                    files=changed_files,
+                    patch=proposal.patch,
+                    execution=execution,
+                    title=task.title[:200],
+                    body=(
+                        f"**Task:** {task.title}\n\n"
+                        f"**Proposal:** {proposal.summary}\n\n"
+                        f"**Acceptance criteria:**\n"
+                        + "\n".join(f"- {item}" for item in task.acceptance_criteria)
+                        + "\n\nCreated by the gated OpenFooty coordinator. "
+                        "This PR requires normal checks and independent review."
+                    )[:20_000],
+                )
+                checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+                    repository=task.repository,
+                    pull_request=published.pull_request_number,
+                    tested_base_sha=base_sha,
+                    tested_tree_sha=execution.result_tree_sha,
+                    required_checks=checks,
+                    auditor_logins=auditors,
+                    owner_signoff_required=owner_required,
+                    owner_logins=owner_logins if owner_required else (),
+                ))
+                return ExecutionOutcome(
+                    False,
+                    message="Reviewable PR published; waiting for exact-head checks and independent review",
+                    awaiting_review=True,
+                    checkpoint=checkpoint,
+                )
+        except RuntimeConfigurationError:
+            return ExecutionOutcome(
+                False, FailureKind.CONFIGURATION,
+                "Owner-controlled runtime policy is missing or invalid",
+            )
+        except RepositoryCheckoutError:
+            return ExecutionOutcome(
+                False, FailureKind.TRANSIENT,
+                "Target repository checkout failed; operator diagnosis may be required",
+            )
+        except PublishError as exc:
+            message = str(exc)
+            kind = FailureKind.TRANSIENT if "Base branch moved" in message or "HTTP 5" in message else FailureKind.UNKNOWN
+            return ExecutionOutcome(False, kind, "PR publication failed; no task completion was recorded")
+        except Exception as exc:  # noqa: BLE001 - never persist exception contents
+            kind = getattr(exc, "kind", FailureKind.UNKNOWN)
+            try:
+                kind = FailureKind(kind)
+            except (TypeError, ValueError):
+                kind = FailureKind.UNKNOWN
+            return ExecutionOutcome(
+                False, kind,
+                f"Production executor failed ({type(exc).__name__}); operator diagnosis required",
+            )
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments == ["--check-queued"]:
+        token = os.environ.get("GITHUB_TOKEN", "")
+        try:
+            store = GitHubContentsLedgerStore(token=token)
+            version = store.load()
+            snapshot = recover_expired_claims(
+                version.snapshot, datetime.now(timezone.utc),
+            )
+            completed = {
+                task.task_id for task in snapshot.tasks
+                if task.status is TaskStatus.COMPLETED
+            }
+            ready = select_ready_tasks(
+                snapshot.tasks, completed_ids=completed, max_concurrent=1,
+            )
+            needs_executor = bool(ready)
+            count = len(ready)
+        except Exception as exc:  # noqa: BLE001 - emit only safe exception class
+            print(json.dumps({
+                "ok": False, "error": f"queue_check_failed_{type(exc).__name__}",
+            }, sort_keys=True))
+            return 1
+        print(json.dumps({
+            "ok": True, "needs_executor": needs_executor, "ready_count": count,
+        }, sort_keys=True))
+        output_path = os.environ.get("GITHUB_OUTPUT")
+        if output_path:
+            with open(output_path, "a", encoding="utf-8") as stream:
+                stream.write(f"needs_executor={'true' if needs_executor else 'false'}\\n")
+                stream.write(f"ready_count={count}\\n")
+        return 0
+    if arguments:
+        print(json.dumps({"ok": False, "error": "unsupported_arguments"}))
+        return 2
+    read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "")
+    publisher_token = os.environ.get("TARGET_REPOSITORY_PUBLISHER_TOKEN", "")
+    github_token = os.environ.get("GITHUB_TOKEN", "")
+    policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "")
+    image = os.environ.get("OPENFOOTY_EXECUTOR_IMAGE", "openfooty-agent-executor:runtime")
+    owner = os.environ.get("GITHUB_RUN_ID", "manual-coordinator-cycle")
+    if not read_token or not github_token:
+        print(json.dumps({"ok": False, "error": "required_github_credentials_missing"}))
+        return 2
+    if (
+        (publisher_token and publisher_token == read_token)
+        or publisher_token == github_token
+        or read_token == github_token
+    ):
+        print(json.dumps({"ok": False, "error": "ledger_read_and_publish_credentials_must_be_separate"}))
+        return 2
+    try:
+        store = GitHubContentsLedgerStore(token=github_token)
+        evidence_reader = GitHubCompletionEvidenceReader(read_token)
+        reconnaissance_reports: dict[str, Any] = {}
+        executor = ProductionExecutor(
+            read_token=read_token, publisher_token=publisher_token,
+            runtime_policy=policy_raw, image=image,
+            reconnaissance_reports=reconnaissance_reports,
+        )
+        def reconnaissance(task):
+            with tempfile.TemporaryDirectory(prefix="openfooty-agent-recon-") as temp:
+                checkout = Path(temp) / "checkout"
+                _git_checkout(task.repository, read_token, checkout)
+                report = scan_repository(checkout)
+                reconnaissance_reports[task.task_id] = report
+                return report
+        result = run_cycle(
+            store, executor, evidence_reader, reconnaissance,
+            owner=owner, now=datetime.now(timezone.utc),
+            lease_seconds=1800, heartbeat_interval_seconds=300,
+        )
+    except Exception as exc:  # noqa: BLE001 - emit only safe exception class
+        print(json.dumps({
+            "ok": False, "error": f"coordinator_cycle_failed_{type(exc).__name__}",
+        }, sort_keys=True))
+        return 1
+    print(json.dumps({
+        "ok": True,
+        "review_completed": list(result.review.completed_task_ids),
+        "review_pending": list(result.review.pending_task_ids),
+        "review_blocked": list(result.review.blocked_task_ids),
+        "reconnaissance_task": result.reconnaissance.task_id,
+        "dispatch_status": result.dispatch.status,
+        "dispatch_task": result.dispatch.task_id,
+        "detail": result.dispatch.detail[:300],
+    }, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

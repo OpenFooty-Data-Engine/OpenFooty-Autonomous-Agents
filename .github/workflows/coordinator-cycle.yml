@@ -1,0 +1,53 @@
+name: Gated production coordinator cycle
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: openfooty-central-task-ledger
+  cancel-in-progress: false
+
+jobs:
+  coordinator-cycle:
+    if: ${{ vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout central control plane without persisting credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check whether a task is ready for execution
+        id: queue
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -m openfooty_agents.coordinator.production_cycle --check-queued
+      - name: Build disposable isolated executor only when needed
+        if: steps.queue.outputs.needs_executor == 'true'
+        run: docker build --pull --file .github/isolated-worker.Dockerfile --tag openfooty-agent-executor:runtime .
+      - name: Reconcile reviews, scan and dispatch at most one task
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
+          TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
+          OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
+          OPENFOOTY_EXECUTOR_IMAGE: openfooty-agent-executor:runtime
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED }}
+          GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: python -m openfooty_agents.coordinator.production_cycle

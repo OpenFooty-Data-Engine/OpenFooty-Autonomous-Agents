@@ -23,12 +23,12 @@ A roster entry is a role definition and routing preference, not proof that an ag
 
 ## Mandatory blockers before live activation
 
-1. **Runtime orchestration:** the deterministic `run_cycle` coordinator primitive is implemented and tested; still implement a production entrypoint/workflow that connects task intake, queue/ledger, reconnaissance, provider routing, proposal validation, isolated execution, publication, exact-head evidence collection, and settlement. Serialize ledger writers and preserve lease/heartbeat behavior.
-2. **Execution isolation:** provision disposable execution workers with no provider keys, project secrets, or GitHub write credentials. Enforce restricted network egress outside the Python patch guard. The current `sandbox.py` is not an OS/container sandbox.
-3. **Credential separation:** use separate narrowly scoped credentials for read-only evidence collection, private ledger access, and PR publication. Never expose publisher or ledger write credentials to model or test execution processes.
-4. **Trusted review identities:** configure the independent auditor allowlist and any required owner identity in protected policy. A roster label or self-reported review is not an approval.
+1. **Runtime orchestration:** `production_cycle.py` and the disabled-by-default `coordinator-cycle.yml` now connect the durable ledger, review reconciliation, target reconnaissance, role-based provider routing, patch validation, isolated execution, PR publication, and review checkpoint settlement. Each cycle dispatches at most one task. Intake and coordinator workflows share one ledger concurrency group. The real provider/PR lifecycle still needs controlled live acceptance.
+2. **Execution isolation:** `isolated_worker.py` now launches the patch executor in a disposable Docker container with no network, no credentials, a read-only root, bounded resources, and a writable checkout mount. A real Docker smoke test applies a patch and runs a trusted test successfully. The Docker host and image build remain part of the trusted runner boundary.
+3. **Credential separation:** the central workflow token writes only the central ledger; a separate read token clones targets and reads PR evidence; a separate publisher token creates reviewable PRs; provider keys remain in the host coordinator. No host environment variables or credentials are passed into the isolated container.
+4. **Trusted review identities:** configure the independent auditor allowlist in `OPENFOOTY_RUNTIME_POLICY_JSON`. A roster label or self-reported review is not an approval.
 5. **Free-tier verification:** confirm exact provider, model, region, account entitlement, quota, and overage controls before enabling a provider. Keep maximum spend at USD 0. A configured key alone does not prove a free entitlement. If none is verified, the system must remain paused.
-6. **Target repository policy:** verify approved repository allowlists, branch protections, required checks, GitHub App permissions, and secret environments in each target repository. Keep existing project workflows enabled during migration.
+6. **Target repository policy:** configure `OPENFOOTY_RUNTIME_POLICY_JSON` with each target's required check names and trusted test command arrays; verify branch protections and GitHub App permissions. Test commands must come from owner-controlled policy, never task text or model output. The base worker includes Python, Git and pytest; any additional project dependencies must be supplied through a separately reviewed, credential-free dependency image/bundle before live execution. Keep existing project workflows enabled during migration.
 7. **Operational monitoring:** add alerts for expired leases, ledger conflicts, quota pauses, failed repair children, stale PR evidence, and stalled tasks. Human escalation must be available.
 
 ## Offline lifecycle integration coverage
@@ -67,18 +67,18 @@ Capture run URLs, commit SHAs, PR URL, check names, review identity, ledger stat
 
 ## Activation sequence
 
-1. Finish the orchestration and isolation implementation.
-2. Validate all workflow permissions and protected environments.
-3. Run the network-restricted offline acceptance workflow with a fake executor and mocked provider/GitHub boundaries. This workflow uses a disposable Docker container with no runtime network, no secrets, no write token, a read-only root filesystem and bounded resources. It validates the offline integration path, not production provider dispatch or a cloud-hosted multi-tenant sandbox.
-4. Configure only verified zero-cost provider credentials and protected GitHub credentials.
-5. Run the controlled live acceptance task.
-6. Enable scheduled or recurring dispatch only after the acceptance evidence is reviewed and the owner explicitly authorizes activation.
+1. The production coordinator entrypoint and isolated Docker worker are now wired and covered by offline integration tests.
+2. Configure the owner-controlled runtime policy, verify workflow permissions, and add the separate target read and publisher credentials.
+3. Run the network-restricted offline acceptance workflow. It exercises the full control-plane lifecycle with fakes and separately builds and runs the real isolated Docker worker. It does not prove live provider entitlements or target-repository PR publication.
+4. Configure only verified zero-cost provider credentials and confirm paid fallback/overage remains disabled.
+5. Run the controlled live acceptance task through a real target repository, including provider response, sandbox attestation, PR publication, exact-head checks, trusted auditor review, and ledger settlement.
+6. Set `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED=true` only after the live acceptance evidence is reviewed and the owner explicitly authorizes activation.
 
 ## Current safe operating mode
 
 Until all blockers are closed:
-- keep production dispatch disabled;
-- do not add provider keys or enable paid fallbacks;
+- keep `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` unset or false (the scheduled workflow is gated by this variable);
+- do not add provider keys or enable paid fallbacks before the consolidated setup step;
 - do not claim background agents are active;
 - continue unit tests, static audits, network-restricted offline simulations, and documentation;
 - preserve manual PR review and owner-controlled merge authority;
@@ -107,3 +107,49 @@ disabled.
 Official references:
 - Gemini Developer API pricing: https://ai.google.dev/gemini-api/docs/pricing/
 - Gemini API rate limits: https://ai.google.dev/gemini-api/docs/rate-limits
+
+## Production coordinator workflow configuration
+
+The coordinator workflow is present but remains disabled unless the repository
+variable `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` is exactly `true`. Before
+enabling it, configure the owner-maintained `OPENFOOTY_RUNTIME_POLICY_JSON`
+variable with trusted auditor logins and, for each target repository, required
+check names, trusted test command argument arrays, and a command timeout.
+Commands must be reviewed and must use only the executor's permitted
+`python`, `python3`, or `pytest` executables.
+
+The `OPENFOOTY_RUNTIME_POLICY_JSON` variable uses this shape (replace the
+illustrative names/commands with values verified from each target repository):
+
+```json
+{
+  "auditor_logins": ["trusted-auditor-login"],
+  "repositories": {
+    "OpenFooty-Data-Engine/football-prediction-app": {
+      "required_checks": ["unit-tests"],
+      "trusted_test_commands": [["python", "-m", "pytest", "-q"]],
+      "command_timeout_seconds": 300,
+      "owner_signoff_required": false,
+      "owner_logins": []
+    }
+  }
+}
+```
+
+Only include a target after its real required check names and trusted test
+commands have been confirmed. The example command is illustrative, not an
+assertion about the paused football repositories. Additional packages imported
+by target tests are not automatically installed from target requirements; they
+must be included in a reviewed worker dependency image/bundle without exposing
+provider or publisher credentials. Set owner sign-off to true
+with an explicit owner login allowlist when the task touches a path that
+requires it.
+
+The workflow expects separate secrets named
+`TARGET_REPOSITORY_READ_TOKEN` and
+`TARGET_REPOSITORY_PUBLISHER_TOKEN`; the former needs target Contents read,
+while the latter needs target Contents read/write and Pull requests read/write.
+They must not be the same credential. The central Actions `GITHUB_TOKEN`
+needs Contents write only for the central ledger. Provider secrets and
+zero-cost confirmation are configured separately after entitlement checks.
+No secret value belongs in this repository or in task/model context.
