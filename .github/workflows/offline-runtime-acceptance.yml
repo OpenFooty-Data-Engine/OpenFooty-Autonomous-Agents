@@ -30,7 +30,7 @@ jobs:
             --network none \
             --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,size=512m \
-            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,rw" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" \
             --workdir /workspace \
             --user "$(id -u):$(id -g)" \
             --cap-drop ALL \
