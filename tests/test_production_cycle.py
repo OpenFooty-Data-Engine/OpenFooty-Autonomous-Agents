@@ -49,6 +49,19 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(RuntimeConfigurationError):
                 load_runtime_policy(json.dumps(invalid))
 
+    def test_accepts_explicit_owner_signoff_policy(self):
+        configured = policy()
+        configured["repositories"][REPOSITORY]["owner_signoff_required"] = True
+        configured["repositories"][REPOSITORY]["owner_logins"] = ["repository-owner"]
+        parsed = load_runtime_policy(json.dumps(configured))
+        self.assertTrue(parsed["repositories"][REPOSITORY]["owner_signoff_required"])
+
+    def test_rejects_owner_signoff_without_owner_allowlist(self):
+        configured = policy()
+        configured["repositories"][REPOSITORY]["owner_signoff_required"] = True
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(configured))
+
     def test_rejects_unsafe_timeout_and_malformed_policy(self):
         invalid = policy()
         invalid["repositories"][REPOSITORY]["command_timeout_seconds"] = True
