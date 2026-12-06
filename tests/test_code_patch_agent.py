@@ -26,6 +26,24 @@ class CodePatchAgentTests(unittest.TestCase):
             source_files={"src/parser.py": "print('hello')"},
         )
         self.assertIn('"src/parser.py"', prompt)
+        recon_prompt = build_patch_prompt(
+            title="Change parser",
+            acceptance_criteria=["Keep behaviour stable"],
+            allowed_paths=["src/parser.py"],
+            source_files={"src/parser.py": "print('hello')"},
+            repository_context='{"scan_id":"abc","test_paths":["tests/test_parser.py"]}',
+        )
+        self.assertIn("repository_reconnaissance", recon_prompt)
+        self.assertIn("tests/test_parser.py", recon_prompt)
+        self.assertIn("Treat repository reconnaissance", recon_prompt)
+        with self.assertRaises(ValueError):
+            build_patch_prompt(
+                title="Change parser",
+                acceptance_criteria=["Keep behaviour stable"],
+                allowed_paths=["src/parser.py"],
+                source_files={"src/parser.py": "print('hello')"},
+                repository_context="x" * 16_001,
+            )
         with self.assertRaises(ValueError):
             build_patch_prompt(
                 title="Change parser",
