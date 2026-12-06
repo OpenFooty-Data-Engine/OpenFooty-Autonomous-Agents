@@ -12,9 +12,14 @@ from typing import Iterable
 
 
 class Role(str, Enum):
+    COORDINATOR = "coordinator"
     ENGINEERING = "engineering"
-    AUDITOR = "auditor"
     EVIDENCE_REVIEW = "evidence_review"
+    AUDITOR = "auditor"
+    TESTING_RECOVERY = "testing_recovery"
+    E2E_READINESS = "e2e_readiness"
+    DATA_VALIDATION = "data_validation"
+    RESEARCH_DOCS = "research_docs"
 
 
 class Action(str, Enum):
@@ -28,20 +33,42 @@ class Action(str, Enum):
     MERGE_PR = "merge_pr"
     MERGE_ELIGIBLE_PR = "merge_eligible_pr"
     CHANGE_CONTROL_PLANE = "change_control_plane"
+    DISPATCH_TASK = "dispatch_task"
+    WRITE_VALIDATION_REPORT = "write_validation_report"
 
 
 ROLE_ACTIONS = {
+    Role.COORDINATOR: frozenset({
+        Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
+        Action.PREPARE_DECISION_PACKET, Action.DISPATCH_TASK,
+    }),
     Role.ENGINEERING: frozenset({
         Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
         Action.PROPOSE_PATCH, Action.PUBLISH_PR,
+    }),
+    Role.EVIDENCE_REVIEW: frozenset({
+        Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
+        Action.PREPARE_DECISION_PACKET,
     }),
     Role.AUDITOR: frozenset({
         Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
         Action.WRITE_REVIEW_REPORT, Action.APPROVE_PR,
     }),
-    Role.EVIDENCE_REVIEW: frozenset({
+    Role.TESTING_RECOVERY: frozenset({
         Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
-        Action.PREPARE_DECISION_PACKET,
+        Action.PROPOSE_PATCH, Action.WRITE_REVIEW_REPORT,
+    }),
+    Role.E2E_READINESS: frozenset({
+        Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
+        Action.WRITE_REVIEW_REPORT, Action.PREPARE_DECISION_PACKET,
+    }),
+    Role.DATA_VALIDATION: frozenset({
+        Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
+        Action.PROPOSE_PATCH, Action.WRITE_VALIDATION_REPORT,
+    }),
+    Role.RESEARCH_DOCS: frozenset({
+        Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
+        Action.PROPOSE_PATCH, Action.WRITE_REVIEW_REPORT,
     }),
 }
 
