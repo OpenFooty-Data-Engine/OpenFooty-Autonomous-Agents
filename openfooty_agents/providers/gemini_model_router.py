@@ -132,6 +132,8 @@ def generate_gemini_with_model_fallback(
     error surface may not reliably distinguish RPM, TPM and RPD in every SDK/
     gateway response. This prevents repeated quota-consuming probes.
     """
+    if task == "live_audio":
+        raise ValueError("Live audio models require the dedicated Gemini Live API adapter")
     base = load_provider_config("gemini")
     candidates = tuple(free_models if free_models is not None else configured_free_models())
     attempted: set[str] = set()
