@@ -74,6 +74,16 @@ class TaskSchedulerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_task(invalid)
 
+    def test_running_task_requires_scan_id_and_exact_base_sha(self):
+        task = make_task("scanned", status=TaskStatus.RUNNING)
+        invalid = Task(
+            task.task_id, task.repository, task.title, task.priority,
+            task.work_items, task.acceptance_criteria,
+            status=TaskStatus.RUNNING, reconnaissance_sha="a" * 64,
+        )
+        with self.assertRaisesRegex(ValueError, "commit"):
+            validate_task(invalid)
+
     def test_running_task_requires_scan_id(self):
         task = make_task("no-scan")
         invalid = Task(task.task_id, task.repository, task.title, task.priority,
