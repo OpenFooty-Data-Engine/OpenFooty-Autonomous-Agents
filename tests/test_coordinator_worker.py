@@ -99,7 +99,7 @@ class DispatchOnceTests(unittest.TestCase):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
         def broken(_):
             raise RuntimeError("token=do-not-store")
-        result = dispatch_once(store, broken, owner="worker-a", now=NOW)
+        result = dispatch_once(store, broken, owner="worker-a", now=NOW, clock=lambda: NOW)
         self.assertEqual(result.status, "blocked")
         self.assertNotIn("do-not-store", store.snapshot.tasks[0].last_error)
 
