@@ -1,20 +1,24 @@
 """One bounded coordinator cycle for staged task execution and PR review.
 
-The cycle reconciles published PRs before claiming at most one new task. It does
-not create tasks, perform repository reconnaissance, provision sandboxes, or
-start background scheduling; those remain explicit runtime responsibilities.
+The cycle reconciles published PRs, scans the highest-priority ready task, then
+claims at most one task. It does not create tasks, provision sandboxes, or start
+background scheduling; those remain explicit runtime responsibilities.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable
+from typing import Callable, Mapping
+import re
+from dataclasses import replace
 
 from openfooty_agents.coordinator.review import (
     EvidenceReader,
     ReviewReconcileResult,
     reconcile_review_once,
 )
+from openfooty_agents.coordinator.ledger import LedgerSnapshot, validate_snapshot
+from openfooty_agents.coordinator.scheduler import TaskStatus, attach_reconnaissance, select_ready_tasks
 from openfooty_agents.coordinator.worker import (
     DispatchResult,
     Executor,
@@ -23,8 +27,70 @@ from openfooty_agents.coordinator.worker import (
 
 
 @dataclass(frozen=True)
+class ReconnaissanceResult:
+    task_id: str | None = None
+    scan_id: str | None = None
+    base_sha: str | None = None
+    updated: bool = False
+
+
+ReconnaissanceScanner = Callable[[object], Mapping[str, object]]
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner) -> ReconnaissanceResult:
+    """Scan the highest-priority ready task and persist repo/commit-bound evidence."""
+    if not callable(scanner):
+        raise TypeError("A repository reconnaissance scanner is required")
+    version = store.load()
+    snapshot = version.snapshot
+    completed = {
+        task.task_id for task in snapshot.tasks
+        if task.status is TaskStatus.COMPLETED
+    }
+    ready = select_ready_tasks(
+        (task for task in snapshot.tasks if task.status is TaskStatus.QUEUED),
+        completed_ids=completed,
+        max_concurrent=1,
+    )
+    if not ready:
+        return ReconnaissanceResult()
+    task = ready[0]
+    report = scanner(task)
+    if not isinstance(report, Mapping):
+        raise ValueError("Reconnaissance scanner must return a structured scan report")
+    if report.get("repository") != task.repository:
+        raise ValueError("Reconnaissance report belongs to a different repository")
+    git = report.get("git")
+    if not isinstance(git, Mapping):
+        raise ValueError("Reconnaissance report omitted Git commit evidence")
+    scan_id = report.get("scan_id")
+    base_sha = git.get("head_sha")
+    if not isinstance(scan_id, str) or not _SHA256.fullmatch(scan_id):
+        raise ValueError("Reconnaissance report omitted a full SHA-256 scan ID")
+    if not isinstance(base_sha, str) or not _COMMIT_SHA.fullmatch(base_sha):
+        raise ValueError("Reconnaissance report omitted a full Git commit SHA")
+    scanned = attach_reconnaissance(task, scan_id, base_sha)
+    if (
+        scanned.reconnaissance_sha == task.reconnaissance_sha
+        and scanned.reconnaissance_base_sha == task.reconnaissance_base_sha
+    ):
+        return ReconnaissanceResult(task.task_id, scan_id, base_sha, False)
+    updated_tasks = tuple(
+        scanned if item.task_id == task.task_id else item
+        for item in snapshot.tasks
+    )
+    updated = LedgerSnapshot(updated_tasks, snapshot.claims)
+    validate_snapshot(updated)
+    store.save(updated, expected_blob_sha=version.blob_sha)
+    return ReconnaissanceResult(task.task_id, scan_id, base_sha, True)
+
+
+@dataclass(frozen=True)
 class RuntimeCycleResult:
     review: ReviewReconcileResult
+    reconnaissance: ReconnaissanceResult
     dispatch: DispatchResult
 
 
@@ -32,6 +98,7 @@ def run_cycle(
     store,
     executor: Executor,
     evidence_reader: EvidenceReader,
+    reconnaissance: ReconnaissanceScanner,
     *,
     owner: str,
     now: datetime,
@@ -48,6 +115,7 @@ def run_cycle(
     using a shared GitHub Actions concurrency group or equivalent lock.
     """
     review_result = reconcile_review_once(store, evidence_reader)
+    reconnaissance_result = scan_next_ready_task_once(store, reconnaissance)
     dispatch_result = dispatch_once(
         store,
         executor,
@@ -57,4 +125,8 @@ def run_cycle(
         clock=clock,
         heartbeat_interval_seconds=heartbeat_interval_seconds,
     )
-    return RuntimeCycleResult(review=review_result, dispatch=dispatch_result)
+    return RuntimeCycleResult(
+        review=review_result,
+        reconnaissance=reconnaissance_result,
+        dispatch=dispatch_result,
+    )
