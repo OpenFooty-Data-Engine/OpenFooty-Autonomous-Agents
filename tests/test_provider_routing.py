@@ -14,6 +14,27 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual((decision.provider, decision.attempt), ("gemini", 1))
         self.assertFalse(decision.terminal)
 
+    def test_permission_failure_skips_only_failed_provider(self):
+        # NVIDIA hosted inference may return 410 when public endpoints are not provisioned.
+        decision = choose_next(
+            ("nvidia", "gemini", "cloudflare"), "nvidia",
+            FailureKind.PERMISSION, 1,
+        )
+        self.assertEqual((decision.provider, decision.attempt), ("gemini", 1))
+        self.assertFalse(decision.terminal)
+
+    def test_permission_failure_does_not_reuse_an_attempted_fallback(self):
+        decision = choose_next(
+            ("nvidia", "gemini", "cloudflare"), "nvidia",
+            FailureKind.PERMISSION, 1, attempts_by_provider={"gemini": 1},
+        )
+        self.assertEqual((decision.provider, decision.attempt), ("cloudflare", 1))
+
+    def test_permission_failure_without_fallback_is_terminal(self):
+        decision = choose_next(("nvidia",), "nvidia", FailureKind.PERMISSION, 1)
+        self.assertTrue(decision.terminal)
+        self.assertIsNone(decision.provider)
+
     def test_transient_failure_gets_one_bounded_retry_then_fallback(self):
         first = choose_next(("gemini", "cloudflare"), "gemini", "transient", 1)
         second = choose_next(("gemini", "cloudflare"), "gemini", "transient", 2)
@@ -25,11 +46,10 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertTrue(decision.terminal)
         self.assertIsNone(decision.provider)
 
-    def test_permission_and_unknown_failures_require_diagnosis(self):
-        for kind in (FailureKind.PERMISSION, FailureKind.UNKNOWN):
-            decision = choose_next(("a", "b"), "a", kind, 1)
-            self.assertTrue(decision.terminal)
-            self.assertIsNone(decision.provider)
+    def test_unknown_failure_requires_diagnosis(self):
+        decision = choose_next(("a", "b"), "a", FailureKind.UNKNOWN, 1)
+        self.assertTrue(decision.terminal)
+        self.assertIsNone(decision.provider)
 
     def test_already_tried_fallback_is_not_selected(self):
         decision = choose_next(
@@ -42,7 +62,6 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(classify_failure(429), FailureKind.QUOTA_EXHAUSTED)
         self.assertEqual(classify_failure(503), FailureKind.TRANSIENT)
         self.assertEqual(classify_failure(403), FailureKind.PERMISSION)
-        # NVIDIA hosted inference can return 410 when public API access is not provisioned.
         self.assertEqual(classify_failure(410), FailureKind.PERMISSION)
         self.assertEqual(classify_failure(404), FailureKind.CONFIGURATION)
         self.assertEqual(classify_failure(None, "invalid JSON"), FailureKind.INVALID_OUTPUT)
