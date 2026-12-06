@@ -57,17 +57,34 @@ jobs:
           python - <<'PY'
           import json
           import os
-          from openfooty_agents.providers.http_adapters import generate, load_provider_config
+          from openfooty_agents.providers.http_adapters import (
+              ProviderError, generate, load_provider_config,
+          )
 
           provider = os.environ["LIVE_PROVIDER"]
           config = load_provider_config(provider)
-          response = generate(
-              provider,
-              "Reply with exactly: OPENFOOTY_PROVIDER_SMOKE_OK",
-              config=config,
-              timeout_seconds=30,
-              max_tokens=64,
-          )
+          try:
+              response = generate(
+                  provider,
+                  "Reply with exactly: OPENFOOTY_PROVIDER_SMOKE_OK",
+                  config=config,
+                  timeout_seconds=30,
+                  max_tokens=64,
+              )
+          except ProviderError as exc:
+              # Safe diagnostics only: never emit response bodies, URLs, headers,
+              # request payloads, or credential material.
+              print(json.dumps({
+                  "status": "failure",
+                  "provider": provider,
+                  "failure_kind": exc.kind.value,
+                  "http_status": exc.status_code,
+                  "daily_quota_exhausted": exc.daily_quota_exhausted,
+                  "retry_after_seconds": exc.retry_after_seconds,
+                  "provider_error_body_logged": False,
+                  "credentials_logged": False,
+              }, sort_keys=True))
+              raise
           print(json.dumps({
               "status": "success",
               "provider": response.provider,
