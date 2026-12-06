@@ -14,10 +14,10 @@ from openfooty_agents.providers.routing import FailureKind
 
 class GeminiModelRouterTests(unittest.TestCase):
     def test_task_selects_best_configured_model(self):
-        choice = choose_gemini_model("engineering", {"gemini-3.8-flash", "gemini-3.5-flash-lite"})
+        choice = choose_gemini_model("engineering", {"gemini-3.8-flash", "gemini-3.1-flash-lite"})
         self.assertEqual(choice.model, "gemini-3.8-flash")
-        cheap = choose_gemini_model("classification", {"gemini-3.8-flash", "gemini-3.5-flash-lite"})
-        self.assertEqual(cheap.model, "gemini-3.5-flash-lite")
+        cheap = choose_gemini_model("classification", {"gemini-3.8-flash", "gemini-3.1-flash-lite"})
+        self.assertEqual(cheap.model, "gemini-3.1-flash-lite")
 
     def test_unknown_task_and_empty_allowlist_fail_closed(self):
         with self.assertRaises(ValueError):
