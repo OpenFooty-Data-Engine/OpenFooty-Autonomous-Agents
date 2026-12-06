@@ -28,7 +28,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build disposable isolated executor
+      - name: Check whether a task is ready for execution
+        id: queue
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -m openfooty_agents.coordinator.production_cycle --check-queued
+      - name: Build disposable isolated executor only when needed
+        if: steps.queue.outputs.needs_executor == 'true'
         run: docker build --pull --file .github/isolated-worker.Dockerfile --tag openfooty-agent-executor:runtime .
       - name: Reconcile reviews, scan and dispatch at most one task
         env:
