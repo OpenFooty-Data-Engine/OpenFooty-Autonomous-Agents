@@ -69,6 +69,25 @@ class GeminiModelRouterTests(unittest.TestCase):
             self.assertIsNotNone(ledger.unavailable_until("gemini-3.8-flash", now))
             self.assertIsNone(ledger.unavailable_until("gemini-3.8-flash", reset))
 
+    def test_temporary_quota_cooldown_expires_without_waiting_for_daily_reset(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = QuotaLedger(Path(directory) / "quota.json")
+            now = datetime(2026, 12, 6, 20, 0, tzinfo=timezone.utc)
+            expiry = ledger.mark_temporarily_unavailable(
+                "gemini-3.8-flash", retry_after_seconds=45, now=now,
+            )
+            self.assertEqual((expiry - now).total_seconds(), 45)
+            self.assertIsNone(ledger.unavailable_until("gemini-3.8-flash", expiry))
+
+    def test_temporary_quota_cooldown_is_bounded_to_one_hour(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = QuotaLedger(Path(directory) / "quota.json")
+            now = datetime(2026, 12, 6, 20, 0, tzinfo=timezone.utc)
+            expiry = ledger.mark_temporarily_unavailable(
+                "gemini-3.8-flash", retry_after_seconds=999999, now=now,
+            )
+            self.assertEqual((expiry - now).total_seconds(), 3600)
+
     def test_router_skips_exhausted_best_model(self):
         with tempfile.TemporaryDirectory() as directory:
             ledger = QuotaLedger(Path(directory) / "quota.json")
@@ -120,7 +139,10 @@ class GeminiModelRouterTests(unittest.TestCase):
             def fake(provider, prompt, **kwargs):
                 calls.append(kwargs["config"].model)
                 if len(calls) == 1:
-                    raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED, 429)
+                    raise ProviderError(
+                        "gemini", FailureKind.QUOTA_EXHAUSTED, 429,
+                        retry_after_seconds=25,
+                    )
                 return ModelResponse("gemini", kwargs["config"].model, "ok")
             with patch("openfooty_agents.providers.gemini_model_router.load_provider_config") as load, patch(
                 "openfooty_agents.providers.gemini_model_router.generate", side_effect=fake
