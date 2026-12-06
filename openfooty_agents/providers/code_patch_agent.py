@@ -10,6 +10,7 @@ import json
 from typing import Mapping, Sequence
 
 from openfooty_agents.providers.code_patch import CodePatchProposal, PatchProposalError, parse_patch_proposal
+from openfooty_agents.contracts.role_contract import Action, Role, permits
 
 _MAX_CONTEXT_BYTES = 48_000
 _MAX_TASK_TEXT = 4_000
@@ -100,22 +101,24 @@ def generate_code_patch_proposal_for_role(
     """Generate a scoped patch using the role's configured provider preference."""
     from openfooty_agents.providers.role_routing import providers_for_role
 
-    task_by_role = {
-        "coordinator": "classification",
-        "engineering": "engineering",
-        "evidence_review": "evidence_review",
-        "auditor": "evidence_review",
-        "testing_recovery": "engineering",
-        "e2e_readiness": "complex_reasoning",
-        "data_validation": "classification",
-        "research_docs": "research",
-    }
     normalized_role = str(getattr(role, "value", role)).strip().lower()
-    task = task_by_role.get(normalized_role)
+    try:
+        role_value = Role(normalized_role)
+    except ValueError:
+        raise ValueError("Unknown agent role") from None
+    if not permits(role_value, Action.PROPOSE_PATCH):
+        raise ValueError("This agent seat is not authorized to propose code patches")
+    task_by_role = {
+        Role.ENGINEERING: "engineering",
+        Role.TESTING_RECOVERY: "engineering",
+        Role.DATA_VALIDATION: "classification",
+        Role.RESEARCH_DOCS: "research",
+    }
+    task = task_by_role.get(role_value)
     if task is None:
-        raise ValueError("This role has no configured Gemini task profile")
+        raise ValueError("This role has no configured code-generation task profile")
     return generate_code_patch_proposal(
-        providers=providers_for_role(role),
+        providers=providers_for_role(role_value),
         title=title,
         task=task,
         acceptance_criteria=acceptance_criteria,
