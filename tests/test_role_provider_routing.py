@@ -7,14 +7,16 @@ from openfooty_agents.providers.role_routing import providers_for_role
 class RoleProviderRoutingTests(unittest.TestCase):
     def test_engineering_uses_only_free_policy_provider_routes(self):
         providers = providers_for_role(Role.ENGINEERING)
-        self.assertEqual(providers[:2], ("nvidia", "groq"))
+        self.assertEqual(providers[:2], ("nvidia", "cloudflare"))
+        self.assertNotIn("groq", providers)
         self.assertNotIn("kimi", providers)
         self.assertNotIn("deepseek", providers)
         self.assertNotIn("zai", providers)
 
-    def test_evidence_review_prefers_gemini_with_free_policy_fallbacks(self):
+    def test_evidence_review_prefers_gemini_with_cloudflare_fallback(self):
         providers = providers_for_role(Role.EVIDENCE_REVIEW)
-        self.assertEqual(providers[:2], ("gemini", "groq"))
+        self.assertEqual(providers[:2], ("gemini", "cloudflare"))
+        self.assertNotIn("groq", providers)
         self.assertNotIn("kimi", providers)
         self.assertNotIn("deepseek", providers)
 
@@ -24,18 +26,19 @@ class RoleProviderRoutingTests(unittest.TestCase):
     def test_all_agent_seats_have_explicit_free_provider_order(self):
         expected = {
             Role.COORDINATOR: ("gemini", "cloudflare"),
-            Role.ENGINEERING: ("nvidia", "groq"),
-            Role.EVIDENCE_REVIEW: ("gemini", "groq"),
+            Role.ENGINEERING: ("nvidia", "cloudflare"),
+            Role.EVIDENCE_REVIEW: ("gemini", "cloudflare"),
             Role.AUDITOR: ("cloudflare", "gemini"),
-            Role.TESTING_RECOVERY: ("groq", "gemini"),
+            Role.TESTING_RECOVERY: ("cloudflare", "gemini"),
             Role.E2E_READINESS: ("nvidia", "gemini"),
-            Role.DATA_VALIDATION: ("groq", "cloudflare"),
+            Role.DATA_VALIDATION: ("cloudflare", "gemini"),
             Role.RESEARCH_DOCS: ("gemini", "cloudflare"),
         }
         for role, first_choices in expected.items():
             providers = providers_for_role(role)
             self.assertEqual(providers[:2], first_choices)
             self.assertEqual(len(providers), len(set(providers)))
+            self.assertNotIn("groq", providers)
             for disabled in ("kimi", "deepseek", "zai"):
                 self.assertNotIn(disabled, providers)
 
