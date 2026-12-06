@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import unittest
 
 from openfooty_agents.coordinator.production_cycle import (
@@ -32,6 +33,25 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         parsed = load_runtime_policy(json.dumps(policy()))
         self.assertEqual(parsed["auditor_logins"], ["trusted-auditor"])
         self.assertIn(REPOSITORY, parsed["repositories"])
+
+    def test_runtime_policy_example_covers_both_approved_targets(self):
+        example = json.loads(
+            Path("config/runtime_policy.example.json").read_text(encoding="utf-8")
+        )
+        parsed = load_runtime_policy(json.dumps(example))
+        self.assertEqual(
+            set(parsed["repositories"]),
+            {
+                "OpenFooty-Data-Engine/football-prediction-app",
+                "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
+            },
+        )
+        app = parsed["repositories"]["OpenFooty-Data-Engine/football-prediction-app"]
+        engine = parsed["repositories"]["OpenFooty-Data-Engine/OpenFooty-Data-Engine"]
+        self.assertEqual(app["required_checks"], ["Python 3.11 checks"])
+        self.assertEqual(engine["required_checks"], ["test"])
+        self.assertEqual(app["trusted_test_commands"][-1], ["python", "deployment_smoke_check.py"])
+        self.assertEqual(engine["trusted_test_commands"][-1], ["python", "-m", "ruff", "check", "."])
 
     def test_rejects_unapproved_repository_and_missing_auditor(self):
         invalid_repo = policy()
