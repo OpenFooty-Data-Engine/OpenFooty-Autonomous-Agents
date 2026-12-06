@@ -4,6 +4,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import unittest
 
+from openfooty_agents.coordinator.completion import (
+    CheckEvidence, CompletionEvidence, IndependentReview,
+)
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, attach_reconnaissance
 from openfooty_agents.coordinator.worker import ExecutionOutcome, dispatch_once
@@ -44,18 +47,48 @@ def queued_task():
     return attach_reconnaissance(task, SCAN)
 
 
+
+def valid_completion():
+    head = "b" * 40
+    tree = "c" * 40
+    checks = (
+        CheckEvidence("unit-tests", head, "completed", "success"),
+        CheckEvidence("handoff-action-smoke", head, "completed", "success"),
+    )
+    review = IndependentReview("auditor-1", "auditor", head, "approved")
+    return CompletionEvidence(
+        repository="OpenFooty-Data-Engine/football-prediction-app",
+        pull_request=42, pr_state="open", is_draft=False, merged=False,
+        author_id="engineering-1", pr_head_sha=head,
+        tested_base_sha="a" * 40, tested_tree_sha=tree, published_tree_sha=tree,
+        required_checks=("unit-tests", "handoff-action-smoke"),
+        check_runs=checks, independent_review=review,
+    )
+
+
 class DispatchOnceTests(unittest.TestCase):
     def test_dispatches_and_persists_success(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
         called = []
         result = dispatch_once(
-            store, lambda task: (called.append(task.task_id) or ExecutionOutcome(True)),
+            store, lambda task: (called.append(task.task_id) or ExecutionOutcome(True, completion=valid_completion())),
             owner="worker-a", now=NOW, clock=lambda: NOW,
         )
         self.assertEqual(result.status, "completed")
         self.assertEqual(called, ["task-1"])
         self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
         self.assertFalse(store.snapshot.claims)
+
+
+    def test_success_flag_without_completion_evidence_is_requeued(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(),)))
+        result = dispatch_once(
+            store, lambda task: ExecutionOutcome(True),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.status, "queued")
+        self.assertEqual(store.snapshot.tasks[0].attempts, 1)
+        self.assertNotEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
 
     def test_transient_failure_is_requeued_with_bounded_attempt(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
