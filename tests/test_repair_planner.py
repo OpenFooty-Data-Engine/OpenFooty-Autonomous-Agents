@@ -44,6 +44,7 @@ class RepairPlannerTests(unittest.TestCase):
         repair = next(task for task in plan.snapshot.tasks if task.repair_of == "task-1")
         self.assertEqual(repair.status, TaskStatus.QUEUED)
         self.assertEqual(repair.reconnaissance_sha, "")
+        self.assertEqual(repair.role, "testing_recovery")
         self.assertEqual(repair.max_attempts, 2)
         self.assertEqual(repair.work_items[0].paths, ("module.py",))
 
