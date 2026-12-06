@@ -237,6 +237,12 @@ def generate(
             + quote(selected.model, safe="/:@")
         )
         payload = {"messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens}
+        # GLM-4.7 Flash enables reasoning by default. On short bounded calls,
+        # reasoning can consume the output budget and leave message.content
+        # empty. Disable thinking for this model when a plain text response is
+        # required (e.g. health checks and ordinary agent prompts).
+        if selected.model == "@cf/zai-org/glm-4.7-flash":
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
         headers = {"Authorization": f"Bearer {selected.api_key}"}
     else:
         url = (selected.base_url or "").rstrip("/") + "/chat/completions"
