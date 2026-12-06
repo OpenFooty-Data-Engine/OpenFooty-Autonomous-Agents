@@ -5,9 +5,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 import json
 
-from openfooty_agents.coordinator.scheduler import (
-    Task, TaskStatus, WorkItem, validate_task,
-)
+from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, validate_task
 
 
 @dataclass(frozen=True)
@@ -48,15 +46,21 @@ def validate_snapshot(snapshot: LedgerSnapshot) -> None:
     for task in snapshot.tasks:
         validate_task(task)
     claimed_ids = []
+    claim_by_id = {claim.task_id: claim for claim in snapshot.claims}
+    for task in snapshot.tasks:
+        if task.status is TaskStatus.RUNNING and task.task_id not in claim_by_id:
+            raise ValueError("Every running task must have a durable claim lease")
     for claim in snapshot.claims:
-        if claim.task_id not in by_id or not claim.owner.strip():
+        if claim.task_id not in by_id or not isinstance(claim.owner, str) or not claim.owner.strip():
             raise ValueError("Claim must reference an existing task and owner")
         if by_id[claim.task_id].status is not TaskStatus.RUNNING:
             raise ValueError("Only running tasks may have active claims")
         if by_id[claim.task_id].owner != claim.owner:
             raise ValueError("Claim owner does not match task owner")
-        _parse_timestamp(claim.claimed_at)
-        _parse_timestamp(claim.expires_at)
+        claimed_at = _parse_timestamp(claim.claimed_at)
+        expires_at = _parse_timestamp(claim.expires_at)
+        if expires_at <= claimed_at:
+            raise ValueError("Claim expiry must be later than claim creation")
         claimed_ids.append(claim.task_id)
     if len(claimed_ids) != len(set(claimed_ids)):
         raise ValueError("A task cannot have multiple simultaneous claims")
@@ -127,6 +131,7 @@ def checkpoint_claim(
     checkpoint: str,
     now: datetime,
 ) -> LedgerSnapshot:
+    validate_snapshot(snapshot)
     current = _aware(now)
     claim = next((item for item in snapshot.claims if item.task_id == task_id), None)
     if claim is None or claim.owner != owner or _parse_timestamp(claim.expires_at) <= current:
@@ -153,6 +158,7 @@ def finish_task(
     success: bool,
     error: str = "",
 ) -> LedgerSnapshot:
+    validate_snapshot(snapshot)
     current = _aware(now)
     claim = next((item for item in snapshot.claims if item.task_id == task_id), None)
     if claim is None or claim.owner != owner or _parse_timestamp(claim.expires_at) <= current:
@@ -197,7 +203,11 @@ def decode_snapshot(raw: str) -> LedgerSnapshot:
         payload = json.loads(raw)
     except (TypeError, json.JSONDecodeError) as exc:
         raise ValueError("Ledger JSON is invalid") from exc
-    if not isinstance(payload, dict) or payload.get("version") != 1:
+    if (
+        not isinstance(payload, dict)
+        or isinstance(payload.get("version"), bool)
+        or payload.get("version") != 1
+    ):
         raise ValueError("Unsupported ledger format version")
     try:
         tasks = []
