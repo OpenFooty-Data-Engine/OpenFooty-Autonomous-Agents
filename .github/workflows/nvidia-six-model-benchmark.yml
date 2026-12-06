@@ -23,6 +23,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Validate benchmark script syntax
+        run: python -m py_compile scripts/nvidia_model_benchmark.py
       - name: Run identical tasks against all six NVIDIA models
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
