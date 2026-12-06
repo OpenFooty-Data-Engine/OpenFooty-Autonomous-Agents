@@ -51,7 +51,6 @@ ENV = {
     "gemini": ("GEMINI_API_KEY", "GEMINI_MODEL"),
     "cloudflare": ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_MODEL"),
     "nvidia": ("NVIDIA_API_KEY", "NVIDIA_MODEL"),
-    "groq": ("GROQ_API_KEY", "GROQ_MODEL"),
     "zai": ("ZAI_API_KEY", "ZAI_MODEL"),
     "kimi": ("KIMI_API_KEY", "KIMI_MODEL"),
     "deepseek": ("DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"),
@@ -62,13 +61,11 @@ ZERO_COST_CONFIRMATION_ENV = {
     "gemini": "GEMINI_ZERO_COST_CONFIRMED",
     "cloudflare": "CLOUDFLARE_ZERO_COST_CONFIRMED",
     "nvidia": "NVIDIA_ZERO_COST_CONFIRMED",
-    "groq": "GROQ_ZERO_COST_CONFIRMED",
 }
 
 
 DEFAULT_ENDPOINTS = {
     "nvidia": "https://integrate.api.nvidia.com/v1",
-    "groq": "https://api.groq.com/openai/v1",
     "zai": "https://api.z.ai/api/paas/v4",
     "kimi": "https://api.moonshot.ai/v1",
     "deepseek": "https://api.deepseek.com",
