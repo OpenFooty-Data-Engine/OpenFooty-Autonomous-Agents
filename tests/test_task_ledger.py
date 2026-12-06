@@ -25,6 +25,14 @@ def task(task_id="task-1", max_attempts=3):
 
 
 class TaskLedgerTests(unittest.TestCase):
+    def test_reconnaissance_attachment_requires_full_commit_sha(self):
+        item = WorkItem("item-1", "Implement isolated change", ("src/example.py",),
+                        ("Focused tests pass",))
+        queued = Task("task-unscanned", "OpenFooty-Data-Engine/football-prediction-app",
+                      "Example", 1, (item,), ("Acceptance criteria pass",))
+        with self.assertRaisesRegex(ValueError, "Git commit SHA"):
+            attach_reconnaissance(queued, SCAN_ID, "short-sha")
+
     def test_claim_requires_repository_reconnaissance(self):
         item = WorkItem("item-1", "Implement isolated change", ("src/example.py",),
                         ("Focused tests pass",))
