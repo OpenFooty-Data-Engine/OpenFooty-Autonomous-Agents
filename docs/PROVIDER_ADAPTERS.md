@@ -12,10 +12,12 @@ The runtime contains stdlib HTTP adapters for the following provider APIs:
 | Kimi direct API | `KIMI_API_KEY`, `KIMI_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
 | DeepSeek direct API | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
 
-Kimi and DeepSeek are model families as well as API brands. We may use those
-model families later if they are served through a provider with a verified,
-usable free-tier allowance. That host must be configured as the provider; do
-not use the Kimi or DeepSeek direct API keys for the $0 fleet.
+Kimi and DeepSeek are model families as well as API brands. Their direct API
+adapters are hard-blocked in code, even if direct API keys are present or a
+caller tries to inject a manual provider config. We may use those model families
+later if they are served through a provider with a verified, usable free-tier
+allowance. That host must be configured as the provider; direct Kimi or
+DeepSeek API keys cannot trigger a request.
 
 ## Role-specific routing
 
