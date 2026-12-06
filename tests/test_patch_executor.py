@@ -1,0 +1,62 @@
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from openfooty_agents.providers.code_patch import parse_patch_proposal
+from openfooty_agents.execution.sandbox import execute_patch_in_checkout
+
+
+class PatchExecutionTests(unittest.TestCase):
+    def checkout(self):
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        subprocess.run(("git", "init", "-q"), cwd=root, check=True)
+        subprocess.run(("git", "config", "user.email", "agent-test@example.invalid"), cwd=root, check=True)
+        subprocess.run(("git", "config", "user.name", "Agent Test"), cwd=root, check=True)
+        (root / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
+        subprocess.run(("git", "add", "sample.py"), cwd=root, check=True)
+        subprocess.run(("git", "commit", "-qm", "initial"), cwd=root, check=True)
+        self.addCleanup(tmp.cleanup)
+        return root
+
+    def proposal(self):
+        patch = (
+            "diff --git a/sample.py b/sample.py\n"
+            "--- a/sample.py\n+++ b/sample.py\n"
+            "@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 2\n"
+        )
+        import json
+        return parse_patch_proposal(json.dumps({
+            "summary": "Update value", "patch": patch, "tests": ["unit test"]
+        }), ["sample.py"])
+
+    def test_applies_scoped_patch_and_runs_trusted_check(self):
+        root = self.checkout()
+        result = execute_patch_in_checkout(
+            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            trusted_test_commands=[("python", "-c", "from pathlib import Path; assert 'VALUE = 2' in Path('sample.py').read_text()")],
+        )
+        self.assertTrue(result.success)
+        self.assertEqual(result.changed_paths, ("sample.py",))
+
+    def test_does_not_report_success_when_test_fails(self):
+        root = self.checkout()
+        result = execute_patch_in_checkout(
+            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            trusted_test_commands=[("python", "-c", "raise SystemExit(3)")],
+        )
+        self.assertFalse(result.success)
+        self.assertIn("failed", result.failure)
+
+    def test_requires_trusted_test_command(self):
+        root = self.checkout()
+        result = execute_patch_in_checkout(
+            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            trusted_test_commands=[],
+        )
+        self.assertFalse(result.success)
+
+
+if __name__ == "__main__":
+    unittest.main()
