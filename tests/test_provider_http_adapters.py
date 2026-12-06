@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from openfooty_agents.providers.http_adapters import (
+    ModelResponse,
     ProviderConfig,
     ProviderError,
     _extract_text,
