@@ -39,6 +39,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             Path("config/runtime_policy.example.json").read_text(encoding="utf-8")
         )
         parsed = load_runtime_policy(json.dumps(example))
+        self.assertEqual(parsed["auditor_logins"], ["jacksonader003-ship-it"])
         self.assertEqual(
             set(parsed["repositories"]),
             {
