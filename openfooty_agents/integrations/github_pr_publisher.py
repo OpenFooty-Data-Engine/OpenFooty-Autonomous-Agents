@@ -19,6 +19,7 @@ from openfooty_agents.execution.sandbox import ExecutionResult
 
 _API_ROOT = "https://api.github.com"
 _SHA = re.compile(r"^[0-9a-f]{40}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_PATH_PART = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
@@ -133,7 +134,7 @@ class GitHubPullRequestPublisher:
             raise ValueError("Execution evidence does not match the requested base commit")
         if not _SHA.fullmatch(execution.result_tree_sha or ""):
             raise ValueError("Execution evidence omitted its verified result tree")
-        if not _SHA.fullmatch(execution.patch_sha256 or ""):
+        if not _SHA256.fullmatch(execution.patch_sha256 or ""):
             raise ValueError("Execution evidence omitted its patch digest")
         import hashlib
         if hashlib.sha256(patch.encode("utf-8")).hexdigest() != execution.patch_sha256:
