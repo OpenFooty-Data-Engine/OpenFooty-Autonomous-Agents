@@ -22,7 +22,7 @@ class PatchExecutionTests(unittest.TestCase):
 
     def head_sha(self, root):
         return subprocess.check_output(
-            ("git", "rev-parse", "HEAD"), cwd=root, check=True, text=True,
+            ("git", "rev-parse", "HEAD"), cwd=root, text=True,
         ).strip()
 
     def proposal(self):
