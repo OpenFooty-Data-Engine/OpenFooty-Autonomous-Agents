@@ -40,7 +40,9 @@ independent auditor must approve that exact SHA. Draft PRs, stale evidence and
 missing required owner sign-off block completion. See
 `openfooty_agents.coordinator.completion`.
 
-## Release readiness\n\nThe current codebase is an integrated foundation, not an activated autonomous service. Production dispatch remains disabled until the isolated execution, separated publisher, orchestration, trusted review identities, and controlled end-to-end acceptance test are complete. See [Release readiness and controlled activation](docs/RELEASE_READINESS.md) for the exact blockers and acceptance criteria.\n\n## Migration safety
+## Release readiness
+
+The current codebase is an integrated foundation, not an activated autonomous service. Production dispatch remains disabled until the isolated execution, separated publisher, orchestration, trusted review identities, and controlled end-to-end acceptance test are complete. See [Release readiness and controlled activation](docs/RELEASE_READINESS.md) for the exact blockers and acceptance criteria.\n\n## Migration safety
 
 Migration is staged. Existing project workflows remain enabled until their central replacements have been integrated and validated in each project repository. Do not delete or disable an existing workflow merely because a copy exists here.
 
