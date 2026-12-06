@@ -1,0 +1,123 @@
+"""Apply validated patches and run trusted checks inside a pre-isolated checkout.
+
+The caller must provision a disposable, network-restricted runner and a clean
+checkout. This module is a guardrail inside that boundary, not a sandbox
+implementation and not a PR publisher.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from typing import Sequence
+
+from openfooty_agents.providers.code_patch import CodePatchProposal, PatchProposalError, parse_patch_proposal
+
+_MAX_OUTPUT = 20_000
+_ALLOWED_TEST_EXECUTABLES = {"python", "python3", "pytest"}
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    command: tuple[str, ...]
+    returncode: int
+    output: str
+
+
+@dataclass(frozen=True)
+class ExecutionResult:
+    success: bool
+    changed_paths: tuple[str, ...]
+    checks: tuple[CheckResult, ...]
+    failure: str = ""
+
+
+def _run(argv: Sequence[str], *, cwd: Path, timeout: int, env: dict[str, str]) -> subprocess.CompletedProcess:
+    if not argv or any(not isinstance(part, str) or not part for part in argv):
+        raise ValueError("Commands must be non-empty argument arrays")
+    return subprocess.run(
+        list(argv), cwd=str(cwd), env=env, shell=False, check=False,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        encoding="utf-8", errors="replace", timeout=timeout,
+    )
+
+
+def _safe_environment(home: str) -> dict[str, str]:
+    env = {"HOME": home, "PATH": os.environ.get("PATH", ""), "LANG": "C.UTF-8"}
+    for key in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP"):
+        if key in os.environ:
+            env[key] = os.environ[key]
+    return env
+
+
+def _changed_paths(root: Path, env: dict[str, str]) -> tuple[str, ...]:
+    result = _run(("git", "diff", "--name-only", "-z"), cwd=root, timeout=20, env=env)
+    if result.returncode:
+        raise RuntimeError("Could not verify changed paths")
+    return tuple(item for item in result.stdout.split("\x00") if item)
+
+
+def execute_patch_in_checkout(
+    proposal: CodePatchProposal,
+    *,
+    checkout: str | Path,
+    allowed_paths: Sequence[str],
+    trusted_test_commands: Sequence[Sequence[str]],
+    command_timeout_seconds: int = 300,
+) -> ExecutionResult:
+    """Apply a validated diff and run caller-supplied trusted test argv arrays.
+
+    The checkout must already be disposable and isolated by its caller. Test
+    commands come from trusted repository policy, never from model output.
+    No credentials, git push, PR creation, or task settlement occurs here.
+    """
+    if command_timeout_seconds < 1 or command_timeout_seconds > 900:
+        raise ValueError("Command timeout must be between 1 and 900 seconds")
+    # Re-parse at the execution boundary; do not trust a caller-created object.
+    proposal = parse_patch_proposal(
+        __import__("json").dumps({
+            "summary": proposal.summary, "patch": proposal.patch,
+            "tests": list(proposal.tests),
+        }),
+        allowed_paths,
+    )
+    root = Path(checkout).resolve(strict=True)
+    if not root.is_dir() or not (root / ".git").exists():
+        raise ValueError("Execution requires an existing Git checkout")
+    with tempfile.TemporaryDirectory(prefix="openfooty-agent-home-") as home:
+        env = _safe_environment(home)
+        status = _run(("git", "status", "--porcelain", "--untracked-files=no"), cwd=root, timeout=20, env=env)
+        if status.returncode or status.stdout.strip():
+            raise ValueError("Checkout must have a clean tracked working tree")
+        patch_check = _run(("git", "apply", "--check", "--whitespace=error", "-"), cwd=root,
+                           timeout=30, env=env)
+        # Supply patch via a second, explicit stdin-capable invocation below.
+        if patch_check.returncode == 0:
+            raise RuntimeError("Patch validation unexpectedly ran without patch input")
+        applied = subprocess.run(
+            ("git", "apply", "--whitespace=error", "-"), cwd=str(root), env=env,
+            input=proposal.patch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
+        )
+        if applied.returncode:
+            return ExecutionResult(False, (), (), "Patch could not be applied")
+        changed = _changed_paths(root, env)
+        if not changed or set(changed) - set(allowed_paths):
+            return ExecutionResult(False, changed, (), "Applied patch changed paths outside the task allowlist")
+        checks: list[CheckResult] = []
+        for command in trusted_test_commands:
+            argv = tuple(command)
+            if not argv or Path(argv[0]).name not in _ALLOWED_TEST_EXECUTABLES:
+                return ExecutionResult(False, changed, tuple(checks), "Test command is not in the trusted executable allowlist")
+            try:
+                result = _run(argv, cwd=root, timeout=command_timeout_seconds, env=env)
+            except subprocess.TimeoutExpired:
+                return ExecutionResult(False, changed, tuple(checks), "Trusted test command timed out")
+            checks.append(CheckResult(argv, result.returncode, result.stdout[-_MAX_OUTPUT:]))
+            if result.returncode:
+                return ExecutionResult(False, changed, tuple(checks), "A trusted test command failed")
+        if not checks:
+            return ExecutionResult(False, changed, (), "At least one trusted test command is required")
+        return ExecutionResult(True, changed, tuple(checks))
