@@ -10,6 +10,7 @@ from openfooty_agents.coordinator.completion import (
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, attach_reconnaissance
 from openfooty_agents.coordinator.worker import ExecutionOutcome, dispatch_once
+from openfooty_agents.recovery.repair_planner import RepairRequest
 from openfooty_agents.providers.routing import FailureKind
 
 
@@ -35,7 +36,7 @@ class MemoryStore:
         return self.load()
 
 
-def queued_task():
+def queued_task(max_attempts=3, attempts=0):
     task = Task(
         task_id="task-1",
         repository="OpenFooty-Data-Engine/football-prediction-app",
@@ -43,6 +44,8 @@ def queued_task():
         priority=1,
         work_items=(WorkItem("item-1", "Inspect one module", ("module.py",), ("Tests pass",)),),
         acceptance_criteria=("Verified result",),
+        max_attempts=max_attempts,
+        attempts=attempts,
     )
     return attach_reconnaissance(task, SCAN)
 
@@ -110,6 +113,26 @@ class DispatchOnceTests(unittest.TestCase):
         )
         self.assertEqual(result.status, "blocked")
         self.assertFalse(store.snapshot.claims)
+
+    def test_exhausted_test_failure_enqueues_one_repair_task(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(max_attempts=1, attempts=1),)))
+        request = RepairRequest(
+            "invalid_output", "unit-tests", ("module.py",),
+        )
+        result = dispatch_once(
+            store,
+            lambda task: ExecutionOutcome(
+                False, FailureKind.INVALID_OUTPUT, "test failure",
+                repair_request=request,
+            ),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.status, "failed")
+        repair_tasks = [task for task in store.snapshot.tasks if task.repair_of == "task-1"]
+        self.assertEqual(len(repair_tasks), 1)
+        self.assertEqual(repair_tasks[0].status, TaskStatus.QUEUED)
+        self.assertEqual(repair_tasks[0].reconnaissance_sha, "")
+        self.assertIn("unit-tests", repair_tasks[0].work_items[0].title)
 
     def test_task_without_reconnaissance_is_not_dispatched(self):
         task = Task(
