@@ -16,6 +16,9 @@ import tempfile
 from typing import Any
 
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+from openfooty_agents.policies.access_policy import (
+    APP_PROFILE, ENGINE_PROFILE, MAX_TARGETS, requires_owner_signoff, safe_relative,
+)
 from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
 from openfooty_agents.coordinator.runtime import run_cycle
 from openfooty_agents.coordinator.worker import ExecutionOutcome
@@ -60,9 +63,10 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
     if set(repositories) - ALLOWED_REPOSITORIES:
         raise RuntimeConfigurationError("Runtime policy includes an unapproved repository")
     for repository, policy in repositories.items():
-        if not isinstance(policy, dict) or set(policy) != {
+        if not isinstance(policy, dict) or set(policy) - {
             "required_checks", "trusted_test_commands", "command_timeout_seconds",
-        }:
+            "owner_signoff_required", "owner_logins",
+        } or not {"required_checks", "trusted_test_commands", "command_timeout_seconds"}.issubset(policy):
             raise RuntimeConfigurationError(f"Execution policy is invalid for {repository}")
         checks = policy["required_checks"]
         commands = policy["trusted_test_commands"]
@@ -84,6 +88,14 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
             raise RuntimeConfigurationError(f"Trusted test commands are invalid for {repository}")
         if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 900:
             raise RuntimeConfigurationError(f"Command timeout is invalid for {repository}")
+        owner_required = policy.get("owner_signoff_required", False)
+        owner_logins = policy.get("owner_logins", [])
+        if not isinstance(owner_required, bool) or not isinstance(owner_logins, list):
+            raise RuntimeConfigurationError(f"Owner sign-off policy is invalid for {repository}")
+        if any(not isinstance(login, str) or not login.strip() for login in owner_logins) or len(owner_logins) != len(set(owner_logins)):
+            raise RuntimeConfigurationError(f"Owner login allowlist is invalid for {repository}")
+        if owner_required and not owner_logins:
+            raise RuntimeConfigurationError(f"Required owner sign-off needs owner logins for {repository}")
     return payload
 
 
@@ -152,8 +164,20 @@ class ProductionExecutor:
             allowed_paths = tuple(dict.fromkeys(
                 path for item in task.work_items for path in item.paths
             ))
-            if not allowed_paths:
-                return ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, "Task has no scoped paths")
+            profile = {
+                APP_PROFILE.repository: APP_PROFILE,
+                ENGINE_PROFILE.repository: ENGINE_PROFILE,
+            }.get(task.repository)
+            if (
+                profile is None or not allowed_paths or len(allowed_paths) > MAX_TARGETS
+                or not all(safe_relative(path, profile) for path in allowed_paths)
+            ):
+                return ExecutionOutcome(False, FailureKind.PERMISSION,
+                    "Task paths failed the target repository access policy")
+            owner_required = requires_owner_signoff(allowed_paths, profile)
+            if owner_required and not repository_policy.get("owner_signoff_required", False):
+                return ExecutionOutcome(False, FailureKind.CONFIGURATION,
+                    "This path scope requires an explicit owner-signoff policy")
 
             with tempfile.TemporaryDirectory(prefix="openfooty-agent-task-") as temp:
                 checkout = Path(temp) / "checkout"
@@ -224,10 +248,13 @@ class ProductionExecutor:
                 checks = tuple(repository_policy["required_checks"])
                 auditors = tuple(policy["auditor_logins"])
                 # Validate the complete checkpoint shape before creating a PR.
+                owner_logins = tuple(repository_policy.get("owner_logins", ()))
                 encode_review_checkpoint(ReviewCheckpoint(
                     repository=task.repository, pull_request=1,
                     tested_base_sha=base_sha, tested_tree_sha=execution.result_tree_sha,
                     required_checks=checks, auditor_logins=auditors,
+                    owner_signoff_required=owner_required,
+                    owner_logins=owner_logins if owner_required else (),
                 ))
                 publisher = GitHubPullRequestPublisher(self.publisher_token)
                 published = publisher.publish_pull_request(
@@ -255,6 +282,8 @@ class ProductionExecutor:
                     tested_tree_sha=execution.result_tree_sha,
                     required_checks=checks,
                     auditor_logins=auditors,
+                    owner_signoff_required=owner_required,
+                    owner_logins=owner_logins if owner_required else (),
                 ))
                 return ExecutionOutcome(
                     False,
