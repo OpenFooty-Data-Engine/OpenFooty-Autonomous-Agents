@@ -63,7 +63,7 @@ class PatchExecutionTests(unittest.TestCase):
     def test_does_not_report_success_when_test_fails(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
-            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root), allowed_paths=["sample.py"],
             trusted_test_commands=[("python", "-c", "raise SystemExit(3)")],
         )
         self.assertFalse(result.success)
@@ -72,7 +72,7 @@ class PatchExecutionTests(unittest.TestCase):
     def test_rejects_test_commands_that_modify_the_checkout(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
-            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root), allowed_paths=["sample.py"],
             trusted_test_commands=[("python", "-c", "from pathlib import Path; Path('sample.py').write_text('tampered')")],
         )
         self.assertFalse(result.success)
@@ -81,7 +81,7 @@ class PatchExecutionTests(unittest.TestCase):
     def test_rejects_tests_that_stage_tampered_file_contents(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
-            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root), allowed_paths=["sample.py"],
             trusted_test_commands=[(
                 "python", "-c",
                 "from pathlib import Path; import subprocess; Path('sample.py').write_text('VALUE = 3'); subprocess.run(['git', 'add', 'sample.py'], check=True)",
@@ -93,7 +93,7 @@ class PatchExecutionTests(unittest.TestCase):
     def test_requires_trusted_test_command(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
-            self.proposal(), checkout=root, allowed_paths=["sample.py"],
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root), allowed_paths=["sample.py"],
             trusted_test_commands=[],
         )
         self.assertFalse(result.success)
