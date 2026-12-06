@@ -53,7 +53,7 @@ def _safe_environment(home: str) -> dict[str, str]:
 
 
 def _changed_paths(root: Path, env: dict[str, str]) -> tuple[str, ...]:
-    tracked = _run(("git", "diff", "--name-only", "-z"), cwd=root, timeout=20, env=env)
+    tracked = _run(("git", "diff", "--cached", "--name-only", "-z"), cwd=root, timeout=20, env=env)
     untracked = _run(("git", "ls-files", "--others", "--exclude-standard", "-z"), cwd=root, timeout=20, env=env)
     if tracked.returncode or untracked.returncode:
         raise RuntimeError("Could not verify changed paths")
@@ -93,14 +93,14 @@ def execute_patch_in_checkout(
         if status.returncode or status.stdout.strip():
             raise ValueError("Checkout must have a clean tracked working tree")
         patch_check = subprocess.run(
-            ("git", "apply", "--check", "--whitespace=error", "-"), cwd=str(root), env=env,
+            ("git", "apply", "--check", "--index", "--whitespace=error", "-"), cwd=str(root), env=env,
             input=proposal.patch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
         )
         if patch_check.returncode:
             return ExecutionResult(False, (), (), "Patch failed git apply --check")
         applied = subprocess.run(
-            ("git", "apply", "--whitespace=error", "-"), cwd=str(root), env=env,
+            ("git", "apply", "--index", "--whitespace=error", "-"), cwd=str(root), env=env,
             input=proposal.patch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
         )
