@@ -1,0 +1,152 @@
+"""Deterministic task scheduling and bounded retry policy."""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from enum import Enum
+from typing import Iterable
+
+from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+from openfooty_agents.providers.routing import FailureKind
+
+
+class TaskStatus(str, Enum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    BLOCKED = "blocked"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class WorkItem:
+    item_id: str
+    title: str
+    paths: tuple[str, ...]
+    acceptance_criteria: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Task:
+    task_id: str
+    repository: str
+    title: str
+    priority: int
+    work_items: tuple[WorkItem, ...]
+    acceptance_criteria: tuple[str, ...]
+    dependencies: tuple[str, ...] = ()
+    status: TaskStatus = TaskStatus.QUEUED
+    owner: str | None = None
+    attempts: int = 0
+    max_attempts: int = 3
+    checkpoint: str = ""
+    last_error: str = ""
+
+
+def validate_task(task: Task) -> None:
+    if not task.task_id.strip() or not task.title.strip():
+        raise ValueError("Task identity and title are required")
+    if task.repository not in ALLOWED_REPOSITORIES:
+        raise ValueError("Task repository is outside the approved project scope")
+    if isinstance(task.priority, bool) or not isinstance(task.priority, int) or task.priority < 1:
+        raise ValueError("Priority must be a positive integer (1 is highest)")
+    if not task.work_items or not task.acceptance_criteria:
+        raise ValueError("Task requires scoped work items and acceptance criteria")
+    if task.attempts < 0 or task.max_attempts < 1 or task.attempts > task.max_attempts:
+        raise ValueError("Task retry counters are invalid")
+    item_ids = [item.item_id for item in task.work_items]
+    if len(item_ids) != len(set(item_ids)) or any(not item_id.strip() for item_id in item_ids):
+        raise ValueError("Work item IDs must be non-empty and unique")
+    all_paths: list[str] = []
+    for item in task.work_items:
+        if not item.title.strip() or not item.paths or not item.acceptance_criteria:
+            raise ValueError("Every work item needs a title, paths and acceptance criteria")
+        all_paths.extend(item.paths)
+    if len(all_paths) != len(set(all_paths)):
+        raise ValueError("Task work items cannot claim the same path twice")
+    if len(task.dependencies) != len(set(task.dependencies)) or task.task_id in task.dependencies:
+        raise ValueError("Task dependencies must be unique and cannot include the task itself")
+
+
+def split_task(task: Task, max_items: int = 2) -> tuple[Task, ...]:
+    """Split only at explicit independent work-item boundaries."""
+    validate_task(task)
+    if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 1:
+        raise ValueError("max_items must be a positive integer")
+    if len(task.work_items) <= max_items:
+        return (task,)
+    chunks = []
+    for index in range(0, len(task.work_items), max_items):
+        sequence = index // max_items + 1
+        chunks.append(replace(
+            task,
+            task_id=f"{task.task_id}-{sequence:02d}",
+            title=f"{task.title} (chunk {sequence})",
+            work_items=task.work_items[index:index + max_items],
+            dependencies=task.dependencies,
+            status=TaskStatus.QUEUED,
+            owner=None,
+            attempts=0,
+            checkpoint="",
+            last_error="",
+        ))
+    return tuple(chunks)
+
+
+def select_ready_tasks(
+    tasks: Iterable[Task],
+    completed_ids: Iterable[str] = (),
+    locked_paths: Iterable[str] = (),
+    max_concurrent: int = 1,
+) -> tuple[Task, ...]:
+    """Select highest-priority non-conflicting queued work with satisfied dependencies."""
+    if isinstance(max_concurrent, bool) or not isinstance(max_concurrent, int) or max_concurrent < 1:
+        raise ValueError("max_concurrent must be a positive integer")
+    items = tuple(tasks)
+    completed = set(completed_ids)
+    reserved = set(locked_paths)
+    for task in items:
+        if task.status is TaskStatus.RUNNING:
+            reserved.update(path for item in task.work_items for path in item.paths)
+
+    ready = [
+        task for task in items
+        if task.status is TaskStatus.QUEUED
+        and set(task.dependencies).issubset(completed)
+    ]
+    ready.sort(key=lambda task: (task.priority, task.task_id))
+    selected: list[Task] = []
+    for task in ready:
+        paths = {path for item in task.work_items for path in item.paths}
+        if paths & reserved:
+            continue
+        selected.append(task)
+        reserved.update(paths)
+        if len(selected) >= max_concurrent:
+            break
+    return tuple(selected)
+
+
+def apply_failure(task: Task, failure: FailureKind | str, reason: str = "") -> Task:
+    """Retry only bounded repairable failures; block quota/config/permission issues."""
+    validate_task(task)
+    try:
+        kind = FailureKind(failure)
+    except (TypeError, ValueError):
+        kind = FailureKind.UNKNOWN
+
+    if kind in (FailureKind.TRANSIENT, FailureKind.INVALID_OUTPUT) and task.attempts < task.max_attempts:
+        return replace(
+            task, status=TaskStatus.QUEUED, attempts=task.attempts + 1,
+            last_error=reason[:1000],
+        )
+    if kind in (FailureKind.QUOTA_EXHAUSTED, FailureKind.CONFIGURATION,
+                FailureKind.PERMISSION, FailureKind.UNKNOWN):
+        return replace(task, status=TaskStatus.BLOCKED, last_error=reason[:1000] or kind.value)
+    return replace(task, status=TaskStatus.FAILED, last_error=reason[:1000] or kind.value)
+
+
+def checkpoint_task(task: Task, checkpoint: str, owner: str | None = None) -> Task:
+    validate_task(task)
+    if not isinstance(checkpoint, str) or not checkpoint.strip():
+        raise ValueError("A non-empty verified checkpoint is required")
+    return replace(task, checkpoint=checkpoint[:1000], owner=owner or task.owner)
