@@ -38,6 +38,7 @@ class ProviderConfig:
     model: str
     base_url: str | None = None
     account_id: str | None = None
+    zero_cost_confirmed: bool = False
 
 
 ENV = {
@@ -49,8 +50,14 @@ ENV = {
     "kimi": ("KIMI_API_KEY", "KIMI_MODEL"),
     "deepseek": ("DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"),
 }
-# Direct Kimi/DeepSeek APIs are pay-as-you-go and prohibited by the $0 fleet policy.
-PAID_DIRECT_PROVIDERS = frozenset({"kimi", "deepseek"})
+# Direct Kimi/DeepSeek and unverified Z.ai routes are disabled under the $0 policy.
+DISABLED_PROVIDERS = frozenset({"kimi", "deepseek", "zai"})
+ZERO_COST_CONFIRMATION_ENV = {
+    "gemini": "GEMINI_ZERO_COST_CONFIRMED",
+    "cloudflare": "CLOUDFLARE_ZERO_COST_CONFIRMED",
+    "nvidia": "NVIDIA_ZERO_COST_CONFIRMED",
+    "groq": "GROQ_ZERO_COST_CONFIRMED",
+}
 
 
 DEFAULT_ENDPOINTS = {
@@ -65,10 +72,13 @@ DEFAULT_ENDPOINTS = {
 def load_provider_config(provider: str, environ: Mapping[str, str] | None = None) -> ProviderConfig:
     values = os.environ if environ is None else environ
     name = provider.strip().lower()
-    if name not in ENV or name in PAID_DIRECT_PROVIDERS:
-        # Fail closed even when credentials are present: direct paid endpoints
-        # must never be invoked by the zero-cost fleet.
+    if name not in ENV or name in DISABLED_PROVIDERS:
         raise ProviderError(name or "unknown", FailureKind.CONFIGURATION)
+    # Credentials alone never authorize a provider. The account owner must
+    # explicitly confirm this exact provider/model account cannot incur spend.
+    confirmation_name = ZERO_COST_CONFIRMATION_ENV.get(name)
+    if not confirmation_name or values.get(confirmation_name, "").strip().lower() != "true":
+        raise ProviderError(name, FailureKind.CONFIGURATION)
     key_name, model_name = ENV[name]
     key = values.get(key_name, "").strip()
     model = values.get(model_name, "").strip()
@@ -78,11 +88,11 @@ def load_provider_config(provider: str, environ: Mapping[str, str] | None = None
         account_id = values.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
         if not account_id:
             raise ProviderError(name, FailureKind.CONFIGURATION)
-        return ProviderConfig(name, key, model, account_id=account_id)
+        return ProviderConfig(name, key, model, account_id=account_id, zero_cost_confirmed=True)
     base_url = values.get(f"{name.upper()}_BASE_URL", DEFAULT_ENDPOINTS.get(name, "")).strip()
     if name != "gemini" and not base_url:
         raise ProviderError(name, FailureKind.CONFIGURATION)
-    return ProviderConfig(name, key, model, base_url=base_url or None)
+    return ProviderConfig(name, key, model, base_url=base_url or None, zero_cost_confirmed=True)
 
 
 def _post(url: str, payload: dict, headers: dict[str, str], timeout: int) -> dict:
@@ -135,7 +145,7 @@ def generate(
     if name in PAID_DIRECT_PROVIDERS:
         raise ProviderError(name, FailureKind.CONFIGURATION)
     selected = config or load_provider_config(name)
-    if selected.provider != name:
+    if selected.provider != name or selected.zero_cost_confirmed is not True or name in DISABLED_PROVIDERS:
         raise ProviderError(name, FailureKind.CONFIGURATION)
     if not isinstance(prompt, str) or not prompt.strip():
         raise ProviderError(name, FailureKind.INVALID_OUTPUT)
