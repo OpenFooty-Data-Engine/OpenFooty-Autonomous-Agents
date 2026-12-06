@@ -48,3 +48,23 @@ exhaustion instead of spending money.
 - Preserve at least 15% quota headroom where the provider exposes enough data.
 
 No API keys are required until the repository is ready for credential setup.
+
+
+## Consolidated setup checklist (only when ready)
+
+For each provider that you have independently confirmed cannot incur charges,
+add its key, model ID and matching confirmation flag to GitHub Actions secrets:
+
+| Provider | Credential/config names | Required zero-cost confirmation |
+|---|---|---|
+| Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` | `GEMINI_ZERO_COST_CONFIRMED=true` |
+| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | `NVIDIA_ZERO_COST_CONFIRMED=true` |
+| Groq | `GROQ_API_KEY`, `GROQ_MODEL` | `GROQ_ZERO_COST_CONFIRMED=true` |
+| Cloudflare | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL` | `CLOUDFLARE_ZERO_COST_CONFIRMED=true` |
+
+The confirmation flag is an explicit owner attestation, not an automated
+provider billing guarantee. Set it only after confirming that billing is
+disabled or paid overages cannot occur for that account/model. If that cannot
+be guaranteed, leave the flag absent. Missing flags fail closed. Do not add
+direct Kimi, DeepSeek or Z.ai credentials for this fleet. No API keys or
+confirmation flags are required during the current development phase.
