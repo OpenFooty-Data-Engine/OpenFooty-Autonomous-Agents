@@ -150,7 +150,7 @@ class OfflineRuntimeAcceptanceTests(unittest.TestCase):
                     proposal,
                     checkout=checkout,
                     allowed_paths=("sample.py",),
-                    trusted_test_commands=(("python", "-m", "unittest", "discover", "-s", ".", "-p", "test_sample.py", "-v"),),
+                    trusted_test_commands=(("python", "-B", "-m", "unittest", "discover", "-s", ".", "-p", "test_sample.py", "-v"),),
                     command_timeout_seconds=30,
                 )
                 self.assertTrue(execution.success, execution.failure)
