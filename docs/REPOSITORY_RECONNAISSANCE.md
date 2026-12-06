@@ -10,11 +10,11 @@ Every agent must complete repository reconnaissance **before it accepts, claims,
 4. Identify the repository's architecture, entry points, test commands, conventions, existing implementations, active workflows and recent changes.
 5. Compare the requested change with existing code to detect duplicates, conflicts, migrations already in progress and downstream dependencies.
 6. Record the scan ID, exact repository, commit SHA, relevant paths inspected, findings, risks and planned bounded work items in the task checkpoint.
-7. Only then may the coordinator attach the scan ID and claim the task.
+7. Verify the scan report names the exact GitHub `owner/repo`, has a clean working tree, complete inventory, and records the exact 40-character HEAD SHA. Only then may the coordinator attach both the scan ID and base SHA and claim the task.
 
 ## Fail-closed task gate
 
-The shared task ledger now rejects a RUNNING task unless it carries a full SHA-256 reconnaissance scan ID. Use `attach_reconnaissance(task, scan_id)` on a queued task before calling `claim_task`. This ties the claim to evidence that a scan was completed. A scan must be repeated when the target commit changes before work begins.
+The shared task ledger now rejects a RUNNING task unless it carries both a full SHA-256 reconnaissance scan ID and the exact 40-character Git commit SHA scanned. Use `attach_reconnaissance(task, scan_id, base_sha)` on a queued task before calling `claim_task`. The scanner report also records a sanitized GitHub repository identity derived from `origin`; credentials in the remote URL are never included. The coordinator rejects a report for another repository, a dirty checkout, an incomplete inventory, or a scan that does not prove the required read-only/no-secret-read policy. A scan is repeated before each dispatch so a changed target commit refreshes the stored evidence.
 
 ## Safe scan boundaries
 
