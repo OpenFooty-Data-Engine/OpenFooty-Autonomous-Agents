@@ -71,3 +71,20 @@ task awaiting review. Only complete evidence for the exact current PR head
 settles the task as completed. Invalid checkpoints are blocked for operator
 repair. The reconciler uses one compare-and-swap write and never blindly retries
 a conflict.
+
+
+## Bounded coordinator runtime cycle
+
+`openfooty_agents.coordinator.runtime.run_cycle` now provides the deterministic
+ordering for one coordinator tick:
+
+1. Reconcile saved PR-review checkpoints first.
+2. Keep incomplete or temporarily unreadable reviews pending.
+3. Dispatch at most one newly ready, previously scanned task.
+4. Stop on ledger CAS/storage conflicts; do not retry stale writes.
+
+This is tested with an in-memory ledger and fake evidence/executor boundaries.
+It is not a hosted scheduler, does not create tasks or perform reconnaissance,
+and does not provision isolated workers. A production caller must serialize
+all invocations using the shared ledger concurrency group and supply separately
+permissioned evidence, provider, sandbox and publisher components.
