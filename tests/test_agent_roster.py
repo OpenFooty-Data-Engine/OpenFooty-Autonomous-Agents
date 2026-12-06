@@ -37,6 +37,15 @@ class AgentRosterConfigTests(unittest.TestCase):
                 self.assertIn(fallback["provider"], allowed)
         self.assertFalse(self.data["providers"]["zai"]["enabled"])
 
+    def test_live_api_is_optional_and_separate_from_code_generation(self):
+        live = self.data["providers"]["gemini"]["live_api"]
+        self.assertEqual(
+            live["supported_models"],
+            ["gemini-3.8-live-extended-thinking", "gemini-3.8-live"],
+        )
+        self.assertIn("code-generation fallback", live["not_for"])
+        self.assertIn("concurrent session quotas", live["quota_policy"])
+
     def test_cost_policy_forbids_paid_fallbacks(self):
         policy = self.data["cost_policy"]
         self.assertTrue(policy["require_free_tier"])

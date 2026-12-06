@@ -1,0 +1,73 @@
+name: Controlled Gemini Live API Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Verified Gemini Live model to test
+        required: true
+        type: choice
+        options:
+          - gemini-3.8-live-extended-thinking
+          - gemini-3.8-live
+      confirm_zero_cost:
+        description: I verified this project is on the eligible free tier and paid overages are disabled
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: controlled-gemini-live-smoke
+  cancel-in-progress: false
+
+jobs:
+  live-smoke:
+    if: inputs.confirm_zero_cost == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED }}
+      GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
+      LIVE_MODEL: ${{ inputs.model }}
+    steps:
+      - name: Checkout runtime without persisting credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install official Google GenAI SDK
+        run: python -m pip install --disable-pip-version-check --no-cache-dir google-genai
+      - name: Make exactly one bounded Gemini Live request
+        run: |
+          python - <<'PY'
+          import asyncio
+          import json
+          import os
+          from openfooty_agents.providers.live_api import generate_live_text
+
+          model = os.environ["LIVE_MODEL"]
+          response = asyncio.run(generate_live_text(
+              "Reply with exactly: OPENFOOTY_GEMINI_LIVE_OK",
+              model=model,
+              timeout_seconds=30,
+          ))
+          print(json.dumps({
+              "status": "success",
+              "provider": response.provider,
+              "model": response.model,
+              "response_characters": len(response.text),
+              "response_content_logged": False,
+              "requests_made": 1,
+              "fallback_used": False,
+              "repository_write_performed": False,
+          }, sort_keys=True))
+          PY
