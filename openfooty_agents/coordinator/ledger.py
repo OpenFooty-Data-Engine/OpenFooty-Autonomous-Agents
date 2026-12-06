@@ -124,6 +124,41 @@ def claim_task(
     return updated
 
 
+
+def renew_claim(
+    snapshot: LedgerSnapshot,
+    task_id: str,
+    owner: str,
+    now: datetime,
+    lease_seconds: int = 900,
+) -> LedgerSnapshot:
+    """Extend a live claim lease without changing its owner or creation time.
+
+    A heartbeat arriving at or after expiry is rejected; it cannot resurrect a
+    stale lease. The caller must persist the returned snapshot with CAS and
+    reload/reconcile any conflict rather than blindly retrying.
+    """
+    validate_snapshot(snapshot)
+    if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or lease_seconds < 1:
+        raise ValueError("Lease duration must be a positive integer")
+    current = _aware(now)
+    found = False
+    claims = []
+    for claim in snapshot.claims:
+        if claim.task_id != task_id:
+            claims.append(claim)
+            continue
+        found = True
+        if claim.owner != owner or _parse_timestamp(claim.expires_at) <= current:
+            raise ValueError("A current, unexpired claim by this owner is required")
+        claims.append(replace(claim, expires_at=(current + timedelta(seconds=lease_seconds)).isoformat()))
+    if not found:
+        raise ValueError("A current, unexpired claim by this owner is required")
+    updated = LedgerSnapshot(snapshot.tasks, tuple(claims))
+    validate_snapshot(updated)
+    return updated
+
+
 def checkpoint_claim(
     snapshot: LedgerSnapshot,
     task_id: str,
