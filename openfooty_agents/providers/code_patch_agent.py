@@ -86,3 +86,23 @@ def generate_code_patch_proposal(
         return parse_patch_proposal(response.text, allowed_paths)
     except PatchProposalError:
         raise PatchProposalError("Provider returned a proposal that failed scope validation") from None
+
+
+def generate_code_patch_proposal_for_role(
+    *,
+    role: str,
+    title: str,
+    acceptance_criteria: Sequence[str],
+    allowed_paths: Sequence[str],
+    source_files: Mapping[str, str],
+) -> CodePatchProposal:
+    """Generate a scoped patch using the role's configured provider preference."""
+    from openfooty_agents.providers.role_routing import providers_for_role
+
+    return generate_code_patch_proposal(
+        providers=providers_for_role(role),
+        title=title,
+        acceptance_criteria=acceptance_criteria,
+        allowed_paths=allowed_paths,
+        source_files=source_files,
+    )
