@@ -66,10 +66,10 @@ def generate_code_patch_proposal(
     *,
     providers: Sequence[str],
     title: str,
-    task: str = "engineering",
     acceptance_criteria: Sequence[str],
     allowed_paths: Sequence[str],
     source_files: Mapping[str, str],
+    task: str = "engineering",
 ) -> CodePatchProposal:
     """Generate via quota-aware provider fallback, then validate strict path scope."""
     if not providers or any(not isinstance(name, str) or not name.strip() for name in providers):
