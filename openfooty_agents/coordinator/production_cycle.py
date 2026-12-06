@@ -447,11 +447,27 @@ def main(argv: list[str] | None = None) -> int:
                 report = scan_repository(checkout)
                 reconnaissance_reports[task.task_id] = report
                 return report
-        result = run_cycle(
-            store, executor, evidence_reader, reconnaissance,
-            owner=owner, now=datetime.now(timezone.utc),
-            lease_seconds=1800, heartbeat_interval_seconds=300,
-        )
+        cycles = []
+        for cycle_number in range(1, 6):
+            result = run_cycle(
+                store, executor, evidence_reader, reconnaissance,
+                owner=owner, now=datetime.now(timezone.utc),
+                lease_seconds=1800, heartbeat_interval_seconds=300,
+            )
+            cycles.append({
+                "cycle": cycle_number,
+                "review_completed": list(result.review.completed_task_ids),
+                "review_pending": list(result.review.pending_task_ids),
+                "review_blocked": list(result.review.blocked_task_ids),
+                "reconnaissance_task": result.reconnaissance.task_id,
+                "dispatch_status": result.dispatch.status,
+                "dispatch_task": result.dispatch.task_id,
+                "detail": result.dispatch.detail[:300],
+            })
+            if result.dispatch.status == "idle" or result.dispatch.task_id is None:
+                break
+            if result.dispatch.status == "lease_lost":
+                raise RuntimeError("task_lease_lost")
     except Exception as exc:  # noqa: BLE001 - emit only safe exception class
         print(json.dumps({
             "ok": False, "error": f"coordinator_cycle_failed_{type(exc).__name__}",
@@ -459,13 +475,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(json.dumps({
         "ok": True,
-        "review_completed": list(result.review.completed_task_ids),
-        "review_pending": list(result.review.pending_task_ids),
-        "review_blocked": list(result.review.blocked_task_ids),
-        "reconnaissance_task": result.reconnaissance.task_id,
-        "dispatch_status": result.dispatch.status,
-        "dispatch_task": result.dispatch.task_id,
-        "detail": result.dispatch.detail[:300],
+        "cycles_run": len(cycles),
+        "cycles": cycles,
+        "tasks_published_or_attempted": [
+            item["dispatch_task"] for item in cycles if item["dispatch_task"]
+        ],
     }, sort_keys=True))
     return 0
 
