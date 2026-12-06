@@ -29,6 +29,38 @@ class GeminiModelRouterTests(unittest.TestCase):
         configured = configured_free_models({"GEMINI_FREE_MODELS": "gemini-3.8-flash,not-a-model"})
         self.assertEqual(configured, ("gemini-3.8-flash",))
 
+    def test_configured_list_recognizes_gemma4_but_excludes_specialized_ids_from_text_router(self):
+        configured = configured_free_models({
+            "GEMINI_FREE_MODELS": (
+                "gemini-3.8-flash,gemini-3.6-flash,gemma-4-26b-a4b-it,"
+                "gemma-4-31b-it,gemini-embedding-2,antigravity-preview-09-2026,"
+                "lyria-realtime-exp,gemini-4-hydrogen,gemini-decision-1,gemini-4-live,"
+                "gemini-3.8-live,gemini-3.8-live-extended-thinking"
+            )
+        })
+        self.assertIn("gemma-4-26b-a4b-it", configured)
+        self.assertIn("gemma-4-31b-it", configured)
+        self.assertIn("gemini-3.8-live", configured)
+        self.assertIn("gemini-3.8-live-extended-thinking", configured)
+        for specialized in (
+            "gemini-embedding-2", "antigravity-preview-09-2026",
+            "lyria-realtime-exp", "gemini-4-hydrogen",
+            "gemini-decision-1", "gemini-4-live",
+        ):
+            self.assertNotIn(specialized, configured)
+
+    def test_gemma4_is_available_as_a_task_specific_fallback(self):
+        choice = choose_gemini_model(
+            "engineering",
+            {"gemini-3.8-flash", "gemma-4-31b-it", "gemma-4-26b-a4b-it"},
+        )
+        self.assertEqual(choice.model, "gemini-3.8-flash")
+        choice = choose_gemini_model(
+            "engineering",
+            {"gemma-4-31b-it", "gemma-4-26b-a4b-it"},
+        )
+        self.assertEqual(choice.model, "gemma-4-31b-it")
+
     def test_daily_quota_cooldown_persists_until_midnight_pacific(self):
         with tempfile.TemporaryDirectory() as directory:
             ledger = QuotaLedger(Path(directory) / "quota.json")
