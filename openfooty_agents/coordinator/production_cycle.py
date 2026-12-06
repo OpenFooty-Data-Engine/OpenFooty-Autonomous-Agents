@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime, timezone
+import sys
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,8 @@ from openfooty_agents.policies.access_policy import (
 )
 from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
 from openfooty_agents.coordinator.runtime import run_cycle
+from openfooty_agents.coordinator.ledger import recover_expired_claims
+from openfooty_agents.coordinator.scheduler import TaskStatus, select_ready_tasks
 from openfooty_agents.coordinator.worker import ExecutionOutcome
 from openfooty_agents.execution.isolated_worker import run_isolated_patch
 from openfooty_agents.integrations.github_completion import GitHubCompletionEvidenceReader
@@ -320,7 +323,42 @@ class ProductionExecutor:
             )
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments == ["--check-queued"]:
+        token = os.environ.get("GITHUB_TOKEN", "")
+        try:
+            store = GitHubContentsLedgerStore(token=token)
+            version = store.load()
+            snapshot = recover_expired_claims(
+                version.snapshot, datetime.now(timezone.utc),
+            )
+            completed = {
+                task.task_id for task in snapshot.tasks
+                if task.status is TaskStatus.COMPLETED
+            }
+            ready = select_ready_tasks(
+                snapshot.tasks, completed_ids=completed, max_concurrent=1,
+            )
+            needs_executor = bool(ready)
+            count = len(ready)
+        except Exception as exc:  # noqa: BLE001 - emit only safe exception class
+            print(json.dumps({
+                "ok": False, "error": f"queue_check_failed_{type(exc).__name__}",
+            }, sort_keys=True))
+            return 1
+        print(json.dumps({
+            "ok": True, "needs_executor": needs_executor, "ready_count": count,
+        }, sort_keys=True))
+        output_path = os.environ.get("GITHUB_OUTPUT")
+        if output_path:
+            with open(output_path, "a", encoding="utf-8") as stream:
+                stream.write(f"needs_executor={'true' if needs_executor else 'false'}\\n")
+                stream.write(f"ready_count={count}\\n")
+        return 0
+    if arguments:
+        print(json.dumps({"ok": False, "error": "unsupported_arguments"}))
+        return 2
     read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "")
     publisher_token = os.environ.get("TARGET_REPOSITORY_PUBLISHER_TOKEN", "")
     github_token = os.environ.get("GITHUB_TOKEN", "")
