@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import json
+import unittest
+from unittest.mock import patch
+
+from openfooty_agents.providers.http_adapters import (
+    ProviderConfig,
+    ProviderError,
+    _extract_text,
+    generate,
+    load_provider_config,
+)
+from openfooty_agents.providers.routing import FailureKind
+
+
+class ProviderAdapterTests(unittest.TestCase):
+    def test_config_requires_key_model_and_cloudflare_account(self):
+        with self.assertRaises(ProviderError):
+            load_provider_config("groq", {})
+        with self.assertRaises(ProviderError):
+            load_provider_config("cloudflare", {
+                "CLOUDFLARE_API_TOKEN": "secret",
+                "CLOUDFLARE_MODEL": "@cf/model",
+            })
+        cfg = load_provider_config("groq", {
+            "GROQ_API_KEY": "secret",
+            "GROQ_MODEL": "free-model",
+        })
+        self.assertEqual(cfg.base_url, "https://api.groq.com/openai/v1")
+
+    def test_gemini_request_shape_and_response(self):
+        cfg = ProviderConfig("gemini", "secret", "gemini-test")
+        with patch("openfooty_agents.providers.http_adapters._post", return_value={
+            "candidates": [{"content": {"parts": [{"text": "Hello"}]}}]
+        }) as post:
+            result = generate("gemini", "Say hello", config=cfg)
+        self.assertEqual(result.text, "Hello")
+        args = post.call_args.args
+        self.assertIn("generateContent", args[0])
+        self.assertEqual(args[1]["contents"][0]["parts"][0]["text"], "Say hello")
+
+    def test_cloudflare_request_shape(self):
+        cfg = ProviderConfig("cloudflare", "secret", "@cf/model", account_id="account")
+        with patch("openfooty_agents.providers.http_adapters._post", return_value={
+            "result": {"response": "Hello"}
+        }) as post:
+            result = generate("cloudflare", "Say hello", config=cfg)
+        self.assertEqual(result.text, "Hello")
+        self.assertIn("/accounts/account/ai/run/", post.call_args.args[0])
+        self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
+
+    def test_openai_compatible_request_shape(self):
+        cfg = ProviderConfig("groq", "secret", "model", base_url="https://example.test/v1")
+        with patch("openfooty_agents.providers.http_adapters._post", return_value={
+            "choices": [{"message": {"content": "Hello"}}]
+        }) as post:
+            result = generate("groq", "Say hello", config=cfg)
+        self.assertEqual(result.text, "Hello")
+        self.assertEqual(post.call_args.args[0], "https://example.test/v1/chat/completions")
+
+    def test_malformed_output_is_invalid(self):
+        with self.assertRaises(ProviderError) as caught:
+            _extract_text("gemini", "model", {"candidates": []})
+        self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
+
+    def test_errors_do_not_include_secrets_or_response_body(self):
+        from urllib.error import HTTPError
+        from io import BytesIO
+        error = HTTPError("https://host/?key=secret", 429, "quota", {}, BytesIO(b"secret response"))
+        with patch("openfooty_agents.providers.http_adapters.urlopen", side_effect=error):
+            from openfooty_agents.providers.http_adapters import _post
+            with self.assertRaises(ProviderError) as caught:
+                _post("https://host/?key=secret", {}, {}, 1)
+        self.assertNotIn("secret", str(caught.exception))
+        self.assertEqual(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
+
+
+if __name__ == "__main__":
+    unittest.main()
