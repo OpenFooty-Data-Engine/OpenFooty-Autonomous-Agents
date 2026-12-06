@@ -45,7 +45,7 @@ def build_docker_command(
         "--network", "none",
         "--read-only",
         "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m,mode=1777",
-        "--mount", f"type=bind,source={root},target=/workspace,rw",
+        "--mount", f"type=bind,source={root},target=/workspace",
         "--mount", f"type=bind,source={proposal},target=/input/proposal.json,readonly",
         "--mount", f"type=bind,source={policy},target=/input/policy.json,readonly",
         "--workdir", "/workspace",
