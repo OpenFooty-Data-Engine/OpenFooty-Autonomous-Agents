@@ -5,24 +5,37 @@ from openfooty_agents.coordinator.ledger import (
     LedgerSnapshot, claim_task, checkpoint_claim, decode_snapshot,
     encode_snapshot, finish_task, recover_expired_claims,
 )
-from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, attach_reconnaissance
+from openfooty_agents.coordinator.scheduler import (
+    Task, TaskStatus, WorkItem, attach_reconnaissance,
+)
 
 
 NOW = datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc)
+SCAN_ID = "a" * 64
 
 
 def task(task_id="task-1", max_attempts=3):
     item = WorkItem("item-1", "Implement isolated change", ("src/example.py",),
                     ("Focused tests pass",))
-    return Task(task_id, "OpenFooty-Data-Engine/football-prediction-app",
-                "Example task", 1, (item,), ("Acceptance criteria pass",),
-                max_attempts=max_attempts)
+    queued = Task(task_id, "OpenFooty-Data-Engine/football-prediction-app",
+                  "Example task", 1, (item,), ("Acceptance criteria pass",),
+                  max_attempts=max_attempts)
+    return attach_reconnaissance(queued, SCAN_ID)
 
 
 class TaskLedgerTests(unittest.TestCase):
+    def test_claim_requires_repository_reconnaissance(self):
+        item = WorkItem("item-1", "Implement isolated change", ("src/example.py",),
+                        ("Focused tests pass",))
+        unscanned = Task("task-unscanned", "OpenFooty-Data-Engine/football-prediction-app",
+                         "Example", 1, (item,), ("Acceptance criteria pass",))
+        with self.assertRaisesRegex(ValueError, "reconnaissance"):
+            claim_task(LedgerSnapshot((unscanned,)), "task-unscanned", "agent-a", NOW, 300)
+
     def test_claim_checkpoint_and_complete(self):
         snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 300)
         self.assertEqual(snapshot.tasks[0].status, TaskStatus.RUNNING)
+        self.assertEqual(snapshot.tasks[0].reconnaissance_sha, SCAN_ID)
         snapshot = checkpoint_claim(snapshot, "task-1", "agent-a",
                                     "tests passed at exact SHA", NOW + timedelta(seconds=10))
         self.assertEqual(snapshot.tasks[0].checkpoint, "tests passed at exact SHA")
@@ -64,14 +77,15 @@ class TaskLedgerTests(unittest.TestCase):
     def test_ledger_round_trip_is_deterministic(self):
         snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 300)
         encoded = encode_snapshot(snapshot)
-        self.assertEqual(encode_snapshot(decode_snapshot(encoded)), encoded)
+        decoded = decode_snapshot(encoded)
+        self.assertEqual(decoded.tasks[0].reconnaissance_sha, SCAN_ID)
+        self.assertEqual(encode_snapshot(decoded), encoded)
 
     def test_malformed_or_unsupported_ledger_is_rejected(self):
         with self.assertRaises(ValueError):
             decode_snapshot("{bad json")
         with self.assertRaises(ValueError):
             decode_snapshot('{"version":99,"tasks":[],"claims":[]}')
-
 
 if __name__ == "__main__":
     unittest.main()
