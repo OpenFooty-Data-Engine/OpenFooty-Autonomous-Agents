@@ -83,6 +83,14 @@ class IssueTaskIntakeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_issue_task(malformed)
 
+    def test_rejects_auditor_as_task_assignee(self):
+        malformed = event()
+        malformed["issue"]["body"] = malformed["issue"]["body"].replace(
+            "### Agent seat\\nengineering", "### Agent seat\\nauditor",
+        )
+        with self.assertRaises(ValueError):
+            parse_issue_task(malformed)
+
     def test_rejects_invalid_work_items_and_priority(self):
         malformed = event()
         malformed["issue"]["body"] = malformed["issue"]["body"].replace(WORK_ITEMS, "not json")
