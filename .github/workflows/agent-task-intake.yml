@@ -1,0 +1,68 @@
+name: Agent task intake
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: agent-task-intake-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  enqueue:
+    if: startsWith(github.event.issue.title, '[Agent Task] ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Check out central agent repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate and enqueue task
+        id: intake
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          GITHUB_OUTPUT: ${{ github.output }}
+        run: python -m openfooty_agents.coordinator.issue_intake
+      - name: Confirm queued task
+        if: success()
+        uses: actions/github-script@v7
+        env:
+          TASK_IDS: ${{ steps.intake.outputs.task_ids }}
+          CREATED: ${{ steps.intake.outputs.created }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const ids = process.env.TASK_IDS || "";
+            const created = process.env.CREATED === "true";
+            const state = created ? "Queued" : "Already queued";
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: state + " task ID(s): " + ids + ". The coordinator will perform fresh repository reconnaissance before any task is claimed. This issue intake does not activate production dispatch."
+            });
+      - name: Report intake failure
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: "Task intake did not complete. No task was confirmed as queued. Check the Agent task intake workflow run for the validation or ledger error, then correct the form or retry with a new task issue."
+            });
