@@ -14,7 +14,7 @@ upgrades are prohibited.
 | Testing and Failure Recovery | Groq (GPT-OSS family) | Google Gemini Flash | Diagnose failures and create minimal repair tasks |
 | End-to-End Readiness | NVIDIA NIM (Nemotron family) | Google Gemini Flash | Trace fixture collection through prediction, storage, final result and learning |
 | Data Collection and Validation | Groq (GPT-OSS family) | Cloudflare Workers AI (GLM family) | Validate payloads, provenance, duplicates, missingness and entity mapping |
-| Research and Documentation | Google Gemini Flash | Z.ai GLM family, only if free access is verified | Research technical options and produce sourced notes |
+| Research and Documentation | Google Gemini Flash | Cloudflare Workers AI (GLM family), Groq (GPT-OSS family) | Research technical options and produce sourced notes |
 
 ## Kimi and DeepSeek model families
 
@@ -49,7 +49,7 @@ required.
 
 ## Enforced runtime role map
 
-All seven specialist seats plus the coordinator now map to explicit `Role`
+All seven roster seats plus the separate auditor identity now map to explicit `Role`
 values in `openfooty_agents.contracts.role_contract`. The capability matrix is
 fail-closed: the coordinator can dispatch but cannot publish, approve, or
 merge; engineering can propose and publish scoped changes but cannot approve
