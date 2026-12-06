@@ -42,3 +42,24 @@ jobs:
             --env HOME=/tmp \
             openfooty-offline-runtime \
             python -m unittest discover -s tests -v
+
+  isolated-worker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout without persisting credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build disposable patch worker image
+        run: docker build --pull --file .github/isolated-worker.Dockerfile --tag openfooty-agent-executor:ci .
+      - name: Exercise real no-network Docker patch execution
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python scripts/isolated_worker_smoke.py
