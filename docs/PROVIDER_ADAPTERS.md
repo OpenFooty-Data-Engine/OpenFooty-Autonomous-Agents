@@ -79,3 +79,10 @@ required secret names are populated and whether the zero-cost confirmation
 flags are explicitly true. It makes **no network/API requests** and never prints
 credential values. It is safe to run before adding any keys; the expected result
 is that all providers are disabled.
+
+
+The readiness result is a configuration preflight only. A provider marked ready
+has not been contacted, its live quota has not been measured, and its billing
+entitlement has not been independently verified by this workflow. It must never
+be treated as permission to make a paid request or as proof that the selected
+model/account remains on a free tier.
