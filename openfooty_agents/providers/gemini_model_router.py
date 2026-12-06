@@ -25,11 +25,11 @@ PACIFIC = ZoneInfo("America/Los_Angeles")
 # Ordered preference by task. Live/audio models are deliberately separated
 # from normal text generation; do not send Live model IDs to generateContent.
 TASK_MODEL_ORDER: dict[str, tuple[str, ...]] = {
-    "engineering": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"),
-    "complex_reasoning": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-pro-preview", "gemini-3.5-flash-lite"),
-    "evidence_review": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"),
-    "research": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"),
-    "classification": ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"),
+    "engineering": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+    "complex_reasoning": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+    "evidence_review": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+    "research": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+    "classification": ("gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"),
     "live_audio": ("gemini-3.8-live-extended-thinking", "gemini-3.8-live", "gemini-3.1-flash-live-preview"),
 }
 LIVE_MODELS = frozenset(TASK_MODEL_ORDER["live_audio"])
@@ -85,6 +85,122 @@ class QuotaLedger:
         finally:
             if os.path.exists(temp_name):
                 os.unlink(temp_name)
+        return reset
+
+
+
+class GitHubQuotaLedger(QuotaLedger):
+    """Shared durable quota ledger stored in the private central GitHub repository.
+
+    GitHub Contents writes use blob-SHA compare-and-swap. Conflicts are reloaded
+    and merged; no stale worker can silently overwrite another model's cooldown.
+    """
+    def __init__(
+        self,
+        token: str | None = None,
+        repository: str = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
+        branch: str = "agent-ledger",
+        path: str = "state/gemini-quota-ledger.json",
+    ):
+        self.token = (token or os.environ.get("GITHUB_TOKEN", "")).strip()
+        if not self.token:
+            raise ProviderError("gemini", FailureKind.CONFIGURATION)
+        if repository != "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents":
+            raise ValueError("Quota ledger writes are restricted to the central private repository")
+        if not branch or "/" in branch or path.startswith("/") or ".." in path.split("/"):
+            raise ValueError("Invalid quota ledger location")
+        self.repository, self.branch, self.path = repository, branch, path
+
+    def _url(self) -> str:
+        from urllib.parse import quote
+        owner, name = self.repository.split("/", 1)
+        return (
+            "https://api.github.com/repos/" + quote(owner) + "/" + quote(name)
+            + "/contents/" + quote(self.path, safe="/")
+        )
+
+    def _request(self, method: str, payload: dict | None = None) -> dict:
+        from urllib.request import Request, urlopen
+        from urllib.error import HTTPError, URLError
+        from urllib.parse import urlencode
+        import base64
+        url = self._url()
+        if method == "GET":
+            url += "?" + urlencode({"ref": self.branch})
+        headers = {
+            "Authorization": "Bearer " + self.token,
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "OpenFooty-Gemini-Quota-Ledger",
+        }
+        data = None
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        try:
+            with urlopen(Request(url, data=data, method=method, headers=headers), timeout=20) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            if method == "GET" and exc.code == 404:
+                return {}
+            if exc.code in (409, 422):
+                raise RuntimeError("quota ledger compare-and-swap conflict") from None
+            raise RuntimeError("quota ledger request rejected") from None
+        except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError):
+            raise RuntimeError("quota ledger transport failure") from None
+
+    def _read(self) -> dict:
+        import base64
+        payload = self._request("GET")
+        content = payload.get("content")
+        if not isinstance(content, str):
+            return {}
+        try:
+            data = json.loads(base64.b64decode(content).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise RuntimeError("quota ledger contents are invalid") from None
+        return data if isinstance(data, dict) else {}
+
+    def _write(self, desired: dict) -> None:
+        import base64
+        for _ in range(5):
+            current_payload = self._request("GET")
+            current = {}
+            sha = current_payload.get("sha")
+            raw = current_payload.get("content")
+            if isinstance(raw, str):
+                try:
+                    parsed = json.loads(base64.b64decode(raw).decode("utf-8"))
+                    current = parsed if isinstance(parsed, dict) else {}
+                except (ValueError, UnicodeDecodeError):
+                    raise RuntimeError("quota ledger contents are invalid") from None
+            merged = dict(current)
+            for model, expiry in desired.items():
+                prior = merged.get(model)
+                if not isinstance(prior, str) or (isinstance(expiry, str) and expiry > prior):
+                    merged[model] = expiry
+            body = {
+                "message": "Update shared Gemini model quota cooldowns",
+                "content": base64.b64encode(json.dumps(merged, sort_keys=True).encode("utf-8")).decode("ascii"),
+                "branch": self.branch,
+            }
+            if isinstance(sha, str) and sha:
+                body["sha"] = sha
+            try:
+                self._request("PUT", body)
+                return
+            except RuntimeError as exc:
+                if "conflict" not in str(exc):
+                    raise
+        raise RuntimeError("quota ledger remained contended after five compare-and-swap attempts")
+
+    def mark_daily_exhausted(self, model: str, now: datetime | None = None) -> datetime:
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        local = current.astimezone(PACIFIC)
+        reset = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        self._write({model: reset.astimezone(timezone.utc).isoformat()})
         return reset
 
 
