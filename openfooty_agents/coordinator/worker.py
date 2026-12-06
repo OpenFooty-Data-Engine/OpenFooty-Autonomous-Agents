@@ -31,6 +31,7 @@ from openfooty_agents.coordinator.scheduler import (
     select_ready_tasks,
 )
 from openfooty_agents.providers.routing import FailureKind
+from openfooty_agents.coordinator.review import decode_review_checkpoint
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,8 @@ class ExecutionOutcome:
     message: str = ""
     completion: CompletionEvidence | None = None
     repair_request: RepairRequest | None = None
+    awaiting_review: bool = False
+    checkpoint: str = ""
 
 
 @dataclass(frozen=True)
@@ -197,6 +200,13 @@ def dispatch_once(
         outcome = heartbeat_executor(claimed_task)
         if not isinstance(outcome, ExecutionOutcome) or not isinstance(outcome.success, bool):
             outcome = ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, "Executor returned an invalid outcome")
+        elif outcome.awaiting_review:
+            try:
+                decode_review_checkpoint(outcome.checkpoint)
+                if outcome.success:
+                    raise ValueError("Review-wait outcome cannot also claim success")
+            except ValueError:
+                outcome = ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, "Review checkpoint failed validation")
         elif outcome.success and completion_evidence_errors(outcome.completion):
             outcome = ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, "Completion evidence failed verification")
     except Exception as exc:  # noqa: BLE001 - convert safely; never persist exception text
@@ -219,7 +229,26 @@ def dispatch_once(
         )
 
     finished_at = (clock or (lambda: datetime.now(timezone.utc)))()
-    if outcome.success:
+    if outcome.awaiting_review:
+        try:
+            released = finish_task(
+                latest.snapshot, task.task_id, owner, finished_at, success=False,
+                error="Awaiting independent review and exact-head checks",
+            )
+        except ValueError:
+            return DispatchResult("lease_lost", task.task_id, owner,
+                "Execution ended after the durable lease expired; review checkpoint was not saved")
+        tasks = {item.task_id: item for item in released.tasks}
+        tasks[task.task_id] = replace(
+            tasks[task.task_id], status=TaskStatus.AWAITING_REVIEW,
+            checkpoint=outcome.checkpoint, last_error="", owner=None,
+        )
+        settled = LedgerSnapshot(
+            tasks=tuple(tasks[item.task_id] for item in released.tasks), claims=released.claims,
+        )
+        validate_snapshot(settled)
+        status = TaskStatus.AWAITING_REVIEW.value
+    elif outcome.success:
         try:
             settled = finish_task(
                 latest.snapshot, task.task_id, owner, finished_at, success=True
@@ -275,5 +304,8 @@ def dispatch_once(
                     repair_detail = f"; repair task {plan.repair_task_id} queued for fresh reconnaissance"
 
     _save(store, settled, latest.blob_sha)
-    detail = "Task completed" if outcome.success else f"Task failed ({failure.value}){repair_detail}"
+    detail = "Task completed" if outcome.success else (
+        "PR published; awaiting exact-head checks and independent review"
+        if outcome.awaiting_review else f"Task failed ({failure.value}){repair_detail}"
+    )
     return DispatchResult(status, task.task_id, owner, detail)
