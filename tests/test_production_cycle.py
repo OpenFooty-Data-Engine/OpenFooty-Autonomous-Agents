@@ -5,6 +5,7 @@ import unittest
 
 from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
+    _build_reconnaissance_context,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -69,6 +70,34 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             load_runtime_policy(json.dumps(invalid))
         with self.assertRaises(RuntimeConfigurationError):
             load_runtime_policy("{")
+
+    def test_reconnaissance_context_is_bound_to_exact_scan_and_base(self):
+        report = {
+            "scan_id": "scan-123",
+            "repository": REPOSITORY,
+            "git": {"head_sha": "a" * 40},
+            "top_level_entries": ["src", "tests"],
+            "category_counts": {"source": 2, "tests": 1},
+            "workflow_files": [".github/workflows/test.yml"],
+            "test_paths": ["tests/test_parser.py"],
+            "manifest_and_config_files": ["pyproject.toml"],
+            "agent_instruction_files": ["AGENTS.md"],
+            "safe_project_context": {
+                "README.md": "Project overview",
+                "AGENTS.md": "Local coding guidance",
+                ".env": "must never appear",
+            },
+        }
+        context = _build_reconnaissance_context(
+            report, expected_scan_id="scan-123", expected_base_sha="a" * 40,
+        )
+        self.assertIn("Project overview", context)
+        self.assertIn("Local coding guidance", context)
+        self.assertNotIn("must never appear", context)
+        with self.assertRaises(RuntimeConfigurationError):
+            _build_reconnaissance_context(
+                report, expected_scan_id="different-scan", expected_base_sha="a" * 40,
+            )
 
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(
