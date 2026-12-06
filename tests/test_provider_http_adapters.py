@@ -31,7 +31,7 @@ class ProviderAdapterTests(unittest.TestCase):
             load_provider_config("groq", {
                 "GROQ_API_KEY": "secret",
                 "GROQ_MODEL": "free-model",
-                "NVIDIA_ZERO_COST_CONFIRMED": "true",
+                "GROQ_ZERO_COST_CONFIRMED": "true",
             })
 
 
