@@ -8,6 +8,7 @@ import re
 
 from openfooty_agents.coordinator.intake import enqueue_task, parse_task_definition
 from openfooty_agents.integrations.github_ledger import (
+    DEFAULT_REPOSITORY,
     GitHubContentsLedgerStore,
     LedgerStoreError,
 )
@@ -57,6 +58,9 @@ def _json_array(value: str) -> list[dict]:
 def parse_issue_task(event: dict):
     if not isinstance(event, dict) or event.get("action") != "opened":
         raise ValueError("Only newly opened task issues are accepted")
+    repository = event.get("repository")
+    if not isinstance(repository, dict) or repository.get("full_name") != DEFAULT_REPOSITORY:
+        raise ValueError("Task issue must originate in the central agent repository")
     issue = event.get("issue")
     if not isinstance(issue, dict):
         raise ValueError("GitHub issue payload is missing")
