@@ -130,7 +130,15 @@ def dispatch_once(
             failure = FailureKind(outcome.failure_kind)
         except (TypeError, ValueError):
             failure = FailureKind.UNKNOWN
-        tasks = {item.task_id: item for item in latest.snapshot.tasks}
+        released = finish_task(
+            latest.snapshot,
+            task.task_id,
+            owner,
+            finished_at,
+            success=False,
+            error=f"Executor failed ({failure.value})",
+        )
+        tasks = {item.task_id: item for item in released.tasks}
         failed_task = apply_failure(
             tasks[task.task_id],
             failure,
@@ -138,11 +146,8 @@ def dispatch_once(
         )
         tasks[task.task_id] = replace(failed_task, owner=None)
         settled = LedgerSnapshot(
-            tasks=tuple(tasks[item.task_id] for item in latest.snapshot.tasks),
-            claims=tuple(
-                claim for claim in latest.snapshot.claims
-                if claim.task_id != task.task_id
-            ),
+            tasks=tuple(tasks[item.task_id] for item in released.tasks),
+            claims=released.claims,
         )
         validate_snapshot(settled)
         status = tasks[task.task_id].status.value
