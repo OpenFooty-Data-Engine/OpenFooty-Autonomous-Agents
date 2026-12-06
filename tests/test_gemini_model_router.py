@@ -40,7 +40,7 @@ class GeminiModelRouterTests(unittest.TestCase):
         })
         self.assertIn("gemma-4-26b-a4b-it", configured)
         self.assertIn("gemma-4-31b-it", configured)
-        self.assertIn("gemini-4-live", configured)
+        self.assertNotIn("gemini-4-live", configured)
         self.assertIn("gemini-3.8-live", configured)
         self.assertIn("gemini-3.8-live-extended-thinking", configured)
         for specialized in (
@@ -105,9 +105,9 @@ class GeminiModelRouterTests(unittest.TestCase):
     def test_live_models_are_selected_only_for_live_audio_tasks(self):
         choice = choose_gemini_model(
             "live_audio",
-            {"gemini-4-live", "gemini-3.8-live", "gemini-3.8-live-extended-thinking"},
+            {"gemini-3.8-live", "gemini-3.8-live-extended-thinking"},
         )
-        self.assertEqual(choice.model, "gemini-4-live")
+        self.assertEqual(choice.model, "gemini-3.8-live-extended-thinking")
 
     def test_live_audio_is_not_sent_to_generate_content(self):
         with tempfile.TemporaryDirectory() as directory:

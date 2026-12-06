@@ -70,3 +70,27 @@ Until all blockers are closed:
 - do not modify the football application or data-engine repositories while their work is paused.
 
 This is a deliberate safety boundary, not a claim that the autonomous system is fully assembled.
+
+
+## Gemini Live model policy
+
+The Gemini Developer API pricing page lists Gemini 3.8 Live and Gemini 3.8
+Live Extended Thinking as free of charge on the Standard free tier. This means
+the listed token prices are zero while the project remains on that eligible
+free tier; it does not mean unlimited requests, unlimited concurrent sessions,
+or guaranteed capacity. Google applies model/project-specific rate limits and
+Live session concurrency quotas, and those limits may vary by project.
+
+The only Live model IDs enabled by the router are
+`gemini-3.8-live` and `gemini-3.8-live-extended-thinking`. The previously
+configured `gemini-4-live` identifier is not verified in the official
+Gemini Developer API pricing catalogue and is rejected. Live models use the
+dedicated Gemini Live API adapter; they are not sent to generateContent and
+are not used as code-generation fallbacks. The owner-maintained
+`GEMINI_FREE_MODELS` allowlist and `GEMINI_ZERO_COST_CONFIRMED=true` remain
+mandatory. Any quota exhaustion pauses the model until its reset; paid
+overages, paid fallback, and automatic upgrades remain disabled.
+
+Official references:
+- Gemini Developer API pricing: https://ai.google.dev/gemini-api/docs/pricing/
+- Gemini API rate limits: https://ai.google.dev/gemini-api/docs/rate-limits
