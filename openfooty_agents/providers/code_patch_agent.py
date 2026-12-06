@@ -105,7 +105,7 @@ def generate_code_patch_proposal_for_role(
         "evidence_review": "evidence_review",
         "auditor": "evidence_review",
     }
-    normalized_role = str(role).strip().lower()
+    normalized_role = str(getattr(role, "value", role)).strip().lower()
     task = task_by_role.get(normalized_role)
     if task is None:
         raise ValueError("This role has no configured Gemini task profile")
