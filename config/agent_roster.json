@@ -56,8 +56,8 @@
       },
       "fallbacks": [
         {
-          "provider": "groq",
-          "model_family": "GPT-OSS"
+          "provider": "cloudflare",
+          "model_family": "GLM-4.7 Flash or Gemma 4 26B"
         },
         {
           "provider": "gemini",
@@ -82,8 +82,8 @@
       },
       "fallbacks": [
         {
-          "provider": "groq",
-          "model_family": "GPT-OSS"
+          "provider": "cloudflare",
+          "model_family": "Gemma 4 26B or GLM-4.7 Flash"
         },
         {
           "provider": "nvidia",
@@ -104,13 +104,17 @@
         "verify repaired work"
       ],
       "primary": {
-        "provider": "groq",
-        "model_family": "GPT-OSS"
+        "provider": "cloudflare",
+        "model_family": "GLM-4.7 Flash"
       },
       "fallbacks": [
         {
           "provider": "gemini",
           "model_family": "Gemini Flash"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Nemotron"
         }
       ],
       "risk_class": "testing",
@@ -148,13 +152,17 @@
         "never impute missing observations"
       ],
       "primary": {
-        "provider": "groq",
-        "model_family": "GPT-OSS"
+        "provider": "cloudflare",
+        "model_family": "Gemma 4 26B or GLM-4.7 Flash"
       },
       "fallbacks": [
         {
-          "provider": "cloudflare",
-          "model_family": "GLM family"
+          "provider": "gemini",
+          "model_family": "Gemini Flash"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Nemotron"
         }
       ],
       "risk_class": "data_quality",
@@ -210,8 +218,37 @@
       "secret_name": "CLOUDFLARE_API_TOKEN",
       "zero_cost_confirmation_env": "CLOUDFLARE_ZERO_COST_CONFIRMED",
       "free_tier_candidate": true,
-      "quota_policy": "account_allowance_must_be_verified",
-      "must_block_paid_overage": true
+      "quota_policy": "10,000 shared free Neurons/day; exact model/account eligibility and remaining balance must be verified; hard-stop at free allocation",
+      "must_block_paid_overage": true,
+      "free_models": [
+        {
+          "model_id": "@cf/zai-org/glm-4.7-flash",
+          "model_family": "GLM-4.7 Flash",
+          "status": "candidate_for_account_smoke_test",
+          "roles": [
+            "coordination",
+            "coding",
+            "tool_use",
+            "testing"
+          ]
+        },
+        {
+          "model_id": "@cf/google/gemma-4-26b-a4b-it",
+          "model_family": "Gemma 4 26B A4B IT",
+          "status": "candidate_for_account_smoke_test",
+          "roles": [
+            "reasoning",
+            "evidence_review",
+            "data_validation"
+          ]
+        }
+      ],
+      "free_allowance": {
+        "neurons_per_day": 10000,
+        "reset": "00:00 UTC",
+        "overage_policy": "block; do not upgrade or incur paid overage",
+        "note": "Shared daily allowance across Workers AI models; model eligibility and account access must be checked before routing."
+      }
     },
     "nvidia": {
       "display_name": "NVIDIA API Catalog / NIM",
@@ -219,14 +256,6 @@
       "zero_cost_confirmation_env": "NVIDIA_ZERO_COST_CONFIRMED",
       "free_tier_candidate": true,
       "quota_policy": "endpoint_and_account_limits_must_be_verified",
-      "must_block_paid_overage": true
-    },
-    "groq": {
-      "display_name": "Groq API",
-      "secret_name": "GROQ_API_KEY",
-      "zero_cost_confirmation_env": "GROQ_ZERO_COST_CONFIRMED",
-      "free_tier_candidate": true,
-      "quota_policy": "model_specific_free_limits_must_be_verified",
       "must_block_paid_overage": true
     },
     "zai": {

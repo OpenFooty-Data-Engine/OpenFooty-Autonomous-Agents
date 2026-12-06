@@ -9,7 +9,6 @@ on:
         type: choice
         options:
           - gemini
-          - groq
           - nvidia
           - cloudflare
       confirm_live_call:
@@ -37,9 +36,6 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
       GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED }}
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      GROQ_MODEL: ${{ secrets.GROQ_MODEL }}
-      GROQ_ZERO_COST_CONFIRMED: ${{ secrets.GROQ_ZERO_COST_CONFIRMED }}
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
       NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED }}

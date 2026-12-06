@@ -22,17 +22,14 @@ class ProviderReadinessTests(unittest.TestCase):
         self.assertNotIn("GEMINI_MODEL", result["providers"]["gemini"]["missing_or_unconfirmed"])
         self.assertNotIn("secret-value", str(result))
 
-    def test_provider_requires_credentials_model_and_explicit_zero_cost_confirmation(self):
-        values = {
+    def test_groq_is_not_a_supported_provider(self):
+        result = inspect_provider_readiness({
             "GROQ_API_KEY": "secret-value",
             "GROQ_MODEL": "free-model",
-        }
-        self.assertFalse(inspect_provider_readiness(values)["providers"]["groq"]["ready"])
-        values["GROQ_ZERO_COST_CONFIRMED"] = "true"
-        result = inspect_provider_readiness(values)
-        self.assertTrue(result["providers"]["groq"]["ready"])
-        self.assertEqual(result["ready_providers"], ["groq"])
-        self.assertNotIn("secret-value", str(result))
+            "GROQ_ZERO_COST_CONFIRMED": "true",
+        })
+        self.assertNotIn("groq", result["providers"])
+        self.assertNotIn("groq", result["ready_providers"])
 
     def test_cloudflare_requires_account_id_too(self):
         values = {

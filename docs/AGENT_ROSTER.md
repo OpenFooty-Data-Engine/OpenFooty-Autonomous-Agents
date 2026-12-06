@@ -9,12 +9,16 @@ upgrades are prohibited.
 | Agent | Primary provider/model family | Free fallback(s) | Main responsibility |
 |---|---|---|---|
 | Main Coordinator and Task Dispatcher | Google Gemini Flash | Cloudflare Workers AI (GLM family) | Split tasks, assign idle agents, manage dependencies, leases and milestones |
-| Engineering and Coding | NVIDIA NIM (Nemotron family) | Groq (GPT-OSS family) | Implement bounded changes and focused tests |
+| Engineering and Coding | NVIDIA NIM (Nemotron family) | Cloudflare Workers AI (GLM-4.7 Flash or Gemma 4 26B), Google Gemini Flash | Implement bounded changes and focused tests |
 | Independent Evidence Review | Google Gemini Flash | NVIDIA NIM (Nemotron family) | Independently verify exact-SHA evidence and prepare review packets |
-| Testing and Failure Recovery | Groq (GPT-OSS family) | Google Gemini Flash | Diagnose failures and create minimal repair tasks |
+| Testing and Failure Recovery | Cloudflare Workers AI (GLM-4.7 Flash) | Google Gemini Flash, NVIDIA Nemotron | Diagnose failures and create minimal repair tasks |
 | End-to-End Readiness | NVIDIA NIM (Nemotron family) | Google Gemini Flash | Trace fixture collection through prediction, storage, final result and learning |
-| Data Collection and Validation | Groq (GPT-OSS family) | Cloudflare Workers AI (GLM family) | Validate payloads, provenance, duplicates, missingness and entity mapping |
-| Research and Documentation | Google Gemini Flash | Cloudflare Workers AI (GLM family), Groq (GPT-OSS family) | Research technical options and produce sourced notes |
+| Data Collection and Validation | Cloudflare Workers AI (Gemma 4 26B or GLM-4.7 Flash) | Google Gemini Flash, NVIDIA Nemotron | Validate payloads, provenance, duplicates, missingness and entity mapping |
+| Research and Documentation | Google Gemini Flash | Cloudflare Workers AI (GLM-4.7 Flash or Gemma 4 26B), NVIDIA Nemotron | Research technical options and produce sourced notes |
+
+## Cloudflare Workers AI free models
+
+Cloudflare documents a shared free allocation of 10,000 Neurons per day, resetting at 00:00 UTC. The initial model candidates are `@cf/zai-org/glm-4.7-flash` for fast tool-use and coding tasks and `@cf/google/gemma-4-26b-a4b-it` for reasoning and review. Model/account access and remaining allowance must be checked before use; the router must stop at the free allocation and must not trigger paid overages.
 
 ## Kimi and DeepSeek model families
 

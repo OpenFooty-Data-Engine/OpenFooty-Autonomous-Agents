@@ -27,12 +27,12 @@ class ProviderAdapterTests(unittest.TestCase):
                 "CLOUDFLARE_MODEL": "@cf/model",
                 "CLOUDFLARE_ZERO_COST_CONFIRMED": "true",
             })
-        cfg = load_provider_config("groq", {
-            "GROQ_API_KEY": "secret",
-            "GROQ_MODEL": "free-model",
-            "GROQ_ZERO_COST_CONFIRMED": "true",
-        })
-        self.assertEqual(cfg.base_url, "https://api.groq.com/openai/v1")
+        with self.assertRaises(ProviderError):
+            load_provider_config("groq", {
+                "GROQ_API_KEY": "secret",
+                "GROQ_MODEL": "free-model",
+                "GROQ_ZERO_COST_CONFIRMED": "true",
+            })
 
 
     def test_provider_requires_explicit_zero_cost_confirmation(self):
@@ -44,9 +44,9 @@ class ProviderAdapterTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(ProviderError):
                 generate(
-                    "groq", "prompt",
+                    "nvidia", "prompt",
                     config=ProviderConfig(
-                        "groq", "secret", "model",
+                        "nvidia", "secret", "model",
                         base_url="https://example.test/v1", zero_cost_confirmed=True,
                     ),
                 )
@@ -83,11 +83,11 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(post.call_args.args[1]["messages"][0]["content"], "Say hello")
 
     def test_openai_compatible_request_shape(self):
-        cfg = ProviderConfig("groq", "secret", "model", base_url="https://example.test/v1", zero_cost_confirmed=True)
-        with patch.dict(os.environ, {"GROQ_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
+        cfg = ProviderConfig("nvidia", "secret", "model", base_url="https://example.test/v1", zero_cost_confirmed=True)
+        with patch.dict(os.environ, {"NVIDIA_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
             "choices": [{"message": {"content": "Hello"}}]
         }) as post:
-            result = generate("groq", "Say hello", config=cfg)
+            result = generate("nvidia", "Say hello", config=cfg)
         self.assertEqual(result.text, "Hello")
         self.assertEqual(post.call_args.args[0], "https://example.test/v1/chat/completions")
 
@@ -162,7 +162,7 @@ class TaskAwareGeminiFallbackIntegrationTests(unittest.TestCase):
             return_value=expected,
         ) as router:
             result = generate_with_fallback(
-                ("gemini", "groq"), "bounded prompt", task="engineering"
+                ("gemini", "nvidia"), "bounded prompt", task="engineering"
             )
         self.assertEqual(result, expected)
         ledger_factory.assert_called_once_with()
