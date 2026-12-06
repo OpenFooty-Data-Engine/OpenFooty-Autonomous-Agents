@@ -7,7 +7,7 @@ from typing import Mapping
 
 
 PROVIDER_REQUIREMENTS = {
-    "gemini": ("GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_ZERO_COST_CONFIRMED"),
+    "gemini": ("GEMINI_API_KEY", "GEMINI_FREE_MODELS", "GEMINI_ZERO_COST_CONFIRMED"),
     "nvidia": ("NVIDIA_API_KEY", "NVIDIA_MODEL", "NVIDIA_ZERO_COST_CONFIRMED"),
     "groq": ("GROQ_API_KEY", "GROQ_MODEL", "GROQ_ZERO_COST_CONFIRMED"),
     "cloudflare": (
