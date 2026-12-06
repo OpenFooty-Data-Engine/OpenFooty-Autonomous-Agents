@@ -9,7 +9,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: agent-task-intake-${{ github.event.issue.number }}
+  group: openfooty-central-task-ledger
   cancel-in-progress: false
 
 jobs:
