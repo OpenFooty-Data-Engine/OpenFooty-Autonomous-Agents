@@ -18,13 +18,31 @@ The text candidate list includes Gemini 3.8 Flash, Gemini 3.6 Flash, Gemma 4 31B
 
 ## Entries in the owner's configured list that are not text-generation candidates
 
-- `gemini-4-live`, `gemini-3.8-live`, and `gemini-3.8-live-extended-thinking`: valid Live API models with Free-tier input/output pricing listed by Google. They require a dedicated Live API adapter and are only candidates for the `live_audio` profile; they are never fallback choices for ordinary text calls. For Gemini 4 Live, Google's published Free-tier standard interactive limits currently show RPM not set, TPM 65,000, and RPD not set. This means no published request-per-minute or request-per-day cap in that table, not infinite token throughput: the 65,000 TPM limit still applies, active project limits take precedence, and Google notes actual capacity can vary. Check the active project’s model-specific rate limits in AI Studio.
+- `gemini-4-live`, `gemini-3.8-live`, and `gemini-3.8-live-extended-thinking`: valid Live API models with Free-tier input/output pricing listed by Google. The optional text-mode adapter is in `openfooty_agents.providers.live_api`; it is only selected for the `live_audio` profile and never enters ordinary `generateContent` fallback. Gemini 4 Live's published Free-tier limits currently show RPM not set, TPM 65,000, and RPD not set. This means no published request-per-minute or request-per-day cap in that table, not infinite token throughput: the 65,000 TPM limit still applies, active project limits take precedence, and Google notes actual capacity can vary. Check the active project’s model-specific rate limits in AI Studio. Gemini 4 Live is the current preferred model and replaces Gemini 3.8 Live and 3.8 Live Extended Thinking.
 - `gemini-embedding-001` and `gemini-embedding-2`: embedding models, not text-generation models. Gemini's pricing page lists free standard input, but they require a dedicated embedding adapter and task profile.
 - `antigravity-preview-09-2026`: a managed-agent identifier for the Interactions API, not a `generateContent` model ID.
 - `lyria-realtime-exp`: specialized real-time music-generation model, not a coding/reasoning text model.
 - `gemini-4-hydrogen` and `gemini-decision-1`: excluded from automatic selection until their exact Gemini Developer API model IDs, supported methods, and project-specific Free-tier eligibility are verified. A model name in a variable is not proof that the Developer API can call it for free.
 
-The router intentionally does not silently reinterpret specialized IDs as ordinary text models. They can be added later through separate adapters after the relevant API capability and free-tier checks are implemented.
+The router intentionally does not reinterpret specialized IDs as ordinary text models.
+
+## Optional Gemini Live text adapter
+
+Install the optional SDK dependency with `pip install -r requirements-live.txt`.
+Call `await generate_live_text(prompt)` from an asynchronous runtime. The
+adapter uses the Live API's WebSocket session with text input and text output,
+requires both `GEMINI_API_KEY` and `GEMINI_ZERO_COST_CONFIRMED=true`, and
+selects only a Live model present in `GEMINI_FREE_MODELS`. It fails closed on
+missing credentials, missing zero-cost confirmation, invalid model selection,
+rate limits, timeouts, and empty responses. It does not fall back to
+`generateContent` or a paid provider.
+
+This adapter is intended for interactive coordinator/operator dialogue and
+real-time status conversations. Gemini 4 Live does not support code execution,
+so it is not the engineering agent's primary patch-generation model. The
+adapter is not yet wired into the production dispatcher; that integration
+requires the asynchronous orchestration stage and separate tool permissions.
+
 
 ## Quota handling
 
