@@ -18,6 +18,20 @@ body:
     validations:
       required: true
   - type: dropdown
+    id: role
+    attributes:
+      label: Agent seat
+      options:
+        - engineering
+        - coordinator
+        - evidence_review
+        - testing_recovery
+        - e2e_readiness
+        - data_validation
+        - research_docs
+    validations:
+      required: true
+  - type: dropdown
     id: priority
     attributes:
       label: Priority

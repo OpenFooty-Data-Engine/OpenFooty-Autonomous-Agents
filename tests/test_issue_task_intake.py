@@ -29,6 +29,7 @@ def event(body=None, title="[Agent Task] Audit provider routing", number=51):
             "title": title,
             "body": body if body is not None else (
                 "### Target repository\nOpenFooty-Data-Engine/football-prediction-app\n\n"
+                "### Agent seat\nengineering\n\n"
                 "### Priority\n2\n\n"
                 f"### Work items (JSON array)\n{WORK_ITEMS}\n\n"
                 "### Task acceptance criteria\n- No unapproved files changed\n- Tests pass\n\n"
@@ -80,6 +81,22 @@ class IssueTaskIntakeTests(unittest.TestCase):
             parse_issue_task(event(title="Ordinary issue"))
         malformed = event()
         malformed["issue"]["body"] = "### Target repository\nmissing other sections"
+        with self.assertRaises(ValueError):
+            parse_issue_task(malformed)
+
+    def test_issue_form_assigns_selected_agent_seat(self):
+        submitted = event()
+        submitted["issue"]["body"] = submitted["issue"]["body"].replace(
+            "### Agent seat\nengineering", "### Agent seat\ndata_validation",
+        )
+        task = parse_issue_task(submitted)
+        self.assertEqual(task.role, "data_validation")
+
+    def test_rejects_auditor_as_task_assignee(self):
+        malformed = event()
+        malformed["issue"]["body"] = malformed["issue"]["body"].replace(
+            "### Agent seat\nengineering", "### Agent seat\nauditor",
+        )
         with self.assertRaises(ValueError):
             parse_issue_task(malformed)
 

@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from openfooty_agents.coordinator.ledger import (
@@ -108,6 +109,12 @@ class TaskLedgerTests(unittest.TestCase):
         for duration in (0, -1, True, 1.5):
             with self.subTest(duration=duration), self.assertRaises(ValueError):
                 renew_claim(snapshot, "task-1", "agent-a", NOW + timedelta(seconds=1), duration)
+
+    def test_task_agent_role_survives_ledger_round_trip_and_claim(self):
+        assigned = replace(task(), role="data_validation")
+        snapshot = claim_task(LedgerSnapshot((assigned,)), "task-1", "agent-a", NOW, 300)
+        decoded = decode_snapshot(encode_snapshot(snapshot))
+        self.assertEqual(decoded.tasks[0].role, "data_validation")
 
     def test_ledger_round_trip_is_deterministic(self):
         snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 300)

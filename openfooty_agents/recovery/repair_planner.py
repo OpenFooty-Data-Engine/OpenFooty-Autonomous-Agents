@@ -7,6 +7,7 @@ import re
 
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, validate_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, validate_task
+from openfooty_agents.contracts.role_contract import Role
 
 
 _CHECK_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _./:@()+-]{0,119}$")
@@ -107,6 +108,7 @@ def enqueue_repair_task(
         last_error="",
         reconnaissance_sha="",
         repair_of=original.task_id,
+        role=Role.TESTING_RECOVERY.value,
     )
     validate_task(repair)
     updated = LedgerSnapshot(snapshot.tasks + (repair,), snapshot.claims)

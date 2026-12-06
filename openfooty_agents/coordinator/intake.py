@@ -37,7 +37,7 @@ def parse_task_definition(raw: str) -> Task:
     except json.JSONDecodeError:
         raise ValueError("Task definition must be valid JSON") from None
     required = {"task_id", "repository", "title", "priority", "work_items", "acceptance_criteria"}
-    optional = {"dependencies", "max_attempts"}
+    optional = {"dependencies", "max_attempts", "role"}
     if not isinstance(payload, dict) or not required.issubset(payload) or set(payload) - required - optional:
         raise ValueError("Task definition has missing or unsupported fields")
     if any(not isinstance(payload[key], str) or not payload[key].strip() for key in ("task_id", "repository", "title")):
@@ -85,6 +85,7 @@ def parse_task_definition(raw: str) -> Task:
         acceptance_criteria=tuple(criteria),
         dependencies=tuple(dependencies),
         max_attempts=payload.get("max_attempts", 3),
+        role=payload.get("role", "engineering"),
     )
     _validate_new_task(task)
     return task

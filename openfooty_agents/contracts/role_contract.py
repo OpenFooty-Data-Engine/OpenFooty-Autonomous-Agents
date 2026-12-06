@@ -22,6 +22,9 @@ class Role(str, Enum):
     RESEARCH_DOCS = "research_docs"
 
 
+TASK_ROLES = frozenset(role for role in Role if role is not Role.AUDITOR)
+
+
 class Action(str, Enum):
     READ_REPOSITORY = "read_repository"
     READ_WORKFLOW_LOGS = "read_workflow_logs"

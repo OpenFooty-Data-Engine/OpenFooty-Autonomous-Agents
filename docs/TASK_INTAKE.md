@@ -13,6 +13,7 @@ Create a UTF-8 JSON file using only this schema:
       "task_id": "audit-provider-readiness",
       "repository": "OpenFooty-Data-Engine/football-prediction-app",
       "title": "Audit provider readiness handling",
+      "role": "engineering",
       "priority": 2,
       "work_items": [
         {
@@ -42,6 +43,10 @@ criteria. The task intake policy rejects secrets, generated/data directories,
 dependency manifests, protected agent workflows and paths outside the
 repository-specific allowlist. Maximum scope is 15 paths; the default chunk
 size is two work items per task.
+
+Assignable seats are coordinator, engineering, evidence_review, testing_recovery,
+e2e_readiness, data_validation, and research_docs. The independent auditor is
+not a task assignee and cannot be selected for ordinary work.
 
 Unsupported fields such as status, owner, provider keys, scan IDs, shell
 commands or credentials are rejected. Reconnaissance is generated fresh by
@@ -85,3 +90,10 @@ The workflow has only central-repository contents and issue write permissions.
 It uses the built-in GITHUB_TOKEN to update the private ledger branch; it does
 not receive provider API keys or target-repository write credentials. The
 workflow only queues tasks. It does not dispatch agents or change a project.
+
+
+The GitHub issue form includes an Agent seat dropdown. Code-patch generation is
+additionally checked against the role contract: only seats granted the
+PROPOSE_PATCH action may call the code-patch generator. Evidence review,
+end-to-end readiness, coordinator and auditor seats must use their separate
+report/decision workflows rather than code-patch generation.

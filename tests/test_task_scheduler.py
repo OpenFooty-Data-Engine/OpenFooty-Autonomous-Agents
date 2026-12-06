@@ -67,6 +67,15 @@ class TaskSchedulerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checkpoint_task(task, "")
 
+    def test_auditor_cannot_be_assigned_as_an_execution_task(self):
+        task = make_task("auditor-role")
+        invalid = Task(
+            task.task_id, task.repository, task.title, task.priority,
+            task.work_items, task.acceptance_criteria, role="auditor",
+        )
+        with self.assertRaisesRegex(ValueError, "auditor"):
+            validate_task(invalid)
+
     def test_invalid_task_scope_is_rejected(self):
         task = make_task("bad")
         invalid = Task(task.task_id, "external/repo", task.title, task.priority,

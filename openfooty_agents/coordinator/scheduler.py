@@ -6,7 +6,7 @@ from enum import Enum
 import re
 from typing import Iterable
 
-from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, Role, TASK_ROLES
 from openfooty_agents.providers.routing import FailureKind
 
 _SCAN_ID = re.compile(r"^[0-9a-f]{64}$")
@@ -48,6 +48,7 @@ class Task:
     reconnaissance_sha: str = ""
     reconnaissance_base_sha: str = ""
     repair_of: str | None = None
+    role: str = Role.ENGINEERING.value
 
 
 def validate_task(task: Task) -> None:
@@ -55,6 +56,12 @@ def validate_task(task: Task) -> None:
         raise ValueError("Task identity and title are required")
     if task.repository not in ALLOWED_REPOSITORIES:
         raise ValueError("Task repository is outside the approved project scope")
+    try:
+        task_role = Role(task.role)
+    except (TypeError, ValueError):
+        raise ValueError("Task must be assigned to a defined agent seat") from None
+    if task_role not in TASK_ROLES:
+        raise ValueError("The independent auditor cannot be assigned ordinary tasks")
     if isinstance(task.priority, bool) or not isinstance(task.priority, int) or task.priority < 1:
         raise ValueError("Priority must be a positive integer (1 is highest)")
     if not task.work_items or not task.acceptance_criteria:
