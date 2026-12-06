@@ -32,7 +32,13 @@ class FakePublisher(GitHubPullRequestPublisher):
         if method == "POST" and path.endswith("/git/refs"):
             return {"ref": payload["ref"]}
         if method == "POST" and path.endswith("/pulls"):
-            return {"number": 42, "html_url": "https://github.com/OpenFooty-Data-Engine/football-prediction-app/pull/42"}
+            return {
+                "number": 42,
+                "html_url": "https://github.com/OpenFooty-Data-Engine/football-prediction-app/pull/42",
+                "state": "open", "draft": False,
+                "head": {"ref": "agent/task-42-" + BASE[:8], "sha": "e" * 40},
+                "base": {"ref": "main", "sha": BASE},
+            }
         raise AssertionError((method, path, payload))
 
 
@@ -58,6 +64,21 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         pr_call = next(call for call in publisher.calls if call[1].endswith("/pulls"))
         self.assertFalse(pr_call[2]["draft"])
         self.assertNotIn("merge", pr_call[2])
+
+    def test_rejects_pr_response_with_unexpected_head_sha(self):
+        class WrongHead(FakePublisher):
+            def _request(self, method, path, payload=None):
+                result = super()._request(method, path, payload)
+                if method == "POST" and path.endswith("/pulls"):
+                    result["head"]["sha"] = "f" * 40
+                return result
+        with self.assertRaises(PublishError):
+            WrongHead().publish_pull_request(
+                repository="OpenFooty-Data-Engine/football-prediction-app",
+                task_id="task-42", base_branch="main", base_sha=BASE,
+                files={"sample.py": "VALUE = 2\\n"}, patch=PATCH,
+                execution=execution(), title="Update sample", body="Tests passed.",
+            )
 
     def test_rejects_tree_that_differs_from_tested_tree_before_creating_ref(self):
         publisher = FakePublisher(tree_sha="f" * 40)
