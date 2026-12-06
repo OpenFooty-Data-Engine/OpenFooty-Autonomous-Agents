@@ -101,9 +101,14 @@ def generate_code_patch_proposal_for_role(
     from openfooty_agents.providers.role_routing import providers_for_role
 
     task_by_role = {
+        "coordinator": "classification",
         "engineering": "engineering",
         "evidence_review": "evidence_review",
         "auditor": "evidence_review",
+        "testing_recovery": "engineering",
+        "e2e_readiness": "complex_reasoning",
+        "data_validation": "classification",
+        "research_docs": "research",
     }
     normalized_role = str(getattr(role, "value", role)).strip().lower()
     task = task_by_role.get(normalized_role)

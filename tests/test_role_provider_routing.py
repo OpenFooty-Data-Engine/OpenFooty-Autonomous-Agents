@@ -21,6 +21,24 @@ class RoleProviderRoutingTests(unittest.TestCase):
     def test_auditor_has_distinct_first_choice(self):
         self.assertEqual(providers_for_role(Role.AUDITOR)[:2], ("cloudflare", "gemini"))
 
+    def test_all_agent_seats_have_explicit_free_provider_order(self):
+        expected = {
+            Role.COORDINATOR: ("gemini", "cloudflare"),
+            Role.ENGINEERING: ("nvidia", "groq"),
+            Role.EVIDENCE_REVIEW: ("gemini", "groq"),
+            Role.AUDITOR: ("cloudflare", "gemini"),
+            Role.TESTING_RECOVERY: ("groq", "gemini"),
+            Role.E2E_READINESS: ("nvidia", "gemini"),
+            Role.DATA_VALIDATION: ("groq", "cloudflare"),
+            Role.RESEARCH_DOCS: ("gemini", "cloudflare"),
+        }
+        for role, first_choices in expected.items():
+            providers = providers_for_role(role)
+            self.assertEqual(providers[:2], first_choices)
+            self.assertEqual(len(providers), len(set(providers)))
+            for disabled in ("kimi", "deepseek", "zai"):
+                self.assertNotIn(disabled, providers)
+
     def test_unknown_role_fails_closed(self):
         with self.assertRaises(ValueError):
             providers_for_role("unknown")

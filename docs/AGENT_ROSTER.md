@@ -14,7 +14,7 @@ upgrades are prohibited.
 | Testing and Failure Recovery | Groq (GPT-OSS family) | Google Gemini Flash | Diagnose failures and create minimal repair tasks |
 | End-to-End Readiness | NVIDIA NIM (Nemotron family) | Google Gemini Flash | Trace fixture collection through prediction, storage, final result and learning |
 | Data Collection and Validation | Groq (GPT-OSS family) | Cloudflare Workers AI (GLM family) | Validate payloads, provenance, duplicates, missingness and entity mapping |
-| Research and Documentation | Google Gemini Flash | Z.ai GLM family, only if free access is verified | Research technical options and produce sourced notes |
+| Research and Documentation | Google Gemini Flash | Cloudflare Workers AI (GLM family), Groq (GPT-OSS family) | Research technical options and produce sourced notes |
 
 ## Kimi and DeepSeek model families
 
@@ -46,6 +46,23 @@ required.
   weights without owner approval.
 - Data validation preserves provider independence and never imputes missing
   observations.
+
+## Enforced runtime role map
+
+All seven roster seats plus the separate auditor identity now map to explicit `Role`
+values in `openfooty_agents.contracts.role_contract`. The capability matrix is
+fail-closed: the coordinator can dispatch but cannot publish, approve, or
+merge; engineering can propose and publish scoped changes but cannot approve
+or merge; evidence review prepares decision packets without approval authority;
+only the auditor role can approve, and no agent role can merge or change the
+control plane. Testing/recovery, E2E readiness, data validation, and
+research/documentation each have explicit bounded capabilities and provider
+preference orders.
+
+These capability checks are policy primitives. They do not yet provision
+separate operating-system identities, GitHub credentials, or isolated
+processes. Production orchestration must enforce the role identity at every
+tool boundary before live dispatch.
 
 This roster describes intended routing only. It does not claim credentials are
 configured, quotas are available, or live dispatch is active.

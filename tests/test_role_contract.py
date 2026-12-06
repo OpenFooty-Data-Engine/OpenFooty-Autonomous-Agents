@@ -37,6 +37,20 @@ class RoleCapabilityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             HandoffManifest.create(valid_repo, 1, "a" * 40, ("README.md", "README.md"))
 
+    def test_all_seven_operational_seats_have_explicit_least_privilege_actions(self):
+        self.assertTrue(permits(Role.COORDINATOR, Action.DISPATCH_TASK))
+        self.assertFalse(permits(Role.COORDINATOR, Action.PUBLISH_PR))
+        self.assertFalse(permits(Role.COORDINATOR, Action.APPROVE_PR))
+        self.assertTrue(permits(Role.TESTING_RECOVERY, Action.PROPOSE_PATCH))
+        self.assertTrue(permits(Role.E2E_READINESS, Action.PREPARE_DECISION_PACKET))
+        self.assertTrue(permits(Role.DATA_VALIDATION, Action.WRITE_VALIDATION_REPORT))
+        self.assertTrue(permits(Role.RESEARCH_DOCS, Action.PROPOSE_PATCH))
+        for role in (Role.COORDINATOR, Role.TESTING_RECOVERY, Role.E2E_READINESS,
+                     Role.DATA_VALIDATION, Role.RESEARCH_DOCS):
+            self.assertFalse(permits(role, Action.MERGE_PR))
+            self.assertFalse(permits(role, Action.MERGE_ELIGIBLE_PR))
+            self.assertFalse(permits(role, Action.CHANGE_CONTROL_PLANE))
+
     def test_unknown_role_or_action_fails_closed(self):
         self.assertFalse(permits("unknown", Action.READ_REPOSITORY))
         self.assertFalse(permits(Role.ENGINEERING, "unknown"))
