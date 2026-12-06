@@ -97,15 +97,10 @@ class QuotaLedger:
             return None
         return None if (now or datetime.now(timezone.utc)) >= until else until
 
-    def mark_daily_exhausted(self, model: str, now: datetime | None = None) -> datetime:
-        current = now or datetime.now(timezone.utc)
-        if current.tzinfo is None:
-            raise ValueError("now must be timezone-aware")
-        local = current.astimezone(PACIFIC)
-        reset = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    def _store_expiry(self, model: str, expiry: datetime) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = self._read()
-        data[model] = reset.astimezone(timezone.utc).isoformat()
+        data[model] = expiry.astimezone(timezone.utc).isoformat()
         fd, temp_name = tempfile.mkstemp(prefix=self.path.name, dir=str(self.path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -116,6 +111,26 @@ class QuotaLedger:
         finally:
             if os.path.exists(temp_name):
                 os.unlink(temp_name)
+
+    def mark_temporarily_unavailable(
+        self, model: str, retry_after_seconds: float = 60,
+        now: datetime | None = None,
+    ) -> datetime:
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        seconds = min(3600.0, max(1.0, float(retry_after_seconds)))
+        expiry = current + timedelta(seconds=seconds)
+        self._store_expiry(model, expiry)
+        return expiry
+
+    def mark_daily_exhausted(self, model: str, now: datetime | None = None) -> datetime:
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        local = current.astimezone(PACIFIC)
+        reset = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        self._store_expiry(model, reset)
         return reset
 
 
@@ -225,6 +240,18 @@ class GitHubQuotaLedger(QuotaLedger):
                     raise
         raise RuntimeError("quota ledger remained contended after five compare-and-swap attempts")
 
+    def mark_temporarily_unavailable(
+        self, model: str, retry_after_seconds: float = 60,
+        now: datetime | None = None,
+    ) -> datetime:
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        seconds = min(3600.0, max(1.0, float(retry_after_seconds)))
+        expiry = current + timedelta(seconds=seconds)
+        self._write({model: expiry.astimezone(timezone.utc).isoformat()})
+        return expiry
+
     def mark_daily_exhausted(self, model: str, now: datetime | None = None) -> datetime:
         current = now or datetime.now(timezone.utc)
         if current.tzinfo is None:
@@ -273,11 +300,11 @@ def generate_gemini_with_model_fallback(
     timeout_seconds: int = 45,
     max_tokens: int = 2048,
 ) -> ModelResponse:
-    """Generate using task-best free model; skip models after 429 until Pacific reset.
+    """Generate with free models, using short cooldowns unless RPD is explicit.
 
-    A 429 is conservatively treated as model exhaustion because Gemini's public
-    error surface may not reliably distinguish RPM, TPM and RPD in every SDK/
-    gateway response. This prevents repeated quota-consuming probes.
+    A provider response that identifies a daily quota uses the Pacific reset.
+    Other 429s use Retry-After when supplied, otherwise a short 60-second
+    cooldown, capped at one hour. This avoids treating RPM/TPM as daily limits.
     """
     if task == "live_audio":
         raise ValueError("Live audio models require the dedicated Gemini Live API adapter")
@@ -302,6 +329,11 @@ def generate_gemini_with_model_fallback(
             )
         except ProviderError as exc:
             if exc.kind is FailureKind.QUOTA_EXHAUSTED:
-                ledger.mark_daily_exhausted(choice.model)
+                if exc.daily_quota_exhausted:
+                    ledger.mark_daily_exhausted(choice.model)
+                else:
+                    ledger.mark_temporarily_unavailable(
+                        choice.model, exc.retry_after_seconds or 60,
+                    )
                 continue
             raise
