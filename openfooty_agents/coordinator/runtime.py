@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
+import json
 import re
 from typing import Callable, Mapping
 
@@ -68,6 +70,14 @@ def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner) -> Reconnai
     base_sha = git.get("head_sha")
     if not isinstance(scan_id, str) or not _SHA256.fullmatch(scan_id):
         raise ValueError("Reconnaissance report omitted a full SHA-256 scan ID")
+    canonical_report = dict(report)
+    canonical_report.pop("scan_id", None)
+    canonical = json.dumps(
+        canonical_report, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    )
+    expected_scan_id = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if scan_id != expected_scan_id:
+        raise ValueError("Reconnaissance report digest does not match its contents")
     if not isinstance(base_sha, str) or not _COMMIT_SHA.fullmatch(base_sha):
         raise ValueError("Reconnaissance report omitted a full Git commit SHA")
     if git.get("working_tree_status") != "":
