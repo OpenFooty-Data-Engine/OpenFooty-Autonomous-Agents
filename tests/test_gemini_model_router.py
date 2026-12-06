@@ -50,6 +50,14 @@ class GeminiModelRouterTests(unittest.TestCase):
             )
             self.assertEqual(choice.model, "gemini-3.6-flash")
 
+    def test_live_audio_is_not_sent_to_generate_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "dedicated Gemini Live API adapter"):
+                generate_gemini_with_model_fallback(
+                    "live_audio", "prompt", ledger=QuotaLedger(Path(directory) / "quota.json"),
+                    free_models=("gemini-3.8-live-extended-thinking",),
+                )
+
     def test_generation_falls_back_after_quota_exhaustion(self):
         with tempfile.TemporaryDirectory() as directory:
             ledger = QuotaLedger(Path(directory) / "quota.json")
