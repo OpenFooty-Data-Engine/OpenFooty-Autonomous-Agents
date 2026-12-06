@@ -24,15 +24,46 @@ PACIFIC = ZoneInfo("America/Los_Angeles")
 
 # Ordered preference by task. Live/audio models are deliberately separated
 # from normal text generation; do not send Live model IDs to generateContent.
+# Only generateContent-capable models belong in these task profiles.
+# Gemma 4 is hosted by the Gemini API and has Free-tier pricing; the owner's
+# GEMINI_FREE_MODELS variable remains the final project-specific allowlist.
 TASK_MODEL_ORDER: dict[str, tuple[str, ...]] = {
-    "engineering": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
-    "complex_reasoning": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
-    "evidence_review": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
-    "research": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
-    "classification": ("gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"),
-    "live_audio": ("gemini-3.8-live-extended-thinking", "gemini-3.8-live", "gemini-3.1-flash-live-preview"),
+    "engineering": (
+        "gemini-3.8-flash", "gemini-3.6-flash",
+        "gemma-4-31b-it", "gemma-4-26b-a4b-it",
+        "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+    ),
+    "complex_reasoning": (
+        "gemini-3.8-flash", "gemini-3.6-flash",
+        "gemma-4-31b-it", "gemma-4-26b-a4b-it",
+        "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+    ),
+    "evidence_review": (
+        "gemini-3.8-flash", "gemini-3.6-flash",
+        "gemma-4-31b-it", "gemma-4-26b-a4b-it",
+        "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+    ),
+    "research": (
+        "gemini-3.8-flash", "gemini-3.6-flash",
+        "gemma-4-31b-it", "gemma-4-26b-a4b-it",
+        "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+    ),
+    "classification": (
+        "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+        "gemma-4-26b-a4b-it", "gemma-4-31b-it",
+        "gemini-3.6-flash", "gemini-3.8-flash",
+    ),
+    "live_audio": ("gemini-3.8-live-extended-thinking", "gemini-3.8-live"),
 }
 LIVE_MODELS = frozenset(TASK_MODEL_ORDER["live_audio"])
+
+# These IDs have different APIs or purposes and must not enter text generation.
+SPECIALIZED_MODELS = frozenset({
+    "gemini-embedding-001", "gemini-embedding-2",
+    "gemini-4-live", "gemini-decision-1",
+    "antigravity-preview-09-2026", "lyria-realtime-exp",
+    "gemini-4-hydrogen",
+})
 
 
 @dataclass(frozen=True)
