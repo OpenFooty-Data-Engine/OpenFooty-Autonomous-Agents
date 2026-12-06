@@ -24,8 +24,12 @@ can be enabled.
 The worker must run in the central private repository with the shared
 `openfooty-central-task-ledger` concurrency group and
 `cancel-in-progress: false`. A worker run should use a lease longer than the
-provider request timeout. Long-running execution will need a lease heartbeat
-before it is enabled.
+provider request timeout. Long-running execution is wrapped by a CAS-backed lease heartbeat. The worker
+renews only the same owner's still-live claim, reloads before each write, and
+persists against the exact blob SHA. Heartbeat failures, conflicts, ownership
+loss and lease expiry prevent settlement. The heartbeat thread is stopped and
+joined before final settlement. The production workflow must still serialize
+ledger writers; the heartbeat is not itself a production scheduler.
 
 Tests cover success, bounded transient retry, quota blocking, missing
 reconnaissance and secret-safe exception handling.
