@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
+import hashlib
+import json
 import unittest
 
 from openfooty_agents.coordinator.completion import (
@@ -50,19 +52,23 @@ def task(task_id, priority, status=TaskStatus.QUEUED, checkpoint=""):
     return replace(scanned, status=status, checkpoint=checkpoint)
 
 
-def scan_report(repository=REPOSITORY, scan_id=SCAN, head_sha=SCAN_BASE):
-    return {
+def scan_report(repository=REPOSITORY, head_sha=SCAN_BASE, dirty=""):
+    report = {
+        "schema_version": 1,
+        "repository_root_name": "football-prediction-app",
         "repository": repository,
-        "scan_id": scan_id,
-        "git": {"head_sha": head_sha, "working_tree_status": ""},
+        "git": {"head_sha": head_sha, "working_tree_status": dirty},
+        "inventory": [],
+        "inventory_truncated": False,
         "scan_policy": {
             "read_only": True,
             "repository_code_executed": False,
             "secret_file_contents_read": False,
         },
-        "inventory_truncated": False,
     }
-
+    canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    report["scan_id"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return report
 
 def checkpoint():
     return encode_review_checkpoint(ReviewCheckpoint(
@@ -181,7 +187,7 @@ class RuntimeCycleTests(unittest.TestCase):
 
         def scanner(selected):
             seen.append("scan")
-            return scan_report(scan_id="f" * 64, head_sha="e" * 40)
+            return scan_report(head_sha="e" * 40)
 
         def executor(selected):
             seen.append("dispatch")
@@ -209,7 +215,7 @@ class RuntimeCycleTests(unittest.TestCase):
             scan_report(repository="OpenFooty-Data-Engine/other-repo"),
             {**scan_report(), "inventory_truncated": True},
             {**scan_report(), "scan_policy": {"read_only": False}},
-            {**scan_report(), "git": {"head_sha": SCAN_BASE, "working_tree_status": " M src/a.py"}},
+            {**scan_report(dirty=" M src/a.py")},
         ):
             with self.subTest(report=bad_report), self.assertRaises(ValueError):
                 run_cycle(
