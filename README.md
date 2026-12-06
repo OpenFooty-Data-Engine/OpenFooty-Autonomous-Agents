@@ -29,7 +29,7 @@ python -m openfooty_agents.recon.scanner /path/to/checked-out/repository --outpu
 
 Attach the resulting SHA-256 `scan_id` to the queued task using `attach_reconnaissance(task, scan_id, base_sha)`. The durable ledger rejects a RUNNING task without this evidence. Repeat the scan if the target commit changes before work begins.
 
-See [Mandatory repository reconnaissance](docs/REPOSITORY_RECONNAISSANCE.md) for the required agent report and safety boundaries.
+See [Mandatory repository reconnaissance](docs/REPOSITORY_RECONNAISSANCE.md) for the required agent report and safety boundaries. Submit fresh work through the [task intake CLI](docs/TASK_INTAKE.md), which validates and queues tasks without starting agents.
 
 ## Completion is evidence-gated
 

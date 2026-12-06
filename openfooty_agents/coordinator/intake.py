@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, validate_snapshot
-from openfooty_agents.coordinator.scheduler import Task, TaskStatus, split_task, validate_task
+from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, split_task, validate_task
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE,
     ENGINE_PROFILE,
@@ -24,6 +25,69 @@ class TaskIntakeResult:
     task_ids: tuple[str, ...]
     created: bool
     split_count: int
+
+
+
+def parse_task_definition(raw: str) -> Task:
+    """Parse a strict, untrusted JSON task definition into a fresh queued task."""
+    if not isinstance(raw, str) or not raw.strip() or len(raw.encode("utf-8")) > 65_536:
+        raise ValueError("Task definition must be non-empty and at most 64 KiB")
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        raise ValueError("Task definition must be valid JSON") from None
+    required = {"task_id", "repository", "title", "priority", "work_items", "acceptance_criteria"}
+    optional = {"dependencies", "max_attempts"}
+    if not isinstance(payload, dict) or not required.issubset(payload) or set(payload) - required - optional:
+        raise ValueError("Task definition has missing or unsupported fields")
+    if any(not isinstance(payload[key], str) or not payload[key].strip() for key in ("task_id", "repository", "title")):
+        raise ValueError("Task identity, repository and title must be non-empty strings")
+    if not isinstance(payload["work_items"], list) or not payload["work_items"]:
+        raise ValueError("Task definition requires a non-empty work_items array")
+    work_items = []
+    for item in payload["work_items"]:
+        if not isinstance(item, dict) or set(item) != {
+            "item_id", "title", "paths", "acceptance_criteria",
+        }:
+            raise ValueError("Every work item must use the strict work-item schema")
+        if any(not isinstance(item[key], str) or not item[key].strip() for key in ("item_id", "title")):
+            raise ValueError("Work-item identity and title must be non-empty strings")
+        paths = item["paths"]
+        criteria = item["acceptance_criteria"]
+        if (
+            not isinstance(paths, list) or not paths
+            or any(not isinstance(value, str) or not value.strip() for value in paths)
+            or not isinstance(criteria, list) or not criteria
+            or any(not isinstance(value, str) or not value.strip() for value in criteria)
+        ):
+            raise ValueError("Work-item paths and acceptance criteria must be non-empty string arrays")
+        work_items.append(WorkItem(
+            item_id=item["item_id"],
+            title=item["title"],
+            paths=tuple(paths),
+            acceptance_criteria=tuple(criteria),
+        ))
+    criteria = payload["acceptance_criteria"]
+    dependencies = payload.get("dependencies", [])
+    if (
+        not isinstance(criteria, list) or not criteria
+        or any(not isinstance(value, str) or not value.strip() for value in criteria)
+        or not isinstance(dependencies, list)
+        or any(not isinstance(value, str) or not value.strip() for value in dependencies)
+    ):
+        raise ValueError("Task criteria and dependencies must be valid arrays")
+    task = Task(
+        task_id=payload["task_id"],
+        repository=payload["repository"],
+        title=payload["title"],
+        priority=payload["priority"],
+        work_items=tuple(work_items),
+        acceptance_criteria=tuple(criteria),
+        dependencies=tuple(dependencies),
+        max_attempts=payload.get("max_attempts", 3),
+    )
+    _validate_new_task(task)
+    return task
 
 
 def _validate_new_task(task: Task) -> None:
