@@ -26,6 +26,7 @@ from openfooty_agents.integrations.github_pr_publisher import (
     GitHubPullRequestPublisher, PublishError,
 )
 from openfooty_agents.providers.code_patch_agent import generate_code_patch_proposal_for_role
+from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.recon.scanner import scan_repository
 
@@ -180,13 +181,20 @@ class ProductionExecutor:
                     else:
                         source_files[relative] = ""
 
-                proposal = generate_code_patch_proposal_for_role(
-                    role=task.role,
-                    title=task.title,
-                    acceptance_criteria=task.acceptance_criteria,
-                    allowed_paths=allowed_paths,
-                    source_files=source_files,
-                )
+                try:
+                    proposal = generate_code_patch_proposal_for_role(
+                        role=task.role,
+                        title=task.title,
+                        acceptance_criteria=task.acceptance_criteria,
+                        allowed_paths=allowed_paths,
+                        source_files=source_files,
+                    )
+                except PatchProposalError:
+                    return ExecutionOutcome(False, FailureKind.INVALID_OUTPUT,
+                        "Model proposal did not satisfy the strict patch contract")
+                except ValueError:
+                    return ExecutionOutcome(False, FailureKind.CONFIGURATION,
+                        "The selected agent seat is not configured for code-patch work")
                 execution = run_isolated_patch(
                     proposal,
                     checkout=checkout,
