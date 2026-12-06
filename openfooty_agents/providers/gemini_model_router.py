@@ -250,8 +250,14 @@ def generate_gemini_with_model_fallback(
     """
     if task == "live_audio":
         raise ValueError("Live audio models require the dedicated Gemini Live API adapter")
-    base = load_provider_config("gemini")
     candidates = tuple(free_models if free_models is not None else configured_free_models())
+    # The router chooses the model; GEMINI_MODEL is retained only as a legacy
+    # adapter requirement and is seeded from the verified allowlist here.
+    if not candidates:
+        raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
+    config_env = dict(os.environ)
+    config_env["GEMINI_MODEL"] = candidates[0]
+    base = load_provider_config("gemini", config_env)
     attempted: set[str] = set()
     while True:
         remaining = tuple(model for model in candidates if model not in attempted)
