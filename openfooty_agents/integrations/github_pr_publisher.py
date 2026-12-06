@@ -81,7 +81,8 @@ class GitHubPullRequestPublisher:
         )
         try:
             with urlopen(request, timeout=self._timeout) as response:
-                result = json.loads(response.read().decode("utf-8"))
+                raw = response.read()
+                result = {} if not raw else json.loads(raw.decode("utf-8"))
         except HTTPError as exc:
             raise PublishError(f"GitHub publishing request failed (HTTP {exc.code})") from None
         except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
