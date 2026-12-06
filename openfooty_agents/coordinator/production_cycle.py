@@ -174,7 +174,10 @@ class ProductionExecutor:
             ):
                 return ExecutionOutcome(False, FailureKind.PERMISSION,
                     "Task paths failed the target repository access policy")
-            owner_required = requires_owner_signoff(allowed_paths, profile)
+            owner_required = (
+                requires_owner_signoff(allowed_paths, profile)
+                or repository_policy.get("owner_signoff_required", False)
+            )
             if owner_required and not repository_policy.get("owner_signoff_required", False):
                 return ExecutionOutcome(False, FailureKind.CONFIGURATION,
                     "This path scope requires an explicit owner-signoff policy")
