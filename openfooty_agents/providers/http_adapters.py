@@ -49,6 +49,10 @@ ENV = {
     "kimi": ("KIMI_API_KEY", "KIMI_MODEL"),
     "deepseek": ("DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"),
 }
+# Direct Kimi/DeepSeek APIs are pay-as-you-go and prohibited by the $0 fleet policy.
+PAID_DIRECT_PROVIDERS = frozenset({"kimi", "deepseek"})
+
+
 DEFAULT_ENDPOINTS = {
     "nvidia": "https://integrate.api.nvidia.com/v1",
     "groq": "https://api.groq.com/openai/v1",
@@ -61,7 +65,9 @@ DEFAULT_ENDPOINTS = {
 def load_provider_config(provider: str, environ: Mapping[str, str] | None = None) -> ProviderConfig:
     values = os.environ if environ is None else environ
     name = provider.strip().lower()
-    if name not in ENV:
+    if name not in ENV or name in PAID_DIRECT_PROVIDERS:
+        # Fail closed even when credentials are present: direct paid endpoints
+        # must never be invoked by the zero-cost fleet.
         raise ProviderError(name or "unknown", FailureKind.CONFIGURATION)
     key_name, model_name = ENV[name]
     key = values.get(key_name, "").strip()
@@ -126,6 +132,8 @@ def generate(
 ) -> ModelResponse:
     """Generate one response; no hidden retries and no fallback around refusals."""
     name = provider.strip().lower()
+    if name in PAID_DIRECT_PROVIDERS:
+        raise ProviderError(name, FailureKind.CONFIGURATION)
     selected = config or load_provider_config(name)
     if selected.provider != name:
         raise ProviderError(name, FailureKind.CONFIGURATION)
