@@ -211,11 +211,13 @@ class RuntimeCycleTests(unittest.TestCase):
             def read(self, **kwargs):
                 return valid_evidence()
 
+        tampered_digest = {**scan_report(), "repository": "OpenFooty-Data-Engine/other-repo"}
         for bad_report in (
             scan_report(repository="OpenFooty-Data-Engine/other-repo"),
+            tampered_digest,
             scan_report(truncated=True),
             scan_report(read_only=False),
-            {**scan_report(dirty=" M src/a.py")},
+            scan_report(dirty=" M src/a.py"),
         ):
             with self.subTest(report=bad_report), self.assertRaises(ValueError):
                 run_cycle(
