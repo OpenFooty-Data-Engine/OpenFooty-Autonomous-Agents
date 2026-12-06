@@ -273,6 +273,7 @@ def decode_snapshot(raw: str) -> LedgerSnapshot:
                 reconnaissance_sha=item.get("reconnaissance_sha", ""),
                 reconnaissance_base_sha=item.get("reconnaissance_base_sha", ""),
                 repair_of=item.get("repair_of"),
+                role=item.get("role", "engineering"),
             ))
         claims = tuple(TaskClaim(**claim) for claim in payload["claims"])
     except (KeyError, TypeError, ValueError) as exc:
