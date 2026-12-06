@@ -57,7 +57,16 @@ def parse_patch_proposal(raw: str, allowed_paths: Iterable[str]) -> CodePatchPro
     if not headers:
         raise PatchProposalError("Patch contains no standard unified diff file headers")
     touched: set[str] = set()
-    for old_path, new_path in headers:
+    file_markers = re.findall(r"^(---|\\+\\+\\+) (.+)$", patch, re.MULTILINE)
+    if len(file_markers) != 2 * len(headers):
+        raise PatchProposalError("Every file diff must have exactly one old/new path marker pair")
+    for index, (old_path, new_path) in enumerate(headers):
+        old_marker, new_marker = file_markers[index * 2][1], file_markers[index * 2 + 1][1]
+        if new_marker == "/dev/null":
+            raise PatchProposalError("File deletion proposals are not accepted")
+        expected_old = "/dev/null" if old_marker == "/dev/null" else "a/" + old_path
+        if old_marker != expected_old or new_marker != "b/" + new_path:
+            raise PatchProposalError("Diff path markers do not match the declared file path")
         if old_path != new_path:
             raise PatchProposalError("Renames and cross-path changes are not accepted")
         if not _safe_path(new_path) or new_path not in allowlist:
