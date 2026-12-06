@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import unittest
 from unittest.mock import patch
 
@@ -39,11 +40,15 @@ class ProviderAdapterTests(unittest.TestCase):
                 "GROQ_API_KEY": "secret",
                 "GROQ_MODEL": "model",
             })
-        with self.assertRaises(ProviderError):
-            generate(
-                "groq", "prompt",
-                config=ProviderConfig("groq", "secret", "model", base_url="https://example.test/v1"),
-            )
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(ProviderError):
+                generate(
+                    "groq", "prompt",
+                    config=ProviderConfig(
+                        "groq", "secret", "model",
+                        base_url="https://example.test/v1", zero_cost_confirmed=True,
+                    ),
+                )
 
     def test_unverified_zai_is_disabled_even_with_credentials(self):
         with self.assertRaises(ProviderError):
@@ -54,7 +59,7 @@ class ProviderAdapterTests(unittest.TestCase):
 
     def test_gemini_request_shape_and_response(self):
         cfg = ProviderConfig("gemini", "secret", "gemini-test", zero_cost_confirmed=True)
-        with patch("openfooty_agents.providers.http_adapters._post", return_value={
+        with patch.dict(os.environ, {"GEMINI_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
             "candidates": [{"content": {"parts": [{"text": "Hello"}]}}]
         }) as post:
             result = generate("gemini", "Say hello", config=cfg)
@@ -67,7 +72,7 @@ class ProviderAdapterTests(unittest.TestCase):
 
     def test_cloudflare_request_shape(self):
         cfg = ProviderConfig("cloudflare", "secret", "@cf/model", account_id="account", zero_cost_confirmed=True)
-        with patch("openfooty_agents.providers.http_adapters._post", return_value={
+        with patch.dict(os.environ, {"CLOUDFLARE_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
             "result": {"response": "Hello"}
         }) as post:
             result = generate("cloudflare", "Say hello", config=cfg)
@@ -78,7 +83,7 @@ class ProviderAdapterTests(unittest.TestCase):
 
     def test_openai_compatible_request_shape(self):
         cfg = ProviderConfig("groq", "secret", "model", base_url="https://example.test/v1", zero_cost_confirmed=True)
-        with patch("openfooty_agents.providers.http_adapters._post", return_value={
+        with patch.dict(os.environ, {"GROQ_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
             "choices": [{"message": {"content": "Hello"}}]
         }) as post:
             result = generate("groq", "Say hello", config=cfg)
