@@ -199,6 +199,7 @@ def generate_with_fallback(
     *,
     timeout_seconds: int = 45,
     max_tokens: int = 2048,
+    task: str | None = None,
 ) -> ModelResponse:
     """Try configured providers in order with bounded retries and safe fallback.
 
@@ -218,6 +219,18 @@ def generate_with_fallback(
     while current is not None:
         attempts_by_provider[current] = attempt
         try:
+            if current == "gemini" and task is not None:
+                # Import lazily to avoid a module cycle: the Gemini router uses
+                # this adapter for the final HTTP request.
+                from openfooty_agents.providers.gemini_model_router import (
+                    GitHubQuotaLedger, generate_gemini_with_model_fallback,
+                )
+                return generate_gemini_with_model_fallback(
+                    task, prompt,
+                    ledger=GitHubQuotaLedger(),
+                    timeout_seconds=timeout_seconds,
+                    max_tokens=max_tokens,
+                )
             return generate(
                 current, prompt, timeout_seconds=timeout_seconds,
                 max_tokens=max_tokens,
