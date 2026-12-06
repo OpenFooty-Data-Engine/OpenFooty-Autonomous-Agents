@@ -1,0 +1,72 @@
+# Submitting agent tasks
+
+The task intake CLI validates a JSON task definition and stores it in the private
+agent-ledger branch at state/task-ledger.json. It does not start agents or
+execute code. The coordinator performs fresh repository reconnaissance and
+commit pinning before any task can be claimed.
+
+## Task definition
+
+Create a UTF-8 JSON file using only this schema:
+
+    {
+      "task_id": "audit-provider-readiness",
+      "repository": "OpenFooty-Data-Engine/football-prediction-app",
+      "title": "Audit provider readiness handling",
+      "priority": 2,
+      "work_items": [
+        {
+          "item_id": "inspect-routing",
+          "title": "Inspect provider routing",
+          "paths": ["src/providers/router.py"],
+          "acceptance_criteria": ["Existing fallback behavior is documented"]
+        },
+        {
+          "item_id": "add-tests",
+          "title": "Add focused regression tests",
+          "paths": ["tests/test_provider_router.py"],
+          "acceptance_criteria": ["Regression tests pass"]
+        }
+      ],
+      "acceptance_criteria": [
+        "Change is limited to the declared paths",
+        "Required tests pass"
+      ],
+      "dependencies": [],
+      "max_attempts": 3
+    }
+
+Replace the example paths with paths that exist in the selected target
+repository. Each work item must have unique paths and explicit acceptance
+criteria. The task intake policy rejects secrets, generated/data directories,
+dependency manifests, protected agent workflows and paths outside the
+repository-specific allowlist. Maximum scope is 15 paths; the default chunk
+size is two work items per task.
+
+Unsupported fields such as status, owner, provider keys, scan IDs, shell
+commands or credentials are rejected. Reconnaissance is generated fresh by
+the coordinator and must not be supplied by the task author.
+
+## Submit
+
+Run:
+
+    python -m openfooty_agents.coordinator.intake_cli task.json
+
+The process needs GITHUB_TOKEN with contents: write on the central
+OpenFooty-Autonomous-Agents repository. In GitHub Actions, grant only
+permissions: contents: write and map the workflow token to the
+GITHUB_TOKEN environment variable. No provider API key is required for
+task intake.
+
+A successful response lists the task IDs created and whether the request was
+an idempotent repeat. A duplicate ID with changed content, partial duplicate
+chunks, or a ledger CAS conflict fails without a partial write.
+
+## Important
+
+Task submission only queues work. It does not enable production dispatch,
+create a PR, merge code, or change either football project. Production
+activation remains blocked until the separate isolated execution, credential
+separation, trusted review, monitoring and controlled live acceptance gates
+are completed.
