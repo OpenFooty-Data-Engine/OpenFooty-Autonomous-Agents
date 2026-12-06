@@ -35,7 +35,7 @@ class AgentRosterConfigTests(unittest.TestCase):
             self.assertIn(agent["primary"]["provider"], allowed)
             for fallback in agent["fallbacks"]:
                 self.assertIn(fallback["provider"], allowed)
-        self.assertNotIn("groq", self.data["providers"])\n        self.assertFalse(self.data["providers"]["zai"]["enabled"])
+        self.assertNotIn("groq", self.data["providers"])\n        self.assertFalse(self.data["providers"]["zai"]["enabled"])\n        cloudflare = self.data["providers"]["cloudflare"]\n        model_ids = {model["model_id"] for model in cloudflare["free_models"]}\n        self.assertIn("@cf/zai-org/glm-4.7-flash", model_ids)\n        self.assertIn("@cf/google/gemma-4-26b-a4b-it", model_ids)\n        self.assertEqual(cloudflare["free_allowance"]["neurons_per_day"], 10000)
 
     def test_live_api_is_optional_and_separate_from_code_generation(self):
         live = self.data["providers"]["gemini"]["live_api"]
