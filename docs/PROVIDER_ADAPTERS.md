@@ -7,7 +7,6 @@ The runtime contains stdlib HTTP adapters for the following provider APIs:
 | Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ZERO_COST_CONFIRMED=true` | Gemini generateContent | Eligible only when the selected model/account is on its free tier |
 | Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL`, `CLOUDFLARE_ZERO_COST_CONFIRMED=true` | Workers AI run | Eligible only within the account's free allowance |
 | NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Eligible only for a free NIM/API allowance |
-| Groq | `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Eligible only within the selected model's free limits |
 | Z.ai | Not configured | OpenAI-compatible chat completions | **Disabled: no verified $0 entitlement** |
 | Kimi direct API | `KIMI_API_KEY`, `KIMI_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
 | DeepSeek direct API | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
@@ -22,12 +21,13 @@ DeepSeek API keys cannot trigger a request.
 ## Role-specific routing
 
 The production preference lists are in
-`openfooty_agents/providers/role_routing.py`. They intentionally exclude
-Kimi and DeepSeek direct API endpoints:
+`openfooty_agents/providers/role_routing.py`. The active candidates are:
 
-- **Engineering:** NVIDIA, Groq, Gemini, Cloudflare, Z.ai.
-- **Evidence review:** Gemini, Groq, NVIDIA, Cloudflare, Z.ai.
-- **Independent auditor:** Cloudflare, Gemini, NVIDIA, Groq, Z.ai.
+- **Coordinator:** Gemini, Cloudflare, NVIDIA.
+- **Engineering:** NVIDIA, Cloudflare, Gemini.
+- **Evidence review:** Gemini, Cloudflare, NVIDIA.
+- **Independent auditor:** Cloudflare, Gemini, NVIDIA.
+- **Testing/recovery and data validation:** Cloudflare, Gemini, NVIDIA.
 
 These are candidate preferences, not proof that a particular model/account is
 currently free. Before a provider is enabled, verify its account entitlement,
@@ -59,7 +59,6 @@ add its key, model ID and matching confirmation flag to GitHub Actions secrets:
 |---|---|---|
 | Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` | `GEMINI_ZERO_COST_CONFIRMED=true` |
 | NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | `NVIDIA_ZERO_COST_CONFIRMED=true` |
-| Groq | `GROQ_API_KEY`, `GROQ_MODEL` | `GROQ_ZERO_COST_CONFIRMED=true` |
 | Cloudflare | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL` | `CLOUDFLARE_ZERO_COST_CONFIRMED=true` |
 
 The confirmation flag is an explicit owner attestation, not an automated
@@ -80,6 +79,8 @@ flags are explicitly true. It makes **no network/API requests** and never prints
 credential values. It is safe to run before adding any keys; the expected result
 is that all providers are disabled.
 
+
+Cloudflare Workers AI provides a shared free allocation of 10,000 Neurons per day, resetting at 00:00 UTC. Initial model candidates are `@cf/zai-org/glm-4.7-flash` and `@cf/google/gemma-4-26b-a4b-it`. Model eligibility can change; exclude models requiring paid billing and stop when the free allocation is exhausted.
 
 Cloudflare Workers AI currently provides 10,000 shared free Neurons per day, resetting at 00:00 UTC. The initial free-tier candidates are `@cf/zai-org/glm-4.7-flash` and `@cf/google/gemma-4-26b-a4b-it`. The model catalogue changes; exclude any model that requires a paid billing method, and hard-stop when the free allocation is exhausted.\n\nThe readiness result is a configuration preflight only. A provider marked ready
 has not been contacted, its live quota has not been measured, and its billing
