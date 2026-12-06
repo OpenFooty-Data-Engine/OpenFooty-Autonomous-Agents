@@ -23,7 +23,7 @@ A roster entry is a role definition and routing preference, not proof that an ag
 
 ## Mandatory blockers before live activation
 
-1. **Runtime orchestration:** implement and test a production entrypoint that connects intake, queue/ledger, reconnaissance, provider routing, proposal validation, execution, publication, exact-head evidence collection, and settlement. Serialize ledger writers and preserve lease/heartbeat behavior.
+1. **Runtime orchestration:** the deterministic `run_cycle` coordinator primitive is implemented and tested; still implement a production entrypoint/workflow that connects task intake, queue/ledger, reconnaissance, provider routing, proposal validation, isolated execution, publication, exact-head evidence collection, and settlement. Serialize ledger writers and preserve lease/heartbeat behavior.
 2. **Execution isolation:** provision disposable execution workers with no provider keys, project secrets, or GitHub write credentials. Enforce restricted network egress outside the Python patch guard. The current `sandbox.py` is not an OS/container sandbox.
 3. **Credential separation:** use separate narrowly scoped credentials for read-only evidence collection, private ledger access, and PR publication. Never expose publisher or ledger write credentials to model or test execution processes.
 4. **Trusted review identities:** configure the independent auditor allowlist and any required owner identity in protected policy. A roster label or self-reported review is not an approval.

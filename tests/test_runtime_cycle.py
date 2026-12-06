@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timezone
+import unittest
+
+from openfooty_agents.coordinator.completion import (
+    CheckEvidence, CompletionEvidence, IndependentReview,
+)
+from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
+from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+from openfooty_agents.coordinator.runtime import run_cycle
+from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, attach_reconnaissance
+from openfooty_agents.coordinator.worker import ExecutionOutcome
+from openfooty_agents.providers.routing import FailureKind
+
+
+NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+SCAN = "a" * 64
+REPOSITORY = "OpenFooty-Data-Engine/football-prediction-app"
+
+
+class MemoryStore:
+    def __init__(self, snapshot):
+        self.snapshot = snapshot
+        self.blob_sha = "v1"
+        self.saves = 0
+
+    def load(self):
+        return type("Version", (), {"snapshot": self.snapshot, "blob_sha": self.blob_sha})()
+
+    def save(self, snapshot, expected_blob_sha):
+        if expected_blob_sha != self.blob_sha:
+            raise RuntimeError("CAS conflict")
+        self.snapshot = decode_snapshot(encode_snapshot(snapshot))
+        self.saves += 1
+        self.blob_sha = f"v{self.saves + 1}"
+        return self.load()
+
+
+def task(task_id, priority, status=TaskStatus.QUEUED, checkpoint=""):
+    item = Task(
+        task_id=task_id, repository=REPOSITORY, title=task_id,
+        priority=priority,
+        work_items=(WorkItem(f"{task_id}-item", "Inspect bounded scope", (f"{task_id}.py",), ("Tests pass",)),),
+        acceptance_criteria=("Verified evidence",),
+    )
+    scanned = attach_reconnaissance(item, SCAN)
+    return replace(scanned, status=status, checkpoint=checkpoint)
+
+
+def checkpoint():
+    return encode_review_checkpoint(ReviewCheckpoint(
+        repository=REPOSITORY, pull_request=42,
+        tested_base_sha="b" * 40, tested_tree_sha="c" * 40,
+        required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+    ))
+
+
+def valid_evidence():
+    head, tree = "d" * 40, "c" * 40
+    return CompletionEvidence(
+        repository=REPOSITORY, pull_request=42, pr_state="open",
+        is_draft=False, merged=False, author_id="engineering",
+        pr_head_sha=head, tested_base_sha="b" * 40,
+        tested_tree_sha=tree, published_tree_sha=tree,
+        required_checks=("unit-tests",),
+        check_runs=(CheckEvidence("unit-tests", head, "completed", "success"),),
+        independent_review=IndependentReview("trusted-auditor", "auditor", head, "approved"),
+    )
+
+
+class RuntimeCycleTests(unittest.TestCase):
+    def test_reconciles_published_pr_before_dispatching_next_task(self):
+        waiting = task("task-review", 1, TaskStatus.AWAITING_REVIEW, checkpoint())
+        queued = task("task-next", 2)
+        store = MemoryStore(LedgerSnapshot((waiting, queued)))
+        called = []
+
+        class Reader:
+            def read(self, **kwargs):
+                called.append("review")
+                return valid_evidence()
+
+        def executor(selected):
+            called.append("dispatch")
+            self.assertEqual(selected.task_id, "task-next")
+            self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
+            return ExecutionOutcome(False, FailureKind.TRANSIENT, "temporary provider outage")
+
+        result = run_cycle(
+            store, executor, Reader(), owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.review.completed_task_ids, ("task-review",))
+        self.assertEqual(result.dispatch.status, "queued")
+        self.assertEqual(called, ["review", "dispatch"])
+
+    def test_pending_review_does_not_block_other_ready_work(self):
+        waiting = task("task-review", 1, TaskStatus.AWAITING_REVIEW, checkpoint())
+        queued = task("task-next", 2)
+        store = MemoryStore(LedgerSnapshot((waiting, queued)))
+        called = []
+
+        class Reader:
+            def read(self, **kwargs):
+                return replace(valid_evidence(),
+                    independent_review=IndependentReview("", "", "", ""))
+
+        result = run_cycle(
+            store,
+            lambda selected: (called.append(selected.task_id) or ExecutionOutcome(False, FailureKind.TRANSIENT)),
+            Reader(), owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.review.pending_task_ids, ("task-review",))
+        self.assertEqual(result.dispatch.status, "queued")
+        self.assertEqual(called, ["task-next"])
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.AWAITING_REVIEW)
+
+    def test_review_only_cycle_never_reexecutes_published_pr(self):
+        waiting = task("task-review", 1, TaskStatus.AWAITING_REVIEW, checkpoint())
+        store = MemoryStore(LedgerSnapshot((waiting,)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return valid_evidence()
+
+        result = run_cycle(
+            store, lambda _: self.fail("awaiting-review task must not be regenerated"),
+            Reader(), owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.review.completed_task_ids, ("task-review",))
+        self.assertEqual(result.dispatch.status, "idle")
+
+    def test_ledger_conflict_stops_cycle_without_dispatch_retry(self):
+        waiting = task("task-review", 1, TaskStatus.AWAITING_REVIEW, checkpoint())
+
+        class ConflictStore(MemoryStore):
+            def save(self, snapshot, expected_blob_sha):
+                raise RuntimeError("CAS conflict")
+
+        store = ConflictStore(LedgerSnapshot((waiting,)))
+        class Reader:
+            def read(self, **kwargs):
+                return valid_evidence()
+
+        with self.assertRaisesRegex(RuntimeError, "CAS conflict"):
+            run_cycle(
+                store, lambda _: self.fail("must not dispatch after CAS conflict"),
+                Reader(), owner="worker-a", now=NOW, clock=lambda: NOW,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
