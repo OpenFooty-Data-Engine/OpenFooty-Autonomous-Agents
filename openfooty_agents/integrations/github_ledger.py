@@ -47,7 +47,7 @@ class LedgerTransportError(LedgerStoreError):
 class LedgerVersion:
     snapshot: LedgerSnapshot
     blob_sha: str
-    commit_sha: str
+    commit_sha: str | None
     branch: str = DEFAULT_BRANCH
     path: str = DEFAULT_PATH
 
@@ -86,8 +86,10 @@ class GitHubContentsLedgerStore:
         owner, name = self.repository.split("/", 1)
         endpoint = (
             f"{API_ROOT}/repos/{quote(owner)}/{quote(name)}/contents/"
-            f"{quote(self.path, safe='/')}?ref={quote(self.branch, safe='')}"
+            f"{quote(self.path, safe='/')}"
         )
+        if method == "GET":
+            endpoint += f"?ref={quote(self.branch, safe='')}"
         headers = {
             "Authorization": f"Bearer {self.token}",
             "Accept": "application/vnd.github+json",
@@ -133,8 +135,10 @@ class GitHubContentsLedgerStore:
             raise LedgerStoreError("Stored task ledger failed structural validation") from exc
         blob_sha = payload.get("sha")
         commit_sha = (payload.get("commit") or {}).get("sha")
-        if not isinstance(blob_sha, str) or not blob_sha or not isinstance(commit_sha, str) or not commit_sha:
-            raise LedgerTransportError("GitHub response omitted ledger version identifiers")
+        if not isinstance(blob_sha, str) or not blob_sha:
+            raise LedgerTransportError("GitHub response omitted the ledger blob SHA")
+        if commit_sha is not None and (not isinstance(commit_sha, str) or not commit_sha):
+            raise LedgerTransportError("GitHub response contained an invalid commit SHA")
         return LedgerVersion(snapshot, blob_sha, commit_sha, self.branch, self.path)
 
     def save(self, snapshot: LedgerSnapshot, expected_blob_sha: str) -> LedgerVersion:
