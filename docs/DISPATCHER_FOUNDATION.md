@@ -104,3 +104,18 @@ refuses to apply a patch if the checkout has moved since reconnaissance. The
 publisher separately verifies the tested base against the target branch before
 creating a PR. A report mismatch, dirty checkout, incomplete scan, digest
 mismatch, or CAS conflict stops the cycle before the task is claimed.
+
+
+## Validated task intake
+
+`openfooty_agents.coordinator.intake.enqueue_task` is the ledger intake
+boundary. It accepts only fresh queued tasks, enforces the target repository's
+path-access profile, rejects secret/generated/data paths and stale scan state,
+and splits bulk work only at independent `WorkItem` boundaries (two items per
+task by default, with a hard maximum of five). It writes the resulting task set
+with one CAS operation. Identical repeated submissions are idempotent; ID
+conflicts, partial chunk duplicates, and CAS conflicts fail closed.
+
+Intake does not claim tasks or run agents. The coordinator cycle subsequently
+performs fresh repository reconnaissance, pins the task to the exact commit,
+and only then claims work.
