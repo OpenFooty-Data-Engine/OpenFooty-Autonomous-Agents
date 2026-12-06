@@ -134,6 +134,21 @@ class DispatchOnceTests(unittest.TestCase):
         self.assertEqual(repair_tasks[0].reconnaissance_sha, "")
         self.assertIn("unit-tests", repair_tasks[0].work_items[0].title)
 
+    def test_malformed_repair_metadata_does_not_leave_claim_running(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(max_attempts=1, attempts=1),)))
+        result = dispatch_once(
+            store,
+            lambda task: ExecutionOutcome(
+                False, FailureKind.INVALID_OUTPUT, "test failure",
+                repair_request="not-a-structured-request",
+            ),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.FAILED)
+        self.assertFalse(store.snapshot.claims)
+        self.assertEqual(len(store.snapshot.tasks), 1)
+
     def test_task_without_reconnaissance_is_not_dispatched(self):
         task = Task(
             task_id="task-2",
