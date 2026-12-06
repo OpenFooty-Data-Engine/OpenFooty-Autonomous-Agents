@@ -45,9 +45,9 @@ def execution(tree_sha=TREE):
 
 
 class GitHubPullRequestPublisherTests(unittest.TestCase):
-    def test_publishes_only_exact_tested_tree_as_draft_pr(self):
+    def test_publishes_only_exact_tested_tree_as_reviewable_pr(self):
         publisher = FakePublisher()
-        result = publisher.publish_draft(
+        result = publisher.publish_pull_request(
             repository="OpenFooty-Data-Engine/football-prediction-app",
             task_id="task-42", base_branch="main", base_sha=BASE,
             files={"sample.py": "VALUE = 2\n"}, patch=PATCH,
@@ -56,7 +56,7 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         self.assertEqual(result.pull_request_number, 42)
         self.assertEqual(result.tree_sha, TREE)
         pr_call = next(call for call in publisher.calls if call[1].endswith("/pulls"))
-        self.assertTrue(pr_call[2]["draft"])
+        self.assertFalse(pr_call[2]["draft"])
         self.assertNotIn("merge", pr_call[2])
 
     def test_rejects_tree_that_differs_from_tested_tree_before_creating_ref(self):
