@@ -42,6 +42,8 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(classify_failure(429), FailureKind.QUOTA_EXHAUSTED)
         self.assertEqual(classify_failure(503), FailureKind.TRANSIENT)
         self.assertEqual(classify_failure(403), FailureKind.PERMISSION)
+        # NVIDIA hosted inference can return 410 when public API access is not provisioned.
+        self.assertEqual(classify_failure(410), FailureKind.PERMISSION)
         self.assertEqual(classify_failure(404), FailureKind.CONFIGURATION)
         self.assertEqual(classify_failure(None, "invalid JSON"), FailureKind.INVALID_OUTPUT)
         self.assertEqual(classify_failure(None, "refusal: safety policy"), FailureKind.REFUSAL)

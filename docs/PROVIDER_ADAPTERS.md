@@ -42,7 +42,7 @@ exhaustion instead of spending money.
   secret store; never commit values.
 - Missing credentials or a missing `*_ZERO_COST_CONFIRMED=true` flag disable that provider.
 - A 429/quota exhaustion skips the provider until its documented reset.
-- Authentication/permission failures raise a configuration alert.
+- Authentication/permission failures raise an operator alert and are never retried blindly. NVIDIA HTTP 410 is treated as an access/entitlement failure: verify hosted Public API Endpoints access for the NVIDIA organization or contact NVIDIA support; changing model IDs does not repair missing account provisioning.
 - Transient transport/server failures may receive bounded retries.
 - Safety refusals are terminal and must not be routed around.
 - Preserve at least 15% quota headroom where the provider exposes enough data.
