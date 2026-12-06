@@ -1,0 +1,276 @@
+"""Task-aware Gemini model selection with persistent per-model quota cooldowns.
+
+Only models explicitly listed in GEMINI_FREE_MODELS are eligible. This is an
+owner-maintained allowlist based on the active AI Studio project; model
+availability or a public free-tier label alone is not proof of entitlement.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Iterable
+from zoneinfo import ZoneInfo
+import json
+import os
+import tempfile
+
+from openfooty_agents.providers.http_adapters import (
+    ModelResponse, ProviderConfig, ProviderError, generate, load_provider_config,
+)
+from openfooty_agents.providers.routing import FailureKind
+
+PACIFIC = ZoneInfo("America/Los_Angeles")
+
+# Ordered preference by task. Live/audio models are deliberately separated
+# from normal text generation; do not send Live model IDs to generateContent.
+TASK_MODEL_ORDER: dict[str, tuple[str, ...]] = {
+    "engineering": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+    "complex_reasoning": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+    "evidence_review": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+    "research": ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+    "classification": ("gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"),
+    "live_audio": ("gemini-3.8-live-extended-thinking", "gemini-3.8-live", "gemini-3.1-flash-live-preview"),
+}
+LIVE_MODELS = frozenset(TASK_MODEL_ORDER["live_audio"])
+
+
+@dataclass(frozen=True)
+class ModelChoice:
+    model: str
+    task: str
+    rank: int
+
+
+class QuotaLedger:
+    """Atomic JSON cooldown ledger; place on shared persistent storage in production."""
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+
+    def _read(self) -> dict:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (FileNotFoundError, json.JSONDecodeError, OSError):
+            return {}
+
+    def unavailable_until(self, model: str, now: datetime | None = None) -> datetime | None:
+        raw = self._read().get(model)
+        if not isinstance(raw, str):
+            return None
+        try:
+            until = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        if until.tzinfo is None:
+            return None
+        return None if (now or datetime.now(timezone.utc)) >= until else until
+
+    def mark_daily_exhausted(self, model: str, now: datetime | None = None) -> datetime:
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        local = current.astimezone(PACIFIC)
+        reset = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        data = self._read()
+        data[model] = reset.astimezone(timezone.utc).isoformat()
+        fd, temp_name = tempfile.mkstemp(prefix=self.path.name, dir=str(self.path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, sort_keys=True)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_name, self.path)
+        finally:
+            if os.path.exists(temp_name):
+                os.unlink(temp_name)
+        return reset
+
+
+
+class GitHubQuotaLedger(QuotaLedger):
+    """Shared durable quota ledger stored in the private central GitHub repository.
+
+    GitHub Contents writes use blob-SHA compare-and-swap. Conflicts are reloaded
+    and merged; no stale worker can silently overwrite another model's cooldown.
+    """
+    def __init__(
+        self,
+        token: str | None = None,
+        repository: str = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
+        branch: str = "agent-ledger",
+        path: str = "state/gemini-quota-ledger.json",
+    ):
+        self.token = (token or os.environ.get("GITHUB_TOKEN", "")).strip()
+        if not self.token:
+            raise ProviderError("gemini", FailureKind.CONFIGURATION)
+        if repository != "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents":
+            raise ValueError("Quota ledger writes are restricted to the central private repository")
+        if not branch or "/" in branch or path.startswith("/") or ".." in path.split("/"):
+            raise ValueError("Invalid quota ledger location")
+        self.repository, self.branch, self.path = repository, branch, path
+
+    def _url(self) -> str:
+        from urllib.parse import quote
+        owner, name = self.repository.split("/", 1)
+        return (
+            "https://api.github.com/repos/" + quote(owner) + "/" + quote(name)
+            + "/contents/" + quote(self.path, safe="/")
+        )
+
+    def _request(self, method: str, payload: dict | None = None) -> dict:
+        from urllib.request import Request, urlopen
+        from urllib.error import HTTPError, URLError
+        from urllib.parse import urlencode
+        import base64
+        url = self._url()
+        if method == "GET":
+            url += "?" + urlencode({"ref": self.branch})
+        headers = {
+            "Authorization": "Bearer " + self.token,
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "OpenFooty-Gemini-Quota-Ledger",
+        }
+        data = None
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        try:
+            with urlopen(Request(url, data=data, method=method, headers=headers), timeout=20) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            if method == "GET" and exc.code == 404:
+                return {}
+            if exc.code in (409, 422):
+                raise RuntimeError("quota ledger compare-and-swap conflict") from None
+            raise RuntimeError("quota ledger request rejected") from None
+        except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError):
+            raise RuntimeError("quota ledger transport failure") from None
+
+    def _read(self) -> dict:
+        import base64
+        payload = self._request("GET")
+        content = payload.get("content")
+        if not isinstance(content, str):
+            return {}
+        try:
+            data = json.loads(base64.b64decode(content).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise RuntimeError("quota ledger contents are invalid") from None
+        return data if isinstance(data, dict) else {}
+
+    def _write(self, desired: dict) -> None:
+        import base64
+        for _ in range(5):
+            current_payload = self._request("GET")
+            current = {}
+            sha = current_payload.get("sha")
+            raw = current_payload.get("content")
+            if isinstance(raw, str):
+                try:
+                    parsed = json.loads(base64.b64decode(raw).decode("utf-8"))
+                    current = parsed if isinstance(parsed, dict) else {}
+                except (ValueError, UnicodeDecodeError):
+                    raise RuntimeError("quota ledger contents are invalid") from None
+            merged = dict(current)
+            for model, expiry in desired.items():
+                prior = merged.get(model)
+                if not isinstance(prior, str) or (isinstance(expiry, str) and expiry > prior):
+                    merged[model] = expiry
+            body = {
+                "message": "Update shared Gemini model quota cooldowns",
+                "content": base64.b64encode(json.dumps(merged, sort_keys=True).encode("utf-8")).decode("ascii"),
+                "branch": self.branch,
+            }
+            if isinstance(sha, str) and sha:
+                body["sha"] = sha
+            try:
+                self._request("PUT", body)
+                return
+            except RuntimeError as exc:
+                if "conflict" not in str(exc):
+                    raise
+        raise RuntimeError("quota ledger remained contended after five compare-and-swap attempts")
+
+    def mark_daily_exhausted(self, model: str, now: datetime | None = None) -> datetime:
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        local = current.astimezone(PACIFIC)
+        reset = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        self._write({model: reset.astimezone(timezone.utc).isoformat()})
+        return reset
+
+
+def configured_free_models(environ: dict[str, str] | None = None) -> tuple[str, ...]:
+    """Return only exact model IDs explicitly verified as free for this project."""
+    values = os.environ if environ is None else environ
+    raw = values.get("GEMINI_FREE_MODELS", "")
+    allowed = {item.strip() for item in raw.split(",") if item.strip()}
+    known = {model for order in TASK_MODEL_ORDER.values() for model in order}
+    return tuple(sorted(allowed & known))
+
+
+def choose_gemini_model(
+    task: str,
+    free_models: Iterable[str],
+    ledger: QuotaLedger | None = None,
+    now: datetime | None = None,
+) -> ModelChoice:
+    """Choose the highest-ranked eligible model for a task; fail closed."""
+    order = TASK_MODEL_ORDER.get(task)
+    if order is None:
+        raise ValueError("Unknown Gemini task")
+    allowed = set(free_models)
+    for rank, model in enumerate(order):
+        if model not in allowed:
+            continue
+        if ledger is not None and ledger.unavailable_until(model, now):
+            continue
+        return ModelChoice(model=model, task=task, rank=rank)
+    raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
+
+
+def generate_gemini_with_model_fallback(
+    task: str,
+    prompt: str,
+    *,
+    ledger: QuotaLedger,
+    free_models: Iterable[str] | None = None,
+    timeout_seconds: int = 45,
+    max_tokens: int = 2048,
+) -> ModelResponse:
+    """Generate using task-best free model; skip models after 429 until Pacific reset.
+
+    A 429 is conservatively treated as model exhaustion because Gemini's public
+    error surface may not reliably distinguish RPM, TPM and RPD in every SDK/
+    gateway response. This prevents repeated quota-consuming probes.
+    """
+    if task == "live_audio":
+        raise ValueError("Live audio models require the dedicated Gemini Live API adapter")
+    candidates = tuple(free_models if free_models is not None else configured_free_models())
+    # The router chooses the model; GEMINI_MODEL is retained only as a legacy
+    # adapter requirement and is seeded from the verified allowlist here.
+    if not candidates:
+        raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
+    config_env = dict(os.environ)
+    config_env["GEMINI_MODEL"] = candidates[0]
+    base = load_provider_config("gemini", config_env)
+    attempted: set[str] = set()
+    while True:
+        remaining = tuple(model for model in candidates if model not in attempted)
+        choice = choose_gemini_model(task, remaining, ledger)
+        attempted.add(choice.model)
+        config = replace(base, model=choice.model)
+        try:
+            return generate(
+                "gemini", prompt, config=config,
+                timeout_seconds=timeout_seconds, max_tokens=max_tokens,
+            )
+        except ProviderError as exc:
+            if exc.kind is FailureKind.QUOTA_EXHAUSTED:
+                ledger.mark_daily_exhausted(choice.model)
+                continue
+            raise

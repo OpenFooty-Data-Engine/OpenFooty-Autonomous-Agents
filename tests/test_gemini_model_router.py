@@ -1,0 +1,107 @@
+from datetime import datetime, timezone
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from openfooty_agents.providers.gemini_model_router import (
+    GitHubQuotaLedger, QuotaLedger, choose_gemini_model, configured_free_models,
+    generate_gemini_with_model_fallback, TASK_MODEL_ORDER,
+)
+from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
+from openfooty_agents.providers.routing import FailureKind
+
+
+class GeminiModelRouterTests(unittest.TestCase):
+    def test_task_selects_best_configured_model(self):
+        choice = choose_gemini_model("engineering", {"gemini-3.8-flash", "gemini-3.1-flash-lite"})
+        self.assertEqual(choice.model, "gemini-3.8-flash")
+        cheap = choose_gemini_model("classification", {"gemini-3.8-flash", "gemini-3.1-flash-lite"})
+        self.assertEqual(cheap.model, "gemini-3.1-flash-lite")
+
+    def test_unknown_task_and_empty_allowlist_fail_closed(self):
+        with self.assertRaises(ValueError):
+            choose_gemini_model("unknown", {"gemini-3.8-flash"})
+        with self.assertRaises(ProviderError):
+            choose_gemini_model("engineering", set())
+
+    def test_free_allowlist_rejects_unrecognized_model_ids(self):
+        configured = configured_free_models({"GEMINI_FREE_MODELS": "gemini-3.8-flash,not-a-model"})
+        self.assertEqual(configured, ("gemini-3.8-flash",))
+
+    def test_daily_quota_cooldown_persists_until_midnight_pacific(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = QuotaLedger(Path(directory) / "quota.json")
+            now = datetime(2026, 12, 6, 20, 0, tzinfo=timezone.utc)
+            reset = ledger.mark_daily_exhausted("gemini-3.8-flash", now)
+            self.assertIsNotNone(ledger.unavailable_until("gemini-3.8-flash", now))
+            self.assertIsNone(ledger.unavailable_until("gemini-3.8-flash", reset))
+
+    def test_router_skips_exhausted_best_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = QuotaLedger(Path(directory) / "quota.json")
+            now = datetime(2026, 12, 6, 20, 0, tzinfo=timezone.utc)
+            ledger.mark_daily_exhausted("gemini-3.8-flash", now)
+            choice = choose_gemini_model(
+                "engineering",
+                {"gemini-3.8-flash", "gemini-3.6-flash"},
+                ledger,
+                now,
+            )
+            self.assertEqual(choice.model, "gemini-3.6-flash")
+
+    def test_live_audio_is_not_sent_to_generate_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "dedicated Gemini Live API adapter"):
+                generate_gemini_with_model_fallback(
+                    "live_audio", "prompt", ledger=QuotaLedger(Path(directory) / "quota.json"),
+                    free_models=("gemini-3.8-live-extended-thinking",),
+                )
+
+
+    def test_github_quota_ledger_uses_compare_and_swap_and_merges_existing_models(self):
+        import base64
+        import json
+        ledger = GitHubQuotaLedger(token="test-token")
+        existing = {"gemini-3.8-flash": "2026-12-07T08:00:00+00:00"}
+        encoded = base64.b64encode(json.dumps(existing).encode()).decode()
+        with patch.object(
+            ledger, "_request",
+            side_effect=[
+                {"sha": "old-sha", "content": encoded},
+                {"content": {"sha": "new-sha"}},
+            ],
+        ) as request:
+            ledger._write({"gemini-3.1-flash-lite": "2026-12-07T09:00:00+00:00"})
+        self.assertEqual(request.call_args_list[0].args, ("GET",))
+        method, body = request.call_args_list[1].args
+        self.assertEqual(method, "PUT")
+        self.assertEqual(body["sha"], "old-sha")
+        self.assertEqual(body["branch"], "agent-ledger")
+        merged = json.loads(base64.b64decode(body["content"]).decode())
+        self.assertEqual(set(merged), {"gemini-3.8-flash", "gemini-3.1-flash-lite"})
+
+    def test_generation_falls_back_after_quota_exhaustion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = QuotaLedger(Path(directory) / "quota.json")
+            calls = []
+            def fake(provider, prompt, **kwargs):
+                calls.append(kwargs["config"].model)
+                if len(calls) == 1:
+                    raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED, 429)
+                return ModelResponse("gemini", kwargs["config"].model, "ok")
+            with patch("openfooty_agents.providers.gemini_model_router.load_provider_config") as load, patch(
+                "openfooty_agents.providers.gemini_model_router.generate", side_effect=fake
+            ):
+                from openfooty_agents.providers.http_adapters import ProviderConfig
+                load.return_value = ProviderConfig("gemini", "key", "unused", zero_cost_confirmed=True)
+                result = generate_gemini_with_model_fallback(
+                    "engineering", "prompt", ledger=ledger,
+                    free_models=("gemini-3.8-flash", "gemini-3.6-flash"),
+                )
+            self.assertEqual(result.model, "gemini-3.6-flash")
+            self.assertEqual(calls, ["gemini-3.8-flash", "gemini-3.6-flash"])
+
+
+if __name__ == "__main__":
+    unittest.main()

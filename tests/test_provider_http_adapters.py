@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from openfooty_agents.providers.http_adapters import (
+    ModelResponse,
     ProviderConfig,
     ProviderError,
     _extract_text,
@@ -147,6 +148,28 @@ class ProviderAdapterTests(unittest.TestCase):
             result = generate_with_fallback(("nvidia", "gemini"), "prompt")
         self.assertEqual(result.provider, "gemini")
         self.assertEqual(calls, ["nvidia", "nvidia", "gemini"])
+
+
+class TaskAwareGeminiFallbackIntegrationTests(unittest.TestCase):
+    def test_task_aware_provider_fallback_invokes_shared_gemini_router(self):
+        from unittest.mock import patch
+        from openfooty_agents.providers.http_adapters import generate_with_fallback
+        expected = ModelResponse("gemini", "gemini-3.8-flash", "ok")
+        with patch(
+            "openfooty_agents.providers.gemini_model_router.GitHubQuotaLedger"
+        ) as ledger_factory, patch(
+            "openfooty_agents.providers.gemini_model_router.generate_gemini_with_model_fallback",
+            return_value=expected,
+        ) as router:
+            result = generate_with_fallback(
+                ("gemini", "groq"), "bounded prompt", task="engineering"
+            )
+        self.assertEqual(result, expected)
+        ledger_factory.assert_called_once_with()
+        self.assertEqual(router.call_args.args[:2], ("engineering", "bounded prompt"))
+        self.assertIn("ledger", router.call_args.kwargs)
+
+
 
 
 if __name__ == "__main__":
