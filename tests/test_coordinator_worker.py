@@ -50,7 +50,7 @@ class DispatchOnceTests(unittest.TestCase):
         called = []
         result = dispatch_once(
             store, lambda task: (called.append(task.task_id) or ExecutionOutcome(True)),
-            owner="worker-a", now=NOW,
+            owner="worker-a", now=NOW, clock=lambda: NOW,
         )
         self.assertEqual(result.status, "completed")
         self.assertEqual(called, ["task-1"])
@@ -62,7 +62,7 @@ class DispatchOnceTests(unittest.TestCase):
         result = dispatch_once(
             store,
             lambda task: ExecutionOutcome(False, FailureKind.TRANSIENT, "temporary outage"),
-            owner="worker-a", now=NOW,
+            owner="worker-a", now=NOW, clock=lambda: NOW,
         )
         self.assertEqual(result.status, "queued")
         self.assertEqual(store.snapshot.tasks[0].attempts, 1)
@@ -73,7 +73,7 @@ class DispatchOnceTests(unittest.TestCase):
         result = dispatch_once(
             store,
             lambda task: ExecutionOutcome(False, FailureKind.QUOTA_EXHAUSTED, "quota"),
-            owner="worker-a", now=NOW,
+            owner="worker-a", now=NOW, clock=lambda: NOW,
         )
         self.assertEqual(result.status, "blocked")
         self.assertFalse(store.snapshot.claims)
@@ -90,7 +90,7 @@ class DispatchOnceTests(unittest.TestCase):
         store = MemoryStore(LedgerSnapshot((task,)))
         result = dispatch_once(
             store, lambda _: self.fail("executor must not run"),
-            owner="worker-a", now=NOW,
+            owner="worker-a", now=NOW, clock=lambda: NOW,
         )
         self.assertEqual(result.status, "idle")
         self.assertEqual(store.saves, 0)
