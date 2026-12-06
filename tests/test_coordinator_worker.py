@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import unittest
 
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
