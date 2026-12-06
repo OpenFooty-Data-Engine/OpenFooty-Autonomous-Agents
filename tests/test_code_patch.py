@@ -25,6 +25,15 @@ class PatchProposalTests(unittest.TestCase):
             parse_patch_proposal(self.proposal("diff --git a/src/a.py b/src/b.py\n"), ["src/a.py", "src/b.py"])
         with self.assertRaises(PatchProposalError):
             parse_patch_proposal(self.proposal("diff --git a/src/a.py b/src/a.py\nnew file mode 120000\n"), ["src/a.py"])
+
+    def test_rejects_mismatched_marker_and_deletion(self):
+        mismatch = "diff --git a/src/a.py b/src/a.py\\n--- a/src/a.py\\n+++ b/other.py\\n"
+        with self.assertRaises(PatchProposalError):
+            parse_patch_proposal(self.proposal(mismatch), ["src/a.py"])
+        deletion = "diff --git a/src/a.py b/src/a.py\\n--- a/src/a.py\\n+++ /dev/null\\n"
+        with self.assertRaises(PatchProposalError):
+            parse_patch_proposal(self.proposal(deletion), ["src/a.py"])
+
     def test_rejects_extra_fields_and_non_json(self):
         patch = "diff --git a/src/a.py b/src/a.py\n"
         with self.assertRaises(PatchProposalError):
