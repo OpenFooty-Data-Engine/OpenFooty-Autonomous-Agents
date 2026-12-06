@@ -31,6 +31,15 @@ Attach the resulting SHA-256 `scan_id` to the queued task using `attach_reconnai
 
 See [Mandatory repository reconnaissance](docs/REPOSITORY_RECONNAISSANCE.md) for the required agent report and safety boundaries.
 
+## Completion is evidence-gated
+
+The dispatcher does not accept a success boolean or agent narrative as proof.
+It requires an exact-head PR evidence packet: tested and published Git trees
+must match, every required check must pass on the same PR head, and an
+independent auditor must approve that exact SHA. Draft PRs, stale evidence and
+missing required owner sign-off block completion. See
+`openfooty_agents.coordinator.completion`.
+
 ## Migration safety
 
 Migration is staged. Existing project workflows remain enabled until their central replacements have been integrated and validated in each project repository. Do not delete or disable an existing workflow merely because a copy exists here.
