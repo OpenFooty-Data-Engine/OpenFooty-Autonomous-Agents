@@ -1,0 +1,141 @@
+"""Parse GitHub issue-form submissions into validated queued tasks."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+
+from openfooty_agents.coordinator.intake import enqueue_task, parse_task_definition
+from openfooty_agents.integrations.github_ledger import (
+    DEFAULT_REPOSITORY,
+    GitHubContentsLedgerStore,
+    LedgerStoreError,
+)
+
+
+def _sections(body: str) -> dict[str, str]:
+    sections: dict[str, list[str]] = {}
+    current = None
+    for line in body.splitlines():
+        if line.startswith("### "):
+            current = line[4:].strip()
+            sections[current] = []
+        elif current is not None:
+            sections[current].append(line)
+    return {key: "\n".join(value).strip() for key, value in sections.items()}
+
+
+def _lines(value: str) -> list[str]:
+    output = []
+    for line in value.splitlines():
+        item = line.strip()
+        if item.startswith(("- ", "* ")):
+            item = item[2:].strip()
+        if item:
+            output.append(item)
+    return output
+
+
+def _json_array(value: str) -> list[dict]:
+    text = value.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        raise ValueError("Work items must be a valid JSON array") from None
+    if not isinstance(parsed, list) or not parsed or any(not isinstance(item, dict) for item in parsed):
+        raise ValueError("Work items must be a non-empty JSON array of objects")
+    return parsed
+
+
+def parse_issue_task(event: dict):
+    if not isinstance(event, dict) or event.get("action") != "opened":
+        raise ValueError("Only newly opened task issues are accepted")
+    repository = event.get("repository")
+    if not isinstance(repository, dict) or repository.get("full_name") != DEFAULT_REPOSITORY:
+        raise ValueError("Task issue must originate in the central agent repository")
+    issue = event.get("issue")
+    if not isinstance(issue, dict):
+        raise ValueError("GitHub issue payload is missing")
+    if issue.get("author_association") not in {"OWNER", "MEMBER", "COLLABORATOR"}:
+        raise ValueError("Only repository owners, members and collaborators may queue tasks")
+    number = issue.get("number")
+    title = issue.get("title")
+    body = issue.get("body")
+    if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+        raise ValueError("GitHub issue number is invalid")
+    if not isinstance(title, str) or not title.startswith("[Agent Task] "):
+        raise ValueError("Issue is not an agent-task submission")
+    if not isinstance(body, str) or len(body.encode("utf-8")) > 65_536:
+        raise ValueError("Issue body is missing or exceeds the 64 KiB limit")
+
+    fields = _sections(body)
+    required = {
+        "Target repository",
+        "Priority",
+        "Work items (JSON array)",
+        "Task acceptance criteria",
+    }
+    if not required.issubset(fields):
+        raise ValueError("Issue form is missing required task sections")
+    try:
+        priority = int(fields["Priority"])
+        max_attempts = int(fields.get("Maximum attempts", "3") or "3")
+    except ValueError:
+        raise ValueError("Priority and maximum attempts must be numeric") from None
+    if priority not in (1, 2, 3, 4) or max_attempts not in (1, 2, 3):
+        raise ValueError("Priority or retry limit is outside the issue-form options")
+
+    payload = {
+        "task_id": f"issue-{number}",
+        "repository": fields["Target repository"].strip(),
+        "title": title[len("[Agent Task] "):].strip(),
+        "priority": priority,
+        "work_items": _json_array(fields["Work items (JSON array)"]),
+        "acceptance_criteria": _lines(fields["Task acceptance criteria"]),
+        "dependencies": _lines(fields.get("Dependencies (optional)", "")),
+        "max_attempts": max_attempts,
+    }
+    return parse_task_definition(json.dumps(payload))
+
+
+def main() -> int:
+    event_path = os.environ.get("GITHUB_EVENT_PATH", "")
+    try:
+        if not event_path:
+            raise ValueError("GitHub event path is missing")
+        event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        task = parse_issue_task(event)
+        store = GitHubContentsLedgerStore()
+        result = enqueue_task(store, task)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        print(json.dumps({"ok": False, "error": "invalid_task_or_configuration"}))
+        return 2
+    except LedgerStoreError:
+        print(json.dumps({"ok": False, "error": "ledger_unavailable"}))
+        return 3
+
+    output = {
+        "ok": True,
+        "created": result.created,
+        "task_ids": list(result.task_ids),
+        "split_count": result.split_count,
+    }
+    print(json.dumps(output, sort_keys=True))
+    output_path = os.environ.get("GITHUB_OUTPUT")
+    if output_path:
+        with open(output_path, "a", encoding="utf-8") as stream:
+            stream.write(f"created={'true' if result.created else 'false'}\n")
+            stream.write(f"task_ids={','.join(result.task_ids)}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

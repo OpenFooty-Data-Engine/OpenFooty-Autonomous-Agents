@@ -70,3 +70,18 @@ create a PR, merge code, or change either football project. Production
 activation remains blocked until the separate isolated execution, credential
 separation, trusted review, monitoring and controlled live acceptance gates
 are completed.
+
+
+## Phone-friendly GitHub issue form
+
+Use the repository's Agent task issue template. It collects the target
+repository, priority, independent work items as JSON, acceptance criteria,
+dependencies and retry limit. Opening an issue with the Agent Task title
+automatically runs the task-intake workflow. On success, the workflow comments
+with the queued task IDs. If validation or the ledger write fails, it reports
+that the task was not confirmed as queued.
+
+The workflow has only central-repository contents and issue write permissions.
+It uses the built-in GITHUB_TOKEN to update the private ledger branch; it does
+not receive provider API keys or target-repository write credentials. The
+workflow only queues tasks. It does not dispatch agents or change a project.
