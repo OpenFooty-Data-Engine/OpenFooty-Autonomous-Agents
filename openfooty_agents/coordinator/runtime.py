@@ -51,7 +51,7 @@ def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner) -> Reconnai
         if task.status is TaskStatus.COMPLETED
     }
     ready = select_ready_tasks(
-        (task for task in snapshot.tasks if task.status is TaskStatus.QUEUED),
+        snapshot.tasks,
         completed_ids=completed,
         max_concurrent=1,
     )
@@ -61,6 +61,8 @@ def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner) -> Reconnai
     report = scanner(task)
     if not isinstance(report, Mapping):
         raise ValueError("Reconnaissance scanner must return a structured scan report")
+    if report.get("schema_version") != 1 or not isinstance(report.get("inventory"), list):
+        raise ValueError("Reconnaissance report has an unsupported or incomplete schema")
     if report.get("repository") != task.repository:
         raise ValueError("Reconnaissance report belongs to a different repository")
     git = report.get("git")
