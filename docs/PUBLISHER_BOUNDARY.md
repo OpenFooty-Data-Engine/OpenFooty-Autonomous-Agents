@@ -1,4 +1,4 @@
-# Isolated execution and draft PR publishing boundary
+# Isolated execution and reviewable PR publishing boundary
 
 ## Required trust separation
 
@@ -29,7 +29,7 @@ The sandbox rechecks changed paths after tests and rejects test commands that mo
 - requires successful execution evidence, matching patch digest and exact changed-file set;
 - recreates the Git tree through GitHub's Git Data API and compares its SHA with the tested tree before creating a branch;
 - rejects unsafe paths, non-text files, oversized payloads, and more than 20 files;
-- creates a task-scoped branch and a **draft pull request**;
+- creates a task-scoped branch and a **non-draft reviewable pull request**;
 - never approves, merges, force-pushes, or writes to `main`.
 
 If the base branch moved, the patch must be regenerated and retested from a fresh checkout. No stale test evidence is rebased automatically.
@@ -42,4 +42,4 @@ The publisher module does not start itself, dispatch tasks, or store credentials
 
 ## Task completion remains a separate gate
 
-Opening a draft PR is not task completion. A coordinator must wait for the PR's exact head SHA, required checks, independent evidence review and explicit owner merge policy. Failed checks create bounded repair work; quota/configuration/permission failures pause rather than trigger paid routes. The system must never auto-merge or self-approve.
+Opening a reviewable PR is not task completion. A coordinator must wait for the PR's exact head SHA, required checks, independent evidence review and explicit owner merge policy. Failed checks create bounded repair work; quota/configuration/permission failures pause rather than trigger paid routes. The system must never auto-merge or self-approve.
