@@ -44,9 +44,9 @@ def task(task_id, priority, status=TaskStatus.QUEUED, checkpoint=""):
         priority=priority,
         work_items=(WorkItem(f"{task_id}-item", "Inspect bounded scope", (f"{task_id}.py",), ("Tests pass",)),),
         acceptance_criteria=("Verified evidence",),
-        status=status, checkpoint=checkpoint,
     )
-    return attach_reconnaissance(item, SCAN)
+    scanned = attach_reconnaissance(item, SCAN)
+    return replace(scanned, status=status, checkpoint=checkpoint)
 
 
 def checkpoint():
