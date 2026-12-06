@@ -11,6 +11,17 @@ class ProviderReadinessTests(unittest.TestCase):
         self.assertFalse(result["credentials_printed"])
         self.assertIn("GEMINI_ZERO_COST_CONFIRMED", result["providers"]["gemini"]["missing_or_unconfirmed"])
 
+    def test_gemini_dynamic_model_allowlist_replaces_pinned_model_requirement(self):
+        values = {
+            "GEMINI_API_KEY": "secret-value",
+            "GEMINI_FREE_MODELS": "gemini-3.8-flash,gemini-3.1-flash-lite",
+            "GEMINI_ZERO_COST_CONFIRMED": "true",
+        }
+        result = inspect_provider_readiness(values)
+        self.assertTrue(result["providers"]["gemini"]["ready"])
+        self.assertNotIn("GEMINI_MODEL", result["providers"]["gemini"]["missing_or_unconfirmed"])
+        self.assertNotIn("secret-value", str(result))
+
     def test_provider_requires_credentials_model_and_explicit_zero_cost_confirmation(self):
         values = {
             "GROQ_API_KEY": "secret-value",
