@@ -53,3 +53,21 @@ narrative or a manually typed "tests passed" claim as evidence.
 
 
 The integrated runtime combines CAS lease-heartbeat renewal and the exact-PR completion evidence gate in the same dispatcher lifecycle. The heartbeat is stopped and joined before the completion evidence is evaluated and before the ledger is settled.
+
+
+## Staged PR review checkpoint
+
+Publishing a PR and receiving its required checks/review are separate lifecycle
+stages. An executor may return a validated review checkpoint after the publisher
+creates a PR. The worker releases its lease and persists the task as
+awaiting_review, including only the repository, PR number, tested base/tree
+SHAs, required check names, and trusted auditor/owner login allowlists. It does
+not retry patch generation or create a duplicate PR while waiting.
+
+A separate serialized review reconciler reloads the current PR, commit tree,
+required check runs and independent review through the read-only GitHub evidence
+reader. Missing checks, missing approval, and transient read failures leave the
+task awaiting review. Only complete evidence for the exact current PR head
+settles the task as completed. Invalid checkpoints are blocked for operator
+repair. The reconciler uses one compare-and-swap write and never blindly retries
+a conflict.
