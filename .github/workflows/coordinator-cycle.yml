@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: openfooty-central-task-ledger
@@ -19,6 +20,7 @@ jobs:
     timeout-minutes: 240
     permissions:
       contents: write
+      issues: write
     steps:
       - name: Checkout central control plane without persisting credentials
         uses: actions/checkout@v4
@@ -51,3 +53,8 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: python -m openfooty_agents.coordinator.production_cycle
+      - name: Publish task health alerts even after a failed cycle
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -m openfooty_agents.coordinator.monitor
