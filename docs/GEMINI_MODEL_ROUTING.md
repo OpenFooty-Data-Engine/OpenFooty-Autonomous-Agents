@@ -14,7 +14,17 @@ pricing-page free-tier label is not proof of account entitlement.
 - Live audio: Gemini Live models only. Live model IDs must never be sent to
   the standard `generateContent` endpoint.
 
-The text candidate list includes Gemini 3.8 Flash, Gemini 3.6 Flash, Gemini 3.1 Flash-Lite, and Gemini 2.5 Flash-Lite. Gemini 3.1 Pro Preview is deliberately excluded because Google's pricing page lists no Free-tier access for it. Live models remain separate and are never sent through `generateContent`.
+The text candidate list includes Gemini 3.8 Flash, Gemini 3.6 Flash, Gemma 4 31B IT, Gemma 4 26B A4B IT, Gemini 3.1 Flash-Lite, and Gemini 2.5 Flash-Lite. Gemma 4 models are lower-priority fallbacks behind the stronger Flash models for engineering/reasoning, and are available on the Gemini API Free tier. Live models remain separate and are never sent through `generateContent`.
+
+## Entries in the owner's configured list that are not text-generation candidates
+
+- `gemini-3.8-live` and `gemini-3.8-live-extended-thinking`: valid Live API models; free-tier pricing is listed, but they require a dedicated Live API adapter. They are not fallback choices for ordinary text calls.
+- `gemini-embedding-001` and `gemini-embedding-2`: embedding models, not text-generation models. Gemini's pricing page lists free standard input, but they require a dedicated embedding adapter and task profile.
+- `antigravity-preview-09-2026`: a managed-agent identifier for the Interactions API, not a `generateContent` model ID.
+- `lyria-realtime-exp`: specialized real-time music-generation model, not a coding/reasoning text model.
+- `gemini-4-hydrogen`, `gemini-decision-1`, and `gemini-4-live`: excluded from automatic selection until their exact Gemini Developer API model IDs, supported methods, and project-specific Free-tier eligibility are verified. A model name in a variable is not proof that the Developer API can call it for free.
+
+The router intentionally does not silently reinterpret specialized IDs as ordinary text models. They can be added later through separate adapters after the relevant API capability and free-tier checks are implemented.
 
 ## Quota handling
 
