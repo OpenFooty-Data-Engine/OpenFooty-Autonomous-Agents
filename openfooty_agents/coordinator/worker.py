@@ -14,6 +14,7 @@ from openfooty_agents.coordinator.completion import (
     CompletionEvidence,
     completion_evidence_errors,
 )
+from openfooty_agents.recovery.repair_planner import RepairRequest, enqueue_repair_task
 from openfooty_agents.coordinator.ledger import (
     LedgerSnapshot,
     claim_task,
@@ -36,6 +37,7 @@ class ExecutionOutcome:
     failure_kind: FailureKind | str | None = None
     message: str = ""
     completion: CompletionEvidence | None = None
+    repair_request: RepairRequest | None = None
 
 
 @dataclass(frozen=True)
@@ -163,7 +165,13 @@ def dispatch_once(
         )
         validate_snapshot(settled)
         status = tasks[task.task_id].status.value
+        repair_detail = ""
+        if status == TaskStatus.FAILED.value and outcome.repair_request is not None:
+            plan = enqueue_repair_task(settled, task.task_id, outcome.repair_request)
+            settled = plan.snapshot
+            if plan.created:
+                repair_detail = f"; repair task {plan.repair_task_id} queued for fresh reconnaissance"
 
     _save(store, settled, latest.blob_sha)
-    detail = "Task completed" if outcome.success else f"Task failed ({failure.value})"
+    detail = "Task completed" if outcome.success else f"Task failed ({failure.value}){repair_detail}"
     return DispatchResult(status, task.task_id, owner, detail)
