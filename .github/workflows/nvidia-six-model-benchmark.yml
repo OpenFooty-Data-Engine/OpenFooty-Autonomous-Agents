@@ -1,0 +1,40 @@
+name: NVIDIA six-model benchmark
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openfooty-nvidia-model-benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout benchmark code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate benchmark script syntax
+        run: python -m py_compile scripts/nvidia_model_benchmark.py
+      - name: Run identical tasks against all six NVIDIA models
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_BENCHMARK_TIMEOUT_SECONDS: "120"
+        run: python scripts/nvidia_model_benchmark.py
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nvidia-six-model-benchmark
+          path: benchmark-results/
+          if-no-files-found: warn
+          retention-days: 30
