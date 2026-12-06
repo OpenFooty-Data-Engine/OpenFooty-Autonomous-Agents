@@ -6,7 +6,23 @@ from openfooty_agents.coordinator.scheduler import TaskStatus
 from openfooty_agents.recovery.repair_planner import (
     RepairRequest, enqueue_repair_task,
 )
-from tests.test_coordinator_worker import queued_task
+from openfooty_agents.coordinator.scheduler import Task, WorkItem, attach_reconnaissance
+
+SCAN = "a" * 64
+
+
+def queued_task(max_attempts=3, attempts=0):
+    task = Task(
+        task_id="task-1",
+        repository="OpenFooty-Data-Engine/football-prediction-app",
+        title="Bounded repair target",
+        priority=1,
+        work_items=(WorkItem("item-1", "Inspect module", ("module.py",), ("Tests pass",)),),
+        acceptance_criteria=("Verified result",),
+        max_attempts=max_attempts,
+        attempts=attempts,
+    )
+    return attach_reconnaissance(task, SCAN)
 
 
 class RepairPlannerTests(unittest.TestCase):
