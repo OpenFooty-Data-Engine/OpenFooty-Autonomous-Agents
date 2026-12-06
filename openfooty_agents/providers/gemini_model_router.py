@@ -53,14 +53,14 @@ TASK_MODEL_ORDER: dict[str, tuple[str, ...]] = {
         "gemma-4-26b-a4b-it", "gemma-4-31b-it",
         "gemini-3.6-flash", "gemini-3.8-flash",
     ),
-    "live_audio": ("gemini-3.8-live-extended-thinking", "gemini-3.8-live"),
+    "live_audio": ("gemini-4-live", "gemini-3.8-live-extended-thinking", "gemini-3.8-live"),
 }
 LIVE_MODELS = frozenset(TASK_MODEL_ORDER["live_audio"])
 
 # These IDs have different APIs or purposes and must not enter text generation.
 SPECIALIZED_MODELS = frozenset({
     "gemini-embedding-001", "gemini-embedding-2",
-    "gemini-4-live", "gemini-decision-1",
+    "gemini-decision-1",
     "antigravity-preview-09-2026", "lyria-realtime-exp",
     "gemini-4-hydrogen",
 })
