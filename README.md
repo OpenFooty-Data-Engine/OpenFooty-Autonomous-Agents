@@ -31,6 +31,21 @@ Attach the resulting SHA-256 `scan_id` to the queued task using `attach_reconnai
 
 See [Mandatory repository reconnaissance](docs/REPOSITORY_RECONNAISSANCE.md) for the required agent report and safety boundaries.
 
+## Execution and draft PR publishing
+
+Model-generated patches are proposals only. The guarded executor requires a
+caller-provisioned isolated checkout, applies allowlisted patches, runs trusted
+checks and binds the result to an exact base SHA, patch digest and Git tree.
+A separate publisher can create a draft PR only when its reconstructed Git tree
+matches that tested result. The publisher token must never enter the model or
+test process. No role can merge or self-approve. See
+[Publisher boundary](docs/PUBLISHER_BOUNDARY.md).
+
+This code is not a production isolated runner or live dispatcher by itself.
+Automatic dispatch remains disabled until the restricted runner, narrowly
+scoped publisher credentials, exact-head required-check monitor and completion
+gate are integrated and exercised end-to-end.
+
 ## Migration safety
 
 Migration is staged. Existing project workflows remain enabled until their central replacements have been integrated and validated in each project repository. Do not delete or disable an existing workflow merely because a copy exists here.

@@ -33,7 +33,7 @@ class Action(str, Enum):
 ROLE_ACTIONS = {
     Role.ENGINEERING: frozenset({
         Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
-        Action.PROPOSE_PATCH, Action.PUBLISH_PR, Action.MERGE_ELIGIBLE_PR,
+        Action.PROPOSE_PATCH, Action.PUBLISH_PR,
     }),
     Role.AUDITOR: frozenset({
         Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,

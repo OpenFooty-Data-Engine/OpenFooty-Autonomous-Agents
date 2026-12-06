@@ -7,7 +7,9 @@ implementation and not a PR publisher.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -32,6 +34,9 @@ class ExecutionResult:
     changed_paths: tuple[str, ...]
     checks: tuple[CheckResult, ...]
     failure: str = ""
+    base_sha: str = ""
+    patch_sha256: str = ""
+    result_tree_sha: str = ""
 
 
 def _run(argv: Sequence[str], *, cwd: Path, timeout: int, env: dict[str, str]) -> subprocess.CompletedProcess:
@@ -53,11 +58,15 @@ def _safe_environment(home: str) -> dict[str, str]:
 
 
 def _changed_paths(root: Path, env: dict[str, str]) -> tuple[str, ...]:
-    tracked = _run(("git", "diff", "--cached", "--name-only", "-z"), cwd=root, timeout=20, env=env)
+    staged = _run(("git", "diff", "--cached", "--name-only", "-z"), cwd=root, timeout=20, env=env)
+    unstaged = _run(("git", "diff", "--name-only", "-z"), cwd=root, timeout=20, env=env)
     untracked = _run(("git", "ls-files", "--others", "--exclude-standard", "-z"), cwd=root, timeout=20, env=env)
-    if tracked.returncode or untracked.returncode:
+    if staged.returncode or unstaged.returncode or untracked.returncode:
         raise RuntimeError("Could not verify changed paths")
-    return tuple(item for item in (tracked.stdout + untracked.stdout).split("\x00") if item)
+    return tuple(sorted(set(
+        item for output in (staged.stdout, unstaged.stdout, untracked.stdout)
+        for item in output.split("\x00") if item
+    )))
 
 
 def execute_patch_in_checkout(
@@ -92,6 +101,10 @@ def execute_patch_in_checkout(
         status = _run(("git", "status", "--porcelain", "--untracked-files=all"), cwd=root, timeout=20, env=env)
         if status.returncode or status.stdout.strip():
             raise ValueError("Checkout must have a clean tracked working tree")
+        base = _run(("git", "rev-parse", "HEAD"), cwd=root, timeout=20, env=env)
+        if base.returncode or not re.fullmatch(r"[0-9a-f]{40}", base.stdout.strip()):
+            raise ValueError("Checkout base commit could not be verified")
+        patch_sha256 = hashlib.sha256(proposal.patch.encode("utf-8")).hexdigest()
         patch_check = subprocess.run(
             ("git", "apply", "--check", "--index", "--whitespace=error", "-"), cwd=str(root), env=env,
             input=proposal.patch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -109,6 +122,10 @@ def execute_patch_in_checkout(
         changed = _changed_paths(root, env)
         if not changed or set(changed) - set(allowed_paths):
             return ExecutionResult(False, changed, (), "Applied patch changed paths outside the task allowlist")
+        # Freeze the exact staged tree that the trusted checks are about to test.
+        tree_before_tests = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
+        if tree_before_tests.returncode or not re.fullmatch(r"[0-9a-f]{40}", tree_before_tests.stdout.strip()):
+            return ExecutionResult(False, changed, (), "Could not capture the pre-test Git tree")
         checks: list[CheckResult] = []
         for command in trusted_test_commands:
             argv = tuple(command)
@@ -123,4 +140,16 @@ def execute_patch_in_checkout(
                 return ExecutionResult(False, changed, tuple(checks), "A trusted test command failed")
         if not checks:
             return ExecutionResult(False, changed, (), "At least one trusted test command is required")
-        return ExecutionResult(True, changed, tuple(checks))
+        final_changed = _changed_paths(root, env)
+        unstaged_check = _run(("git", "diff", "--quiet"), cwd=root, timeout=20, env=env)
+        if final_changed != changed or unstaged_check.returncode:
+            return ExecutionResult(False, final_changed, tuple(checks), "Tests modified the verified checkout")
+        tree = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
+        if tree.returncode or not re.fullmatch(r"[0-9a-f]{40}", tree.stdout.strip()):
+            return ExecutionResult(False, changed, tuple(checks), "Could not verify tested Git tree")
+        if tree.stdout.strip() != tree_before_tests.stdout.strip():
+            return ExecutionResult(False, final_changed, tuple(checks), "Tests modified the staged Git tree")
+        return ExecutionResult(
+            True, changed, tuple(checks), "", base.stdout.strip(),
+            patch_sha256, tree.stdout.strip(),
+        )

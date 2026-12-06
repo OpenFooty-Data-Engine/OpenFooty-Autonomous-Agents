@@ -1,0 +1,219 @@
+"""Narrow GitHub publisher, isolated from the patch/test execution process.
+
+The publisher accepts only successful sandbox evidence tied to the exact base
+commit, patch digest, changed paths and Git tree. It creates a non-draft reviewable
+PR and never approves, merges, or writes to the base branch.
+"""
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass
+import json
+import re
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+from openfooty_agents.execution.sandbox import ExecutionResult
+
+_API_ROOT = "https://api.github.com"
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_SAFE_PATH_PART = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+class PublishError(RuntimeError):
+    """A safe, non-secret publishing failure."""
+
+
+@dataclass(frozen=True)
+class PublishedPullRequest:
+    repository: str
+    branch: str
+    pull_request_number: int
+    pull_request_url: str
+    commit_sha: str
+    tree_sha: str
+
+
+def _validate_path(path: str) -> bool:
+    if not isinstance(path, str) or not path or path.startswith("/") or "\\" in path:
+        return False
+    parts = path.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return False
+    if any(not _SAFE_PATH_PART.fullmatch(part) for part in parts):
+        return False
+    if any(part in {".git", "secrets", "credentials"} for part in parts):
+        return False
+    if parts[-1] in {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519"}:
+        return False
+    if parts[-1].startswith(".env."):
+        return False
+    if any(part.startswith(".") and part != ".github" for part in parts):
+        return False
+    return True
+
+
+class GitHubPullRequestPublisher:
+    """Create a reviewable PR using a token held only by this separate publisher."""
+
+    def __init__(self, token: str, *, timeout_seconds: int = 20) -> None:
+        if not isinstance(token, str) or not token.strip():
+            raise ValueError("A dedicated publisher token is required")
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or timeout_seconds < 1:
+            raise ValueError("Timeout must be a positive integer")
+        self._token = token.strip()
+        self._timeout = timeout_seconds
+
+    def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
+        request = Request(
+            f"{_API_ROOT}{path}",
+            data=None if payload is None else json.dumps(payload).encode("utf-8"),
+            method=method,
+            headers={
+                "Authorization": f"Bearer {self._token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "OpenFooty-Reviewable-PR-Publisher",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with urlopen(request, timeout=self._timeout) as response:
+                raw = response.read()
+                result = {} if not raw else json.loads(raw.decode("utf-8"))
+        except HTTPError as exc:
+            raise PublishError(f"GitHub publishing request failed (HTTP {exc.code})") from None
+        except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise PublishError(f"GitHub publishing request failed ({type(exc).__name__})") from None
+        if not isinstance(result, dict):
+            raise PublishError("GitHub returned a malformed publishing response")
+        return result
+
+    def publish_pull_request(
+        self,
+        *,
+        repository: str,
+        task_id: str,
+        base_branch: str,
+        base_sha: str,
+        files: dict[str, str],
+        patch: str,
+        execution: ExecutionResult,
+        title: str,
+        body: str,
+    ) -> PublishedPullRequest:
+        """Publish only the exact tested tree as a reviewable PR; never merge."""
+        if repository not in ALLOWED_REPOSITORIES:
+            raise ValueError("Repository is outside the approved project scope")
+        if base_branch != "main" or not _SHA.fullmatch(base_sha or ""):
+            raise ValueError("Publisher requires the exact main branch commit SHA")
+        if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", task_id):
+            raise ValueError("Task ID is invalid for a publisher branch")
+        if not isinstance(title, str) or not title.strip() or len(title) > 200:
+            raise ValueError("Pull request title is invalid")
+        if not isinstance(body, str) or len(body) > 20_000:
+            raise ValueError("Pull request body is invalid")
+        if not isinstance(files, dict) or not files or len(files) > 20:
+            raise ValueError("Publisher requires between 1 and 20 changed files")
+        if any(not _validate_path(path) for path in files):
+            raise ValueError("Publisher received an unsafe changed path")
+        if any(not isinstance(content, str) for content in files.values()):
+            raise ValueError("Publisher accepts UTF-8 text files only")
+        if sum(len(value.encode("utf-8")) for value in files.values()) > 2_000_000:
+            raise ValueError("Changed file content exceeds the publisher size limit")
+        if not isinstance(execution, ExecutionResult) or execution.success is not True:
+            raise ValueError("A successful isolated execution result is required")
+        if not execution.checks or any(
+            check.returncode != 0 or not check.command for check in execution.checks
+        ):
+            raise ValueError("Every trusted execution check must have passed")
+        if execution.base_sha != base_sha:
+            raise ValueError("Execution evidence does not match the requested base commit")
+        if not _SHA.fullmatch(execution.result_tree_sha or ""):
+            raise ValueError("Execution evidence omitted its verified result tree")
+        if not _SHA256.fullmatch(execution.patch_sha256 or ""):
+            raise ValueError("Execution evidence omitted its patch digest")
+        import hashlib
+        if hashlib.sha256(patch.encode("utf-8")).hexdigest() != execution.patch_sha256:
+            raise ValueError("Publisher patch does not match the tested patch digest")
+        paths = tuple(sorted(files))
+        if paths != tuple(sorted(execution.changed_paths)):
+            raise ValueError("Publisher file set does not match tested changed paths")
+
+        owner, name = repository.split("/", 1)
+        prefix = f"/repos/{quote(owner)}/{quote(name)}"
+        ref = self._request("GET", f"{prefix}/git/ref/heads/{quote(base_branch, safe='')}")
+        base_object = ref.get("object") or {}
+        if base_object.get("type") != "commit" or base_object.get("sha") != base_sha:
+            raise PublishError("Base branch moved; rerun reconnaissance, patch and tests")
+
+        base_commit = self._request("GET", f"{prefix}/git/commits/{base_sha}")
+        base_tree = (base_commit.get("tree") or {}).get("sha")
+        if not isinstance(base_tree, str) or not _SHA.fullmatch(base_tree):
+            raise PublishError("Could not verify the base Git tree")
+
+        entries = []
+        for path in paths:
+            encoded = base64.b64encode(files[path].encode("utf-8")).decode("ascii")
+            blob = self._request("POST", f"{prefix}/git/blobs", {
+                "content": encoded, "encoding": "base64",
+            })
+            blob_sha = blob.get("sha")
+            if not isinstance(blob_sha, str) or not _SHA.fullmatch(blob_sha):
+                raise PublishError("GitHub did not return a valid file blob")
+            entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob_sha})
+
+        tree = self._request("POST", f"{prefix}/git/trees", {
+            "base_tree": base_tree, "tree": entries,
+        })
+        tree_sha = tree.get("sha")
+        if not isinstance(tree_sha, str) or tree_sha != execution.result_tree_sha:
+            raise PublishError("Published file tree differs from the tested execution tree")
+
+        commit = self._request("POST", f"{prefix}/git/commits", {
+            "message": f"Agent task {task_id}: {title.strip()}",
+            "tree": tree_sha,
+            "parents": [base_sha],
+        })
+        commit_sha = commit.get("sha")
+        if not isinstance(commit_sha, str) or not _SHA.fullmatch(commit_sha):
+            raise PublishError("GitHub did not return a valid commit")
+
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", task_id).strip("-.")
+        branch_name = f"agent/{slug}-{base_sha[:8]}"
+        self._request("POST", f"{prefix}/git/refs", {
+            "ref": f"refs/heads/{branch_name}", "sha": commit_sha,
+        })
+        try:
+            pr = self._request("POST", f"{prefix}/pulls", {
+                "title": title.strip(),
+                "head": branch_name,
+                "base": base_branch,
+                "body": body,
+                "draft": False,
+            })
+        except PublishError:
+            # The ref was created by this invocation. Best-effort cleanup only;
+            # never hide the original PR-creation failure.
+            try:
+                self._request("DELETE", f"{prefix}/git/refs/heads/{quote(branch_name, safe='/')}")
+            except PublishError:
+                pass
+            raise
+        number = pr.get("number")
+        url = pr.get("html_url")
+        head = pr.get("head") or {}
+        base = pr.get("base") or {}
+        expected_url = f"https://github.com/{owner}/{name}/pull/{number}" if isinstance(number, int) and not isinstance(number, bool) else ""
+        if (
+            isinstance(number, bool) or not isinstance(number, int) or number < 1
+            or url != expected_url
+            or pr.get("state") != "open" or pr.get("draft") is not False
+            or head.get("ref") != branch_name or head.get("sha") != commit_sha
+            or base.get("ref") != base_branch or base.get("sha") != base_sha
+        ):
+            raise PublishError("GitHub PR response did not confirm the exact published head and base")
+        return PublishedPullRequest(repository, branch_name, number, url, commit_sha, tree_sha)
