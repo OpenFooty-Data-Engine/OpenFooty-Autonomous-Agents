@@ -150,10 +150,6 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(calls, ["nvidia", "nvidia", "gemini"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TaskAwareGeminiFallbackIntegrationTests(unittest.TestCase):
     def test_task_aware_provider_fallback_invokes_shared_gemini_router(self):
         from unittest.mock import patch
@@ -174,3 +170,7 @@ class TaskAwareGeminiFallbackIntegrationTests(unittest.TestCase):
         self.assertIn("ledger", router.call_args.kwargs)
 
 
+
+
+if __name__ == "__main__":
+    unittest.main()
