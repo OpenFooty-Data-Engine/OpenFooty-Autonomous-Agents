@@ -1,0 +1,149 @@
+"""Single-task dispatcher core; provider execution is injected by the runtime.
+
+This module deliberately does not choose a provider or make network requests.
+It coordinates one bounded task using the durable CAS ledger. Production callers
+must serialize this operation with the documented GitHub Actions concurrency group.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Callable
+
+from openfooty_agents.coordinator.ledger import (
+    LedgerSnapshot,
+    claim_task,
+    finish_task,
+    recover_expired_claims,
+    validate_snapshot,
+)
+from openfooty_agents.coordinator.scheduler import (
+    Task,
+    TaskStatus,
+    apply_failure,
+    select_ready_tasks,
+)
+from openfooty_agents.providers.routing import FailureKind
+
+
+@dataclass(frozen=True)
+class ExecutionOutcome:
+    success: bool
+    failure_kind: FailureKind | str | None = None
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class DispatchResult:
+    status: str
+    task_id: str | None = None
+    owner: str | None = None
+    detail: str = ""
+
+
+Executor = Callable[[Task], ExecutionOutcome]
+
+
+def _save(store, snapshot: LedgerSnapshot, blob_sha: str):
+    """Persist once; callers must reconcile a CAS conflict instead of blind retry."""
+    return store.save(snapshot, expected_blob_sha=blob_sha)
+
+
+def dispatch_once(
+    store,
+    executor: Executor,
+    *,
+    owner: str,
+    now: datetime,
+    lease_seconds: int = 900,
+) -> DispatchResult:
+    """Recover stale claims, claim one ready task, execute it, and persist its result.
+
+    Tasks without reconnaissance evidence are intentionally not dispatchable.
+    Provider calls are supplied by an injected executor and are not implemented
+    by this module. Exceptions are classified without persisting exception text,
+    which could contain credentials or other sensitive request data.
+    """
+    if not callable(executor):
+        raise TypeError("A callable task executor is required")
+    version = store.load()
+    snapshot = version.snapshot
+
+    recovered = recover_expired_claims(snapshot, now)
+    if recovered != snapshot:
+        version = _save(store, recovered, version.blob_sha)
+        snapshot = recovered
+
+    completed = {
+        task.task_id for task in snapshot.tasks
+        if task.status is TaskStatus.COMPLETED
+    }
+    eligible = tuple(
+        task for task in snapshot.tasks
+        if task.status is TaskStatus.QUEUED and bool(task.reconnaissance_sha)
+    )
+    ready = select_ready_tasks(
+        eligible,
+        completed_ids=completed,
+        max_concurrent=1,
+    )
+    if not ready:
+        return DispatchResult("idle", detail="No queued task has satisfied dependencies and reconnaissance")
+    task = ready[0]
+
+    claimed = claim_task(snapshot, task.task_id, owner, now, lease_seconds)
+    version = _save(store, claimed, version.blob_sha)
+    claimed_task = next(item for item in claimed.tasks if item.task_id == task.task_id)
+
+    try:
+        outcome = executor(claimed_task)
+        if not isinstance(outcome, ExecutionOutcome) or not isinstance(outcome.success, bool):
+            outcome = ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, "Executor returned an invalid outcome")
+    except Exception as exc:  # noqa: BLE001 - convert safely; never persist exception text
+        outcome = ExecutionOutcome(
+            False,
+            FailureKind.UNKNOWN,
+            f"Executor raised {type(exc).__name__}; operator diagnosis required",
+        )
+
+    # Reload before settlement so a concurrent/expired lease is never overwritten.
+    latest = store.load()
+    current_claim = next(
+        (claim for claim in latest.snapshot.claims if claim.task_id == task.task_id),
+        None,
+    )
+    if current_claim is None or current_claim.owner != owner:
+        return DispatchResult(
+            "lease_lost", task.task_id, owner,
+            "Execution ended but the durable claim is no longer owned by this worker",
+        )
+
+    if outcome.success:
+        settled = finish_task(
+            latest.snapshot, task.task_id, owner, now, success=True
+        )
+        status = "completed"
+    else:
+        try:
+            failure = FailureKind(outcome.failure_kind)
+        except (TypeError, ValueError):
+            failure = FailureKind.UNKNOWN
+        tasks = {item.task_id: item for item in latest.snapshot.tasks}
+        failed_task = apply_failure(
+            tasks[task.task_id],
+            failure,
+            outcome.message or failure.value,
+        )
+        tasks[task.task_id] = replace(failed_task, owner=None)
+        settled = LedgerSnapshot(
+            tasks=tuple(tasks[item.task_id] for item in latest.snapshot.tasks),
+            claims=tuple(
+                claim for claim in latest.snapshot.claims
+                if claim.task_id != task.task_id
+            ),
+        )
+        validate_snapshot(settled)
+        status = tasks[task.task_id].status.value
+
+    _save(store, settled, latest.blob_sha)
+    return DispatchResult(status, task.task_id, owner, outcome.message[:300])
