@@ -30,12 +30,12 @@ class AgentRosterConfigTests(unittest.TestCase):
 
 
     def test_assigned_routes_use_runtime_adapter_ids_and_no_disabled_provider(self):
-        allowed = {"gemini", "cloudflare", "nvidia", "groq"}
+        allowed = {"gemini", "cloudflare", "nvidia"}
         for agent in self.data["agents"]:
             self.assertIn(agent["primary"]["provider"], allowed)
             for fallback in agent["fallbacks"]:
                 self.assertIn(fallback["provider"], allowed)
-        self.assertFalse(self.data["providers"]["zai"]["enabled"])
+        self.assertNotIn("groq", self.data["providers"])\n        self.assertFalse(self.data["providers"]["zai"]["enabled"])
 
     def test_live_api_is_optional_and_separate_from_code_generation(self):
         live = self.data["providers"]["gemini"]["live_api"]
