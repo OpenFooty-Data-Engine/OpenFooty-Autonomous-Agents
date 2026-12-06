@@ -1,0 +1,202 @@
+"""Small stdlib-only model adapters for configured free-tier endpoints.
+
+No provider is assumed to have unlimited quota. Credentials and model IDs are
+read from environment variables; callers must apply quota-aware routing.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import os
+from typing import Mapping
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
+from urllib.request import Request, urlopen
+
+from openfooty_agents.providers.routing import FailureKind, classify_failure, choose_next
+
+
+@dataclass(frozen=True)
+class ModelResponse:
+    provider: str
+    model: str
+    text: str
+
+
+class ProviderError(RuntimeError):
+    def __init__(self, provider: str, kind: FailureKind, status_code: int | None = None):
+        self.provider = provider
+        self.kind = kind
+        self.status_code = status_code
+        super().__init__(f"{provider} request failed ({kind.value})")
+
+
+@dataclass(frozen=True)
+class ProviderConfig:
+    provider: str
+    api_key: str
+    model: str
+    base_url: str | None = None
+    account_id: str | None = None
+
+
+ENV = {
+    "gemini": ("GEMINI_API_KEY", "GEMINI_MODEL"),
+    "cloudflare": ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_MODEL"),
+    "nvidia": ("NVIDIA_API_KEY", "NVIDIA_MODEL"),
+    "groq": ("GROQ_API_KEY", "GROQ_MODEL"),
+    "zai": ("ZAI_API_KEY", "ZAI_MODEL"),
+}
+DEFAULT_ENDPOINTS = {
+    "nvidia": "https://integrate.api.nvidia.com/v1",
+    "groq": "https://api.groq.com/openai/v1",
+    "zai": "https://api.z.ai/api/paas/v4",
+}
+
+
+def load_provider_config(provider: str, environ: Mapping[str, str] | None = None) -> ProviderConfig:
+    values = os.environ if environ is None else environ
+    name = provider.strip().lower()
+    if name not in ENV:
+        raise ProviderError(name or "unknown", FailureKind.CONFIGURATION)
+    key_name, model_name = ENV[name]
+    key = values.get(key_name, "").strip()
+    model = values.get(model_name, "").strip()
+    if not key or not model:
+        raise ProviderError(name, FailureKind.CONFIGURATION)
+    if name == "cloudflare":
+        account_id = values.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+        if not account_id:
+            raise ProviderError(name, FailureKind.CONFIGURATION)
+        return ProviderConfig(name, key, model, account_id=account_id)
+    base_url = values.get(f"{name.upper()}_BASE_URL", DEFAULT_ENDPOINTS.get(name, "")).strip()
+    if name != "gemini" and not base_url:
+        raise ProviderError(name, FailureKind.CONFIGURATION)
+    return ProviderConfig(name, key, model, base_url=base_url or None)
+
+
+def _post(url: str, payload: dict, headers: dict[str, str], timeout: int) -> dict:
+    request = Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json", **headers},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        # Never include exception body, URL, headers, or credential material.
+        raise ProviderError("provider", classify_failure(exc.code), exc.code) from None
+    except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError):
+        raise ProviderError("provider", FailureKind.TRANSIENT) from None
+    if not isinstance(result, dict):
+        raise ProviderError("provider", FailureKind.INVALID_OUTPUT)
+    return result
+
+
+def _extract_text(provider: str, model: str, payload: dict) -> ModelResponse:
+    try:
+        if provider == "gemini":
+            parts = payload["candidates"][0]["content"]["parts"]
+            value = "".join(part["text"] for part in parts if isinstance(part, dict) and isinstance(part.get("text"), str))
+        elif provider == "cloudflare":
+            result = payload["result"]
+            value = result.get("response") if isinstance(result, dict) else None
+        else:
+            value = payload["choices"][0]["message"]["content"]
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("empty model response")
+        return ModelResponse(provider, model, value.strip())
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise ProviderError(provider, FailureKind.INVALID_OUTPUT) from None
+
+
+def generate(
+    provider: str,
+    prompt: str,
+    *,
+    config: ProviderConfig | None = None,
+    timeout_seconds: int = 45,
+    max_tokens: int = 2048,
+) -> ModelResponse:
+    """Generate one response; no hidden retries and no fallback around refusals."""
+    name = provider.strip().lower()
+    selected = config or load_provider_config(name)
+    if selected.provider != name:
+        raise ProviderError(name, FailureKind.CONFIGURATION)
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ProviderError(name, FailureKind.INVALID_OUTPUT)
+    if isinstance(timeout_seconds, bool) or timeout_seconds < 1 or isinstance(max_tokens, bool) or max_tokens < 1:
+        raise ValueError("Timeout and token limit must be positive integers")
+
+    if name == "gemini":
+        url = "https://generativelanguage.googleapis.com/v1beta/models/" + quote(selected.model, safe="") + ":generateContent"
+        payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"maxOutputTokens": max_tokens}}
+        headers = {"x-goog-api-key": selected.api_key}
+    elif name == "cloudflare":
+        url = (
+            "https://api.cloudflare.com/client/v4/accounts/"
+            + quote(selected.account_id or "", safe="")
+            + "/ai/run/"
+            + quote(selected.model, safe="/:@")
+        )
+        payload = {"messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens}
+        headers = {"Authorization": f"Bearer {selected.api_key}"}
+    else:
+        url = (selected.base_url or "").rstrip("/") + "/chat/completions"
+        payload = {
+            "model": selected.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": max_tokens,
+        }
+        headers = {"Authorization": f"Bearer {selected.api_key}"}
+
+    try:
+        response = _post(url, payload, headers, timeout_seconds)
+    except ProviderError as exc:
+        if exc.provider == "provider":
+            raise ProviderError(name, exc.kind, exc.status_code) from None
+        raise
+    return _extract_text(name, selected.model, response)
+
+
+
+def generate_with_fallback(
+    providers: tuple[str, ...] | list[str],
+    prompt: str,
+    *,
+    timeout_seconds: int = 45,
+    max_tokens: int = 2048,
+) -> ModelResponse:
+    """Try configured providers in order with bounded retries and safe fallback.
+
+    Quota exhaustion skips directly to the next provider. Transient and malformed
+    output receive bounded retries on the same provider. Refusals, permission
+    failures and unknown errors are terminal; they are never routed around.
+    """
+    ordered = tuple(dict.fromkeys(
+        name.strip().lower() for name in providers
+        if isinstance(name, str) and name.strip()
+    ))
+    if not ordered:
+        raise ProviderError("none", FailureKind.CONFIGURATION)
+    current = ordered[0]
+    attempt = 1
+    attempts_by_provider: dict[str, int] = {}
+    while current is not None:
+        attempts_by_provider[current] = attempt
+        try:
+            return generate(
+                current, prompt, timeout_seconds=timeout_seconds,
+                max_tokens=max_tokens,
+            )
+        except ProviderError as exc:
+            decision = choose_next(
+                ordered, current, exc.kind, attempt,
+                attempts_by_provider=attempts_by_provider,
+            )
+            if decision.terminal or decision.provider is None or decision.attempt is None:
+                raise
+            current, attempt = decision.provider, decision.attempt
+    raise ProviderError("none", FailureKind.UNKNOWN)
