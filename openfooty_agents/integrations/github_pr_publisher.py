@@ -92,7 +92,7 @@ class GitHubPullRequestPublisher:
             raise PublishError("GitHub returned a malformed publishing response")
         return result
 
-    def publish_draft(
+    def publish_pull_request(
         self,
         *,
         repository: str,
@@ -105,7 +105,7 @@ class GitHubPullRequestPublisher:
         title: str,
         body: str,
     ) -> PublishedPullRequest:
-        """Publish only the exact tested tree; always create a draft, never merge."""
+        """Publish only the exact tested tree as a reviewable PR; never merge."""
         if repository not in ALLOWED_REPOSITORIES:
             raise ValueError("Repository is outside the approved project scope")
         if base_branch != "main" or not _SHA.fullmatch(base_sha or ""):
@@ -193,7 +193,7 @@ class GitHubPullRequestPublisher:
                 "head": branch_name,
                 "base": base_branch,
                 "body": body,
-                "draft": True,
+                "draft": False,
             })
         except PublishError:
             # The ref was created by this invocation. Best-effort cleanup only;
