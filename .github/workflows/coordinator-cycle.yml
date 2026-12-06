@@ -38,7 +38,7 @@ jobs:
       - name: Build disposable isolated executor only when needed
         if: steps.queue.outputs.needs_executor == 'true'
         run: docker build --pull --file .github/isolated-worker.Dockerfile --tag openfooty-agent-executor:runtime .
-      - name: Reconcile reviews, scan and dispatch at most one task
+      - name: Reconcile reviews, scan and process up to five task attempts
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
