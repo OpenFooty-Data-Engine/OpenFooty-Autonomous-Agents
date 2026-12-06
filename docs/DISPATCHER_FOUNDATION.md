@@ -24,8 +24,11 @@ can be enabled.
 The worker must run in the central private repository with the shared
 `openfooty-central-task-ledger` concurrency group and
 `cancel-in-progress: false`. A worker run should use a lease longer than the
-provider request timeout. Long-running execution will need a lease heartbeat
-before it is enabled.
+provider request timeout. Long-running execution must call the new `renew_claim` primitive from a
+heartbeat controller. Renewal is accepted only for the same owner while the
+lease is still live; it cannot resurrect an expired claim. The caller must
+persist each renewal with CAS and reload/reconcile conflicts rather than blindly
+retrying. This primitive is not itself a background heartbeat scheduler.
 
 Tests cover success, bounded transient retry, quota blocking, missing
 reconnaissance and secret-safe exception handling.
