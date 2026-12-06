@@ -20,3 +20,17 @@ jobs:
           python-version: "3.12"
       - name: Run shared contract tests
         run: python -m unittest discover -s tests -v
+
+  handoff-action-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise the shared composite action
+        uses: ./.github/actions/validate-handoff
+        with:
+          repository: OpenFooty-Data-Engine/football-prediction-app
+          pull-request: "1"
+          head-sha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          current-head-sha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          changed-files: '["README.md"]'

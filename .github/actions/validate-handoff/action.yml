@@ -1,0 +1,39 @@
+name: Validate OpenFooty Agent Handoff
+description: Validate repository scope and an immutable PR SHA/changed-file manifest.
+inputs:
+  repository:
+    description: Exact owner/repository full name.
+    required: true
+  pull-request:
+    description: Positive pull request number.
+    required: true
+  head-sha:
+    description: Full lowercase 40-character SHA captured at handoff.
+    required: true
+  current-head-sha:
+    description: Freshly fetched PR head SHA.
+    required: true
+  changed-files:
+    description: JSON array of changed file paths from the fresh PR snapshot.
+    required: true
+outputs:
+  validated:
+    description: "true when the exact handoff manifest has been validated."
+    value: ${{ steps.validate.outputs.validated }}
+  head-sha:
+    description: Validated head SHA.
+    value: ${{ steps.validate.outputs.head_sha }}
+runs:
+  using: composite
+  steps:
+    - name: Validate immutable handoff
+      id: validate
+      shell: bash
+      env:
+        INPUT_REPOSITORY: ${{ inputs.repository }}
+        INPUT_PULL_REQUEST: ${{ inputs.pull-request }}
+        INPUT_HEAD_SHA: ${{ inputs.head-sha }}
+        INPUT_CURRENT_HEAD_SHA: ${{ inputs.current-head-sha }}
+        INPUT_CHANGED_FILES: ${{ inputs.changed-files }}
+        PYTHONPATH: ${{ github.action_path }}/../../..
+      run: python -m openfooty_agents.integrations.validate_handoff
