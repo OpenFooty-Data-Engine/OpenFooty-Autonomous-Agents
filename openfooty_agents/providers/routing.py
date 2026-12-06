@@ -1,0 +1,88 @@
+"""Provider-neutral fallback decisions with explicit quota and retry semantics."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Iterable
+
+
+class FailureKind(str, Enum):
+    TRANSIENT = "transient"
+    QUOTA_EXHAUSTED = "quota_exhausted"
+    CONFIGURATION = "configuration"
+    INVALID_OUTPUT = "invalid_output"
+    REFUSAL = "refusal"
+    PERMISSION = "permission"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class ProviderAttempt:
+    provider: str
+    attempt: int
+
+
+@dataclass(frozen=True)
+class RoutingDecision:
+    provider: str | None
+    attempt: int | None
+    terminal: bool
+    reason: str
+
+
+def classify_failure(status_code: int | None = None, message: str = "") -> FailureKind:
+    """Classify failures conservatively; unknown failures are never retried blindly."""
+    text = (message or "").casefold()
+    if any(token in text for token in ("refusal", "safety policy", "blocked by safety")):
+        return FailureKind.REFUSAL
+    if status_code in (401, 403) or any(token in text for token in ("permission denied", "unauthorized", "forbidden")):
+        return FailureKind.PERMISSION
+    if status_code == 429 or any(token in text for token in ("quota exhausted", "rate limit", "resource exhausted")):
+        return FailureKind.QUOTA_EXHAUSTED
+    if status_code in (400, 404) or any(token in text for token in ("invalid api key", "model not found", "not configured")):
+        return FailureKind.CONFIGURATION
+    if any(token in text for token in ("invalid json", "schema validation", "malformed output")):
+        return FailureKind.INVALID_OUTPUT
+    if status_code in (408, 425, 500, 502, 503, 504) or any(token in text for token in ("timeout", "temporarily unavailable", "connection reset")):
+        return FailureKind.TRANSIENT
+    return FailureKind.UNKNOWN
+
+
+def choose_next(
+    providers: Iterable[str],
+    current_provider: str,
+    failure: FailureKind | str,
+    current_attempt: int,
+    attempts_by_provider: dict[str, int] | None = None,
+    max_transient_attempts: int = 2,
+    max_format_attempts: int = 2,
+) -> RoutingDecision:
+    """Choose a safe retry/fallback without retrying exhausted quotas or refusals."""
+    ordered = tuple(dict.fromkeys(p.strip() for p in providers if isinstance(p, str) and p.strip()))
+    if current_provider not in ordered:
+        return RoutingDecision(None, None, True, "current provider is not in configured allowlist")
+    if isinstance(current_attempt, bool) or current_attempt < 1:
+        return RoutingDecision(None, None, True, "invalid attempt counter")
+    try:
+        kind = FailureKind(failure)
+    except (TypeError, ValueError):
+        kind = FailureKind.UNKNOWN
+
+    attempts = dict(attempts_by_provider or {})
+    attempts[current_provider] = max(attempts.get(current_provider, 0), current_attempt)
+
+    if kind is FailureKind.REFUSAL:
+        return RoutingDecision(None, None, True, "refusal is terminal; do not route around safety")
+    if kind in (FailureKind.PERMISSION, FailureKind.UNKNOWN):
+        return RoutingDecision(None, None, True, f"{kind.value} failure requires operator diagnosis")
+
+    if kind is FailureKind.TRANSIENT and current_attempt < max_transient_attempts:
+        return RoutingDecision(current_provider, current_attempt + 1, False, "bounded transient retry")
+    if kind is FailureKind.INVALID_OUTPUT and current_attempt < max_format_attempts:
+        return RoutingDecision(current_provider, current_attempt + 1, False, "bounded corrective-format retry")
+
+    current_index = ordered.index(current_provider)
+    for provider in ordered[current_index + 1:]:
+        if attempts.get(provider, 0) == 0:
+            return RoutingDecision(provider, 1, False, f"fallback after {kind.value}")
+    return RoutingDecision(None, None, True, "no untried configured fallback remains")
