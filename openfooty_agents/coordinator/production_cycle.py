@@ -158,7 +158,7 @@ def _build_reconnaissance_context(report: dict[str, Any], *, expected_scan_id: s
         "package.json", "Cargo.toml", "go.mod",
     }
     selected_context = {}
-    remaining = 6_000
+    remaining = 4_000
     for path, content in sorted(safe_context.items()):
         if (
             not isinstance(path, str) or Path(path).name not in allowed_names
@@ -173,12 +173,12 @@ def _build_reconnaissance_context(report: dict[str, Any], *, expected_scan_id: s
         "repository": report.get("repository"),
         "scan_id": expected_scan_id,
         "head_sha": expected_base_sha,
-        "top_level_entries": [str(item)[:160] for item in report.get("top_level_entries", [])[:40]],
+        "top_level_entries": [str(item)[:100] for item in report.get("top_level_entries", [])[:25]],
         "category_counts": report.get("category_counts", {}),
-        "workflow_files": [str(item)[:160] for item in report.get("workflow_files", [])[:25]],
-        "test_paths": [str(item)[:160] for item in report.get("test_paths", [])[:25]],
-        "manifest_and_config_files": [str(item)[:160] for item in report.get("manifest_and_config_files", [])[:25]],
-        "agent_instruction_files": [str(item)[:160] for item in report.get("agent_instruction_files", [])[:15]],
+        "workflow_files": [str(item)[:120] for item in report.get("workflow_files", [])[:12]],
+        "test_paths": [str(item)[:120] for item in report.get("test_paths", [])[:12]],
+        "manifest_and_config_files": [str(item)[:120] for item in report.get("manifest_and_config_files", [])[:12]],
+        "agent_instruction_files": [str(item)[:120] for item in report.get("agent_instruction_files", [])[:8]],
         "safe_project_context": selected_context,
     }
     encoded = json.dumps(summary, sort_keys=True, ensure_ascii=False)
