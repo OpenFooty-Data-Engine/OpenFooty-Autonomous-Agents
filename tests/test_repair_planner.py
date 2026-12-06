@@ -9,6 +9,7 @@ from openfooty_agents.recovery.repair_planner import (
 from openfooty_agents.coordinator.scheduler import Task, WorkItem, attach_reconnaissance
 
 SCAN = "a" * 64
+SCAN_BASE = "b" * 40
 
 
 def queued_task(max_attempts=3, attempts=0):
@@ -22,7 +23,7 @@ def queued_task(max_attempts=3, attempts=0):
         max_attempts=max_attempts,
         attempts=attempts,
     )
-    return attach_reconnaissance(task, SCAN)
+    return attach_reconnaissance(task, SCAN, SCAN_BASE)
 
 
 class RepairPlannerTests(unittest.TestCase):
