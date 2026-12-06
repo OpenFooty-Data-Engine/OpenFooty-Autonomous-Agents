@@ -84,8 +84,8 @@ ordering for one coordinator tick:
 4. Stop on ledger CAS/storage conflicts; do not retry stale writes.
 
 This is tested with an in-memory ledger and fake evidence/executor boundaries.
-It is not a hosted scheduler, does not create tasks or perform reconnaissance,
-and does not provision isolated workers. A production caller must serialize
+It is not a hosted scheduler, does not create tasks, and does not provision
+isolated workers. A production caller must serialize
 all invocations using the shared ledger concurrency group and supply separately
 permissioned evidence, provider, sandbox and publisher components.
 
