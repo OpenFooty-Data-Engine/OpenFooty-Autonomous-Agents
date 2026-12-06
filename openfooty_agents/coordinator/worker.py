@@ -7,7 +7,7 @@ must serialize this operation with the documented GitHub Actions concurrency gro
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Callable
 
 from openfooty_agents.coordinator.ledger import (
@@ -56,6 +56,7 @@ def dispatch_once(
     owner: str,
     now: datetime,
     lease_seconds: int = 900,
+    clock: Callable[[], datetime] | None = None,
 ) -> DispatchResult:
     """Recover stale claims, claim one ready task, execute it, and persist its result.
 
@@ -118,9 +119,10 @@ def dispatch_once(
             "Execution ended but the durable claim is no longer owned by this worker",
         )
 
+    finished_at = (clock or (lambda: datetime.now(timezone.utc)))()
     if outcome.success:
         settled = finish_task(
-            latest.snapshot, task.task_id, owner, now, success=True
+            latest.snapshot, task.task_id, owner, finished_at, success=True
         )
         status = "completed"
     else:
@@ -132,7 +134,7 @@ def dispatch_once(
         failed_task = apply_failure(
             tasks[task.task_id],
             failure,
-            outcome.message or failure.value,
+            f"Executor failed ({failure.value})",
         )
         tasks[task.task_id] = replace(failed_task, owner=None)
         settled = LedgerSnapshot(
@@ -146,4 +148,5 @@ def dispatch_once(
         status = tasks[task.task_id].status.value
 
     _save(store, settled, latest.blob_sha)
-    return DispatchResult(status, task.task_id, owner, outcome.message[:300])
+    detail = "Task completed" if outcome.success else f"Task failed ({failure.value})"
+    return DispatchResult(status, task.task_id, owner, detail)
