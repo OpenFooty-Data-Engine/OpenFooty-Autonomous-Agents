@@ -41,6 +41,8 @@ def enqueue_repair_task(
     Repair tasks require fresh repository reconnaissance before they can run.
     """
     validate_snapshot(snapshot)
+    if not isinstance(request, RepairRequest):
+        raise ValueError("A structured repair request is required")
     original = next((task for task in snapshot.tasks if task.task_id == original_task_id), None)
     if original is None:
         raise ValueError("Original task does not exist")
@@ -52,8 +54,13 @@ def enqueue_repair_task(
         return RepairPlan(snapshot, None, False, "Failure category is not eligible for repair planning")
     if not isinstance(request.failed_check, str) or not _CHECK_NAME.fullmatch(request.failed_check):
         raise ValueError("A safe, bounded failing check name is required")
-    if not request.affected_paths or len(set(request.affected_paths)) != len(request.affected_paths):
-        raise ValueError("Repair request must name unique affected paths")
+    if (
+        not isinstance(request.affected_paths, tuple)
+        or not request.affected_paths
+        or any(not isinstance(path, str) or not path.strip() for path in request.affected_paths)
+        or len(set(request.affected_paths)) != len(request.affected_paths)
+    ):
+        raise ValueError("Repair request must name unique non-empty affected paths")
     original_paths = {
         path for item in original.work_items for path in item.paths
     }
