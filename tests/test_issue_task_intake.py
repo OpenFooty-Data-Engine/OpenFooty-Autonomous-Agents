@@ -87,7 +87,7 @@ class IssueTaskIntakeTests(unittest.TestCase):
     def test_issue_form_assigns_selected_agent_seat(self):
         submitted = event()
         submitted["issue"]["body"] = submitted["issue"]["body"].replace(
-            "### Agent seat\\nengineering", "### Agent seat\\ndata_validation",
+            "### Agent seat\nengineering", "### Agent seat\ndata_validation",
         )
         task = parse_issue_task(submitted)
         self.assertEqual(task.role, "data_validation")
@@ -95,7 +95,7 @@ class IssueTaskIntakeTests(unittest.TestCase):
     def test_rejects_auditor_as_task_assignee(self):
         malformed = event()
         malformed["issue"]["body"] = malformed["issue"]["body"].replace(
-            "### Agent seat\\nengineering", "### Agent seat\\nauditor",
+            "### Agent seat\nengineering", "### Agent seat\nauditor",
         )
         with self.assertRaises(ValueError):
             parse_issue_task(malformed)
