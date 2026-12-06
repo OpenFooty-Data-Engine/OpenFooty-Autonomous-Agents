@@ -141,14 +141,61 @@ def _git_checkout(repository: str, token: str, destination: Path) -> str:
     return value
 
 
+def _build_reconnaissance_context(report: dict[str, Any], *, expected_scan_id: str, expected_base_sha: str) -> str:
+    """Build a small, secret-safe context packet from the mandatory repository scan."""
+    git = report.get("git")
+    safe_context = report.get("safe_project_context")
+    if (
+        report.get("scan_id") != expected_scan_id
+        or not isinstance(git, dict)
+        or git.get("head_sha") != expected_base_sha
+        or not isinstance(safe_context, dict)
+    ):
+        raise RuntimeConfigurationError("Task reconnaissance does not match the claimed base commit")
+    allowed_names = {
+        "README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md",
+        "pyproject.toml", "pytest.ini", "tox.ini", "requirements.txt", "Makefile",
+        "package.json", "Cargo.toml", "go.mod",
+    }
+    selected_context = {}
+    remaining = 10_000
+    for path, content in sorted(safe_context.items()):
+        if (
+            not isinstance(path, str) or Path(path).name not in allowed_names
+            or not isinstance(content, str) or remaining <= 0
+        ):
+            continue
+        excerpt = content[:remaining]
+        if excerpt:
+            selected_context[path] = excerpt
+            remaining -= len(excerpt)
+    summary = {
+        "repository": report.get("repository"),
+        "scan_id": expected_scan_id,
+        "head_sha": expected_base_sha,
+        "top_level_entries": report.get("top_level_entries", [])[:100],
+        "category_counts": report.get("category_counts", {}),
+        "workflow_files": report.get("workflow_files", [])[:80],
+        "test_paths": report.get("test_paths", [])[:80],
+        "manifest_and_config_files": report.get("manifest_and_config_files", [])[:80],
+        "agent_instruction_files": report.get("agent_instruction_files", [])[:30],
+        "safe_project_context": selected_context,
+    }
+    encoded = json.dumps(summary, sort_keys=True, ensure_ascii=False)
+    if len(encoded.encode("utf-8")) > 16_000:
+        raise RuntimeConfigurationError("Repository reconnaissance summary exceeds the prompt limit")
+    return encoded
+
+
 class ProductionExecutor:
     """Generate a scoped patch, execute it in Docker, and publish a review PR."""
 
-    def __init__(self, *, read_token: str, publisher_token: str, runtime_policy: str, image: str):
+    def __init__(self, *, read_token: str, publisher_token: str, runtime_policy: str, image: str, reconnaissance_reports: dict[str, Any]):
         self.read_token = read_token
         self.publisher_token = publisher_token
         self.runtime_policy_raw = runtime_policy
         self.image = image
+        self.reconnaissance_reports = reconnaissance_reports
 
     def __call__(self, task) -> ExecutionOutcome:
         try:
@@ -177,6 +224,14 @@ class ProductionExecutor:
             ):
                 return ExecutionOutcome(False, FailureKind.PERMISSION,
                     "Task paths failed the target repository access policy")
+            recon_report = self.reconnaissance_reports.get(task.task_id)
+            if not isinstance(recon_report, dict):
+                return ExecutionOutcome(False, FailureKind.PERMISSION,
+                    "Mandatory repository reconnaissance report is missing")
+            repository_context = _build_reconnaissance_context(
+                recon_report, expected_scan_id=task.reconnaissance_sha,
+                expected_base_sha=task.reconnaissance_base_sha,
+            )
             owner_required = (
                 requires_owner_signoff(allowed_paths, profile)
                 or repository_policy.get("owner_signoff_required", False)
@@ -218,6 +273,7 @@ class ProductionExecutor:
                         acceptance_criteria=task.acceptance_criteria,
                         allowed_paths=allowed_paths,
                         source_files=source_files,
+                        repository_context=repository_context,
                     )
                 except PatchProposalError:
                     return ExecutionOutcome(False, FailureKind.INVALID_OUTPUT,
@@ -378,15 +434,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         store = GitHubContentsLedgerStore(token=github_token)
         evidence_reader = GitHubCompletionEvidenceReader(read_token)
+        reconnaissance_reports: dict[str, Any] = {}
         executor = ProductionExecutor(
             read_token=read_token, publisher_token=publisher_token,
             runtime_policy=policy_raw, image=image,
+            reconnaissance_reports=reconnaissance_reports,
         )
         def reconnaissance(task):
             with tempfile.TemporaryDirectory(prefix="openfooty-agent-recon-") as temp:
                 checkout = Path(temp) / "checkout"
                 _git_checkout(task.repository, read_token, checkout)
-                return scan_repository(checkout)
+                report = scan_repository(checkout)
+                reconnaissance_reports[task.task_id] = report
+                return report
         result = run_cycle(
             store, executor, evidence_reader, reconnaissance,
             owner=owner, now=datetime.now(timezone.utc),
