@@ -77,7 +77,7 @@ class GeminiLiveAdapterTests(unittest.TestCase):
     def test_rejects_live_model_not_in_owner_allowlist(self):
         with self.assertRaises(ProviderError) as caught:
             asyncio.run(generate_live_text(
-                "hello", model="gemini-4-live",
+                "hello", model="gemini-3.8-live",
                 environ={**FREE_ENV, "GEMINI_FREE_MODELS": "gemini-3.8-flash"},
             ))
         self.assertEqual(caught.exception.kind, FailureKind.CONFIGURATION)
