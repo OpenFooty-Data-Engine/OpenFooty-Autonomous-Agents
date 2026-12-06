@@ -39,6 +39,8 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(result.text, "Hello")
         args = post.call_args.args
         self.assertIn("generateContent", args[0])
+        self.assertNotIn("secret", args[0])
+        self.assertEqual(args[2]["x-goog-api-key"], "secret")
         self.assertEqual(args[1]["contents"][0]["parts"][0]["text"], "Say hello")
 
     def test_cloudflare_request_shape(self):
@@ -50,6 +52,7 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(result.text, "Hello")
         self.assertIn("/accounts/account/ai/run/", post.call_args.args[0])
         self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
+        self.assertEqual(post.call_args.args[1]["messages"][0]["content"], "Say hello")
 
     def test_openai_compatible_request_shape(self):
         cfg = ProviderConfig("groq", "secret", "model", base_url="https://example.test/v1")
