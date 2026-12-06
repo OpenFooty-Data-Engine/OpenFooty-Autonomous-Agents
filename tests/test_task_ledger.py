@@ -5,7 +5,7 @@ from openfooty_agents.coordinator.ledger import (
     LedgerSnapshot, claim_task, checkpoint_claim, decode_snapshot,
     encode_snapshot, finish_task, recover_expired_claims,
 )
-from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, attach_reconnaissance
 
 
 NOW = datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc)
