@@ -111,7 +111,7 @@ class DispatchOnceTests(unittest.TestCase):
             time.sleep(1.2)
             active = next((claim for claim in store.snapshot.claims if claim.task_id == task.task_id), None)
             observed.append(active)
-            return ExecutionOutcome(True)
+            return ExecutionOutcome(True, completion=valid_completion())
         now = datetime.now(timezone.utc)
         lease_seconds = 2
         result = dispatch_once(
