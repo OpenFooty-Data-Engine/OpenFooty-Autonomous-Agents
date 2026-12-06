@@ -167,10 +167,15 @@ def dispatch_once(
         status = tasks[task.task_id].status.value
         repair_detail = ""
         if status == TaskStatus.FAILED.value and outcome.repair_request is not None:
-            plan = enqueue_repair_task(settled, task.task_id, outcome.repair_request)
-            settled = plan.snapshot
-            if plan.created:
-                repair_detail = f"; repair task {plan.repair_task_id} queued for fresh reconnaissance"
+            try:
+                plan = enqueue_repair_task(settled, task.task_id, outcome.repair_request)
+            except (TypeError, ValueError):
+                plan = None
+                repair_detail = "; malformed repair metadata ignored"
+            if plan is not None:
+                settled = plan.snapshot
+                if plan.created:
+                    repair_detail = f"; repair task {plan.repair_task_id} queued for fresh reconnaissance"
 
     _save(store, settled, latest.blob_sha)
     detail = "Task completed" if outcome.success else f"Task failed ({failure.value}){repair_detail}"
