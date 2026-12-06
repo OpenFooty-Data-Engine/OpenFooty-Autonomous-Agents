@@ -50,3 +50,6 @@ failures and are requeued or failed according to the task retry budget.
 This gate verifies supplied evidence; a production monitor must retrieve the
 PR, commit tree, check runs and review from GitHub itself. Never trust model
 narrative or a manually typed "tests passed" claim as evidence.
+
+
+The integrated runtime combines CAS lease-heartbeat renewal and the exact-PR completion evidence gate in the same dispatcher lifecycle. The heartbeat is stopped and joined before the completion evidence is evaluated and before the ledger is settled.
