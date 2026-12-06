@@ -1,0 +1,120 @@
+"""Optional Gemini Live API text-in/text-out adapter.
+
+This uses the bidirectional Live API over the official Google GenAI SDK. It is
+separate from generateContent and is intended for interactive coordination,
+not bulk coding or unattended background execution.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+from typing import Mapping
+
+from openfooty_agents.providers.gemini_model_router import (
+    LIVE_MODELS,
+    TASK_MODEL_ORDER,
+    choose_gemini_model,
+)
+from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
+from openfooty_agents.providers.routing import FailureKind
+
+
+def _safe_error_kind(exc: Exception) -> tuple[FailureKind, int | None]:
+    status = getattr(exc, "status_code", None)
+    if not isinstance(status, int):
+        status = getattr(exc, "code", None)
+    if not isinstance(status, int):
+        status = None
+    if status == 429:
+        return FailureKind.QUOTA_EXHAUSTED, status
+    if status in (400, 401, 403, 404):
+        return FailureKind.CONFIGURATION, status
+    return FailureKind.TRANSIENT, status
+
+
+async def generate_live_text(
+    prompt: str,
+    *,
+    model: str | None = None,
+    client=None,
+    timeout_seconds: int = 45,
+    environ: Mapping[str, str] | None = None,
+) -> ModelResponse:
+    """Send text through a free-allowlisted Gemini Live model and collect text.
+
+    The caller may inject a compatible client for tests. Production calls lazily
+    load the optional google-genai SDK and use GEMINI_API_KEY. No audio is
+    recorded or played by this text-only adapter.
+    """
+    values = os.environ if environ is None else environ
+    if values.get("GEMINI_ZERO_COST_CONFIRMED", "").strip().lower() != "true":
+        raise ProviderError("gemini", FailureKind.CONFIGURATION)
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ProviderError("gemini", FailureKind.INVALID_OUTPUT)
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, int)
+        or timeout_seconds < 1
+    ):
+        raise ValueError("timeout_seconds must be a positive integer")
+
+    allowed = {
+        item.strip()
+        for item in values.get("GEMINI_FREE_MODELS", "").split(",")
+        if item.strip()
+    }
+    live_allowed = allowed.intersection(LIVE_MODELS)
+    if not live_allowed:
+        raise ProviderError("gemini", FailureKind.CONFIGURATION)
+    if model is None:
+        choice = choose_gemini_model("live_audio", live_allowed)
+        selected_model = choice.model
+    else:
+        selected_model = model.strip() if isinstance(model, str) else ""
+        if selected_model not in LIVE_MODELS or selected_model not in live_allowed:
+            raise ProviderError("gemini", FailureKind.CONFIGURATION)
+
+    if client is None:
+        api_key = values.get("GEMINI_API_KEY", "").strip()
+        if not api_key:
+            raise ProviderError("gemini", FailureKind.CONFIGURATION)
+        try:
+            from google import genai
+        except ImportError:
+            raise ProviderError("gemini", FailureKind.CONFIGURATION) from None
+        client = genai.Client(
+            api_key=api_key,
+            http_options={"api_version": "v1beta"},
+        )
+
+    async def exchange() -> str:
+        chunks: list[str] = []
+        async with client.aio.live.connect(
+            model=selected_model,
+            config={"response_modalities": ["TEXT"]},
+        ) as session:
+            await session.send_realtime_input(text=prompt)
+            async for response in session.receive():
+                content = getattr(response, "server_content", None)
+                turn = getattr(content, "model_turn", None)
+                for part in getattr(turn, "parts", ()) or ():
+                    value = getattr(part, "text", None)
+                    if isinstance(value, str) and value:
+                        chunks.append(value)
+                if getattr(content, "turn_complete", False):
+                    break
+        return "".join(chunks).strip()
+
+    try:
+        result = await asyncio.wait_for(exchange(), timeout=timeout_seconds)
+    except asyncio.TimeoutError:
+        raise ProviderError("gemini", FailureKind.TRANSIENT) from None
+    except ProviderError:
+        raise
+    except Exception as exc:
+        kind, status = _safe_error_kind(exc)
+        raise ProviderError("gemini", kind, status) from None
+
+    if not result:
+        raise ProviderError("gemini", FailureKind.INVALID_OUTPUT)
+    return ModelResponse(provider="gemini", model=selected_model, text=result)
