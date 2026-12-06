@@ -11,10 +11,10 @@ pricing-page free-tier label is not proof of account entitlement.
 - Complex reasoning: strongest eligible reasoning-capable model first.
 - Research: strong text model first.
 - Classification: lightweight Flash-Lite first.
-
-The text candidate list includes Gemini 3.8 Flash, Gemini 3.6 Flash, Gemini 3.1 Flash-Lite, and Gemini 2.5 Flash-Lite. Gemini 3.1 Pro Preview is deliberately excluded because Google's pricing page lists no Free-tier access for it. Live models remain separate and are never sent through `generateContent`.
 - Live audio: Gemini Live models only. Live model IDs must never be sent to
   the standard `generateContent` endpoint.
+
+The text candidate list includes Gemini 3.8 Flash, Gemini 3.6 Flash, Gemini 3.1 Flash-Lite, and Gemini 2.5 Flash-Lite. Gemini 3.1 Pro Preview is deliberately excluded because Google's pricing page lists no Free-tier access for it. Live models remain separate and are never sent through `generateContent`.
 
 ## Quota handling
 
