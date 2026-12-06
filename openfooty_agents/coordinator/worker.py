@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from threading import Event, Lock, Thread
 from typing import Callable
 
 from openfooty_agents.coordinator.ledger import (
@@ -15,6 +16,7 @@ from openfooty_agents.coordinator.ledger import (
     claim_task,
     finish_task,
     recover_expired_claims,
+    renew_claim,
     validate_snapshot,
 )
 from openfooty_agents.coordinator.scheduler import (
@@ -49,6 +51,84 @@ def _save(store, snapshot: LedgerSnapshot, blob_sha: str):
     return store.save(snapshot, expected_blob_sha=blob_sha)
 
 
+
+class LeaseHeartbeatExecutor:
+    """Wrap an executor with a CAS-backed background lease heartbeat.
+
+    The wrapper runs inside dispatch_once after the initial claim is persisted.
+    It stops and joins the heartbeat thread before returning, so task settlement
+    cannot race an in-flight heartbeat write. Any heartbeat error invalidates
+    the executor's result; callers must not mark the task complete.
+    """
+
+    def __init__(
+        self,
+        store,
+        executor: Executor,
+        *,
+        owner: str,
+        lease_seconds: int = 900,
+        heartbeat_interval_seconds: int = 300,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        if not callable(executor):
+            raise TypeError("A callable task executor is required")
+        if not isinstance(owner, str) or not owner.strip():
+            raise ValueError("A non-empty heartbeat owner is required")
+        if (
+            isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int)
+            or lease_seconds < 2
+        ):
+            raise ValueError("Lease duration must be at least two seconds")
+        if (
+            isinstance(heartbeat_interval_seconds, bool)
+            or not isinstance(heartbeat_interval_seconds, int)
+            or heartbeat_interval_seconds < 1
+            or heartbeat_interval_seconds >= lease_seconds
+        ):
+            raise ValueError("Heartbeat interval must be positive and shorter than the lease")
+        self.store = store
+        self.executor = executor
+        self.owner = owner.strip()
+        self.lease_seconds = lease_seconds
+        self.interval = heartbeat_interval_seconds
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+
+    def __call__(self, task: Task) -> ExecutionOutcome:
+        stop = Event()
+        write_lock = Lock()
+        heartbeat_error: list[str] = []
+
+        def beat() -> None:
+            while not stop.wait(self.interval):
+                try:
+                    with write_lock:
+                        version = self.store.load()
+                        renewed = renew_claim(
+                            version.snapshot, task.task_id, self.owner,
+                            self.clock(), self.lease_seconds,
+                        )
+                        self.store.save(renewed, expected_blob_sha=version.blob_sha)
+                except Exception as exc:  # noqa: BLE001 - retain only exception type
+                    heartbeat_error.append(type(exc).__name__)
+                    stop.set()
+                    return
+
+        thread = Thread(target=beat, name="openfooty-lease-heartbeat", daemon=True)
+        thread.start()
+        try:
+            outcome = self.executor(task)
+        finally:
+            stop.set()
+            thread.join()
+        if heartbeat_error:
+            return ExecutionOutcome(
+                False, FailureKind.UNKNOWN,
+                "Lease heartbeat failed; executor result was not accepted",
+            )
+        return outcome
+
+
 def dispatch_once(
     store,
     executor: Executor,
@@ -57,6 +137,7 @@ def dispatch_once(
     now: datetime,
     lease_seconds: int = 900,
     clock: Callable[[], datetime] | None = None,
+    heartbeat_interval_seconds: int | None = None,
 ) -> DispatchResult:
     """Recover stale claims, claim one ready task, execute it, and persist its result.
 
@@ -67,6 +148,11 @@ def dispatch_once(
     """
     if not callable(executor):
         raise TypeError("A callable task executor is required")
+    if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or lease_seconds < 2:
+        raise ValueError("Lease duration must be at least two seconds for safe heartbeats")
+    heartbeat_interval = heartbeat_interval_seconds
+    if heartbeat_interval is None:
+        heartbeat_interval = max(1, min(300, lease_seconds // 3))
     version = store.load()
     snapshot = version.snapshot
 
@@ -97,7 +183,11 @@ def dispatch_once(
     claimed_task = next(item for item in claimed.tasks if item.task_id == task.task_id)
 
     try:
-        outcome = executor(claimed_task)
+        heartbeat_executor = LeaseHeartbeatExecutor(
+            store, executor, owner=owner, lease_seconds=lease_seconds,
+            heartbeat_interval_seconds=heartbeat_interval, clock=clock,
+        )
+        outcome = heartbeat_executor(claimed_task)
         if not isinstance(outcome, ExecutionOutcome) or not isinstance(outcome.success, bool):
             outcome = ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, "Executor returned an invalid outcome")
     except Exception as exc:  # noqa: BLE001 - convert safely; never persist exception text
@@ -121,23 +211,35 @@ def dispatch_once(
 
     finished_at = (clock or (lambda: datetime.now(timezone.utc)))()
     if outcome.success:
-        settled = finish_task(
-            latest.snapshot, task.task_id, owner, finished_at, success=True
-        )
+        try:
+            settled = finish_task(
+                latest.snapshot, task.task_id, owner, finished_at, success=True
+            )
+        except ValueError:
+            return DispatchResult(
+                "lease_lost", task.task_id, owner,
+                "Execution ended after the durable lease expired; result was not settled",
+            )
         status = "completed"
     else:
         try:
             failure = FailureKind(outcome.failure_kind)
         except (TypeError, ValueError):
             failure = FailureKind.UNKNOWN
-        released = finish_task(
-            latest.snapshot,
-            task.task_id,
-            owner,
-            finished_at,
-            success=False,
-            error=f"Executor failed ({failure.value})",
-        )
+        try:
+            released = finish_task(
+                latest.snapshot,
+                task.task_id,
+                owner,
+                finished_at,
+                success=False,
+                error=f"Executor failed ({failure.value})",
+            )
+        except ValueError:
+            return DispatchResult(
+                "lease_lost", task.task_id, owner,
+                "Execution ended after the durable lease expired; failure was not settled",
+            )
         tasks = {item.task_id: item for item in released.tasks}
         failed_task = apply_failure(
             tasks[task.task_id],
