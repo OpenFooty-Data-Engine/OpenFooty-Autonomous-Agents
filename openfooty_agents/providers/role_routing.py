@@ -1,27 +1,25 @@
-"""Role-specific provider preference lists for quota-aware model selection.
+"""Role-specific routing restricted to providers eligible for the $0 policy.
 
-These are routing preferences, not guarantees of provider access, free usage,
-model quality, or remaining quota. Operators can override them in deployment
-configuration; all fallback semantics remain in providers.http_adapters.
+Kimi and DeepSeek direct API endpoints are pay-as-you-go. Their adapters may
+exist for compatibility, but direct endpoints are deliberately excluded from
+the production role routes. A model family can be enabled only through a
+separately verified free-tier host.
 """
 from __future__ import annotations
 
 from openfooty_agents.contracts.role_contract import Role
 
+# These are provider preferences, not a guarantee of current free quota.
+# Each account/model must pass the runtime free-tier and quota checks.
 ROLE_PROVIDER_ORDER: dict[Role, tuple[str, ...]] = {
-    # DeepSeek is the default engineering/coding option; Kimi is the first
-    # alternate for implementation tasks when DeepSeek is unavailable.
-    Role.ENGINEERING: ("deepseek", "kimi", "groq", "gemini", "cloudflare", "nvidia", "zai"),
-    # Kimi is preferred for evidence synthesis; Gemini and DeepSeek provide
-    # independent fallbacks for structured review work.
-    Role.EVIDENCE_REVIEW: ("kimi", "gemini", "deepseek", "groq", "cloudflare", "nvidia", "zai"),
-    # Keep the auditor's first choice distinct from the engineering default.
-    Role.AUDITOR: ("gemini", "kimi", "deepseek", "groq", "cloudflare", "nvidia", "zai"),
+    Role.ENGINEERING: ("nvidia", "groq", "gemini", "cloudflare", "zai"),
+    Role.EVIDENCE_REVIEW: ("gemini", "groq", "nvidia", "cloudflare", "zai"),
+    Role.AUDITOR: ("cloudflare", "gemini", "nvidia", "groq", "zai"),
 }
 
 
 def providers_for_role(role: Role | str) -> tuple[str, ...]:
-    """Return the configured preference order; unknown roles fail closed."""
+    """Return the $0-eligible provider preference order; unknown roles fail closed."""
     try:
         normalized = Role(role)
     except (TypeError, ValueError):
