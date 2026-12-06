@@ -10,6 +10,10 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Callable
 
+from openfooty_agents.coordinator.completion import (
+    CompletionEvidence,
+    completion_evidence_errors,
+)
 from openfooty_agents.coordinator.ledger import (
     LedgerSnapshot,
     claim_task,
@@ -31,6 +35,7 @@ class ExecutionOutcome:
     success: bool
     failure_kind: FailureKind | str | None = None
     message: str = ""
+    completion: CompletionEvidence | None = None
 
 
 @dataclass(frozen=True)
@@ -100,6 +105,13 @@ def dispatch_once(
         outcome = executor(claimed_task)
         if not isinstance(outcome, ExecutionOutcome) or not isinstance(outcome.success, bool):
             outcome = ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, "Executor returned an invalid outcome")
+        elif outcome.success and completion_evidence_errors(outcome.completion):
+            # A success flag alone is never enough: require exact-head checks,
+            # matching tested/published tree and an independent auditor approval.
+            outcome = ExecutionOutcome(
+                False, FailureKind.INVALID_OUTPUT,
+                "Completion evidence failed verification",
+            )
     except Exception as exc:  # noqa: BLE001 - convert safely; never persist exception text
         outcome = ExecutionOutcome(
             False,
