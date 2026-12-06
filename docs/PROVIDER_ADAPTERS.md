@@ -68,3 +68,21 @@ disabled or paid overages cannot occur for that account/model. If that cannot
 be guaranteed, leave the flag absent. Missing flags fail closed. Do not add
 direct Kimi, DeepSeek or Z.ai credentials for this fleet. No API keys or
 confirmation flags are required during the current development phase.
+
+
+## Readiness check without API keys
+
+The manually triggered GitHub Actions workflow
+`.github/workflows/provider-readiness.yml` runs
+`python -m openfooty_agents.providers.readiness`. It checks only whether
+required secret names are populated and whether the zero-cost confirmation
+flags are explicitly true. It makes **no network/API requests** and never prints
+credential values. It is safe to run before adding any keys; the expected result
+is that all providers are disabled.
+
+
+The readiness result is a configuration preflight only. A provider marked ready
+has not been contacted, its live quota has not been measured, and its billing
+entitlement has not been independently verified by this workflow. It must never
+be treated as permission to make a paid request or as proof that the selected
+model/account remains on a free tier.
