@@ -57,7 +57,7 @@ def _changed_paths(root: Path, env: dict[str, str]) -> tuple[str, ...]:
     untracked = _run(("git", "ls-files", "--others", "--exclude-standard", "-z"), cwd=root, timeout=20, env=env)
     if tracked.returncode or untracked.returncode:
         raise RuntimeError("Could not verify changed paths")
-    return tuple(item for item in (tracked.stdout + untracked.stdout).split("\\x00") if item)
+    return tuple(item for item in (tracked.stdout + untracked.stdout).split("\x00") if item)
 
 
 def execute_patch_in_checkout(
