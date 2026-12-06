@@ -118,6 +118,30 @@ check names, trusted test command argument arrays, and a command timeout.
 Commands must be reviewed and must use only the executor's permitted
 `python`, `python3`, or `pytest` executables.
 
+The `OPENFOOTY_RUNTIME_POLICY_JSON` variable uses this shape (replace the
+illustrative names/commands with values verified from each target repository):
+
+```json
+{
+  "auditor_logins": ["trusted-auditor-login"],
+  "repositories": {
+    "OpenFooty-Data-Engine/football-prediction-app": {
+      "required_checks": ["unit-tests"],
+      "trusted_test_commands": [["python", "-m", "pytest", "-q"]],
+      "command_timeout_seconds": 300,
+      "owner_signoff_required": false,
+      "owner_logins": []
+    }
+  }
+}
+```
+
+Only include a target after its real required check names and trusted test
+commands have been confirmed. The example command is illustrative, not an
+assertion about the paused football repositories. Set owner sign-off to true
+with an explicit owner login allowlist when the task touches a path that
+requires it.
+
 The workflow expects separate secrets named
 `TARGET_REPOSITORY_READ_TOKEN` and
 `TARGET_REPOSITORY_PUBLISHER_TOKEN`; the former needs target Contents read,
