@@ -14,6 +14,8 @@ class RoleCapabilityTests(unittest.TestCase):
     def test_engineering_and_evidence_review_cannot_approve(self):
         for role in (Role.ENGINEERING, Role.EVIDENCE_REVIEW):
             self.assertFalse(permits(role, Action.APPROVE_PR))
+            self.assertFalse(permits(role, Action.MERGE_PR))
+            self.assertFalse(permits(role, Action.MERGE_ELIGIBLE_PR))
 
     def test_handoff_is_bound_to_exact_sha_and_file_set(self):
         sha = "a" * 40
