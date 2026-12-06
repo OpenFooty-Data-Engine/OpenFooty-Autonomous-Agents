@@ -47,5 +47,22 @@ required.
 - Data validation preserves provider independence and never imputes missing
   observations.
 
+## Enforced runtime role map
+
+All seven specialist seats plus the coordinator now map to explicit `Role`
+values in `openfooty_agents.contracts.role_contract`. The capability matrix is
+fail-closed: the coordinator can dispatch but cannot publish, approve, or
+merge; engineering can propose and publish scoped changes but cannot approve
+or merge; evidence review prepares decision packets without approval authority;
+only the auditor role can approve, and no agent role can merge or change the
+control plane. Testing/recovery, E2E readiness, data validation, and
+research/documentation each have explicit bounded capabilities and provider
+preference orders.
+
+These capability checks are policy primitives. They do not yet provision
+separate operating-system identities, GitHub credentials, or isolated
+processes. Production orchestration must enforce the role identity at every
+tool boundary before live dispatch.
+
 This roster describes intended routing only. It does not claim credentials are
 configured, quotas are available, or live dispatch is active.
