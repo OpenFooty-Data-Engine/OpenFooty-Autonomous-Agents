@@ -26,11 +26,11 @@
     {"id":"research_docs","name":"Research and Documentation","responsibilities":["research technical options","compare evidence and provider limits","write implementation notes and runbooks","cite primary sources"],"primary":{"provider":"google","model_family":"Gemini Flash"},"fallbacks":[{"provider":"cloudflare","model_family":"GLM family"}],"risk_class":"research","write_access":"documentation_paths_only_unless_reassigned"}
   ],
   "providers": {
-    "google":{"display_name":"Google Gemini API","secret_name":"GEMINI_API_KEY","free_tier_candidate":true,"quota_policy":"model_region_and_account_specific","must_block_paid_overage":true},
-    "cloudflare":{"display_name":"Cloudflare Workers AI","secret_name":"CLOUDFLARE_API_TOKEN","free_tier_candidate":true,"quota_policy":"account_allowance_must_be_verified","must_block_paid_overage":true},
-    "nvidia":{"display_name":"NVIDIA API Catalog / NIM","secret_name":"NVIDIA_API_KEY","free_tier_candidate":true,"quota_policy":"endpoint_and_account_limits_must_be_verified","must_block_paid_overage":true},
-    "groq":{"display_name":"Groq API","secret_name":"GROQ_API_KEY","free_tier_candidate":true,"quota_policy":"model_specific_free_limits_must_be_verified","must_block_paid_overage":true},
-    "zai":{"display_name":"Z.ai GLM API","secret_name":"ZAI_API_KEY","free_tier_candidate":false,"quota_policy":"disabled_until_verified_free_allowance","must_block_paid_overage":true},
+    "google":{"display_name":"Google Gemini API","secret_name":"GEMINI_API_KEY","zero_cost_confirmation_env":"GEMINI_ZERO_COST_CONFIRMED","free_tier_candidate":true,"quota_policy":"model_region_and_account_specific","must_block_paid_overage":true},
+    "cloudflare":{"display_name":"Cloudflare Workers AI","secret_name":"CLOUDFLARE_API_TOKEN","zero_cost_confirmation_env":"CLOUDFLARE_ZERO_COST_CONFIRMED","free_tier_candidate":true,"quota_policy":"account_allowance_must_be_verified","must_block_paid_overage":true},
+    "nvidia":{"display_name":"NVIDIA API Catalog / NIM","secret_name":"NVIDIA_API_KEY","zero_cost_confirmation_env":"NVIDIA_ZERO_COST_CONFIRMED","free_tier_candidate":true,"quota_policy":"endpoint_and_account_limits_must_be_verified","must_block_paid_overage":true},
+    "groq":{"display_name":"Groq API","secret_name":"GROQ_API_KEY","zero_cost_confirmation_env":"GROQ_ZERO_COST_CONFIRMED","free_tier_candidate":true,"quota_policy":"model_specific_free_limits_must_be_verified","must_block_paid_overage":true},
+    "zai":{"display_name":"Z.ai GLM API","secret_name":"ZAI_API_KEY","free_tier_candidate":false,"enabled":false,"quota_policy":"disabled_until_verified_free_allowance","must_block_paid_overage":true},
     "kimi_direct":{"display_name":"Kimi direct API","secret_name":"KIMI_API_KEY","free_tier_candidate":false,"enabled":false,"quota_policy":"pay_as_you_go_not_allowed_by_zero_cost_policy"},
     "deepseek_direct":{"display_name":"DeepSeek direct API","secret_name":"DEEPSEEK_API_KEY","free_tier_candidate":false,"enabled":false,"quota_policy":"pay_as_you_go_not_allowed_by_zero_cost_policy"}
   },
