@@ -6,7 +6,7 @@ import unittest
 import time
 
 from openfooty_agents.coordinator.completion import CheckEvidence, CompletionEvidence, IndependentReview
-from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
+from openfooty_agents.coordinator.ledger import LedgerSnapshot, claim_task, decode_snapshot, encode_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, attach_reconnaissance
 from openfooty_agents.coordinator.worker import (
     ExecutionOutcome, LeaseHeartbeatExecutor, dispatch_once,
@@ -66,6 +66,28 @@ def queued_task():
 
 
 class DispatchOnceTests(unittest.TestCase):
+    def test_dispatch_respects_paths_locked_by_an_active_task(self):
+        active = claim_task(
+            LedgerSnapshot((queued_task(),)), "task-1", "worker-b", NOW, 300,
+        )
+        conflicting = Task(
+            task_id="task-2",
+            repository="OpenFooty-Data-Engine/football-prediction-app",
+            title="Conflicting task",
+            priority=2,
+            work_items=(WorkItem("item-2", "Edit same module", ("module.py",), ("Tests pass",)),),
+            acceptance_criteria=("Verified result",),
+        )
+        conflicting = attach_reconnaissance(conflicting, SCAN, SCAN_BASE)
+        store = MemoryStore(LedgerSnapshot(
+            active.tasks + (conflicting,), active.claims,
+        ))
+        result = dispatch_once(
+            store, lambda _: self.fail("conflicting path must remain locked"),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.status, "idle")
+
     def test_dispatches_and_persists_success(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
         called = []
