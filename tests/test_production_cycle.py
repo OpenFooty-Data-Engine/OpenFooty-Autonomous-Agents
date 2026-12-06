@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import json
+import unittest
+
+from openfooty_agents.coordinator.production_cycle import (
+    ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
+)
+from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+from openfooty_agents.providers.routing import FailureKind
+
+
+REPOSITORY = "OpenFooty-Data-Engine/football-prediction-app"
+
+
+def policy():
+    return {
+        "auditor_logins": ["trusted-auditor"],
+        "repositories": {
+            REPOSITORY: {
+                "required_checks": ["unit-tests", "offline-runtime-acceptance"],
+                "trusted_test_commands": [["python", "-m", "unittest", "discover", "-s", "tests"]],
+                "command_timeout_seconds": 300,
+            },
+        },
+    }
+
+
+class ProductionCycleConfigurationTests(unittest.TestCase):
+    def test_accepts_owner_controlled_policy_for_approved_repository(self):
+        parsed = load_runtime_policy(json.dumps(policy()))
+        self.assertEqual(parsed["auditor_logins"], ["trusted-auditor"])
+        self.assertIn(REPOSITORY, parsed["repositories"])
+
+    def test_rejects_unapproved_repository_and_missing_auditor(self):
+        invalid_repo = policy()
+        invalid_repo["repositories"]["attacker/private"] = invalid_repo["repositories"].pop(REPOSITORY)
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(invalid_repo))
+        no_auditor = policy()
+        no_auditor["auditor_logins"] = []
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(no_auditor))
+
+    def test_rejects_empty_required_checks_or_test_commands(self):
+        for field in ("required_checks", "trusted_test_commands"):
+            invalid = policy()
+            invalid["repositories"][REPOSITORY][field] = []
+            with self.subTest(field=field), self.assertRaises(RuntimeConfigurationError):
+                load_runtime_policy(json.dumps(invalid))
+
+    def test_rejects_unsafe_timeout_and_malformed_policy(self):
+        invalid = policy()
+        invalid["repositories"][REPOSITORY]["command_timeout_seconds"] = True
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(invalid))
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy("{")
+
+    def test_missing_publisher_token_blocks_before_model_or_checkout(self):
+        executor = ProductionExecutor(
+            read_token="read-only-token",
+            publisher_token="",
+            runtime_policy="",
+            image="openfooty-agent-executor:runtime",
+        )
+        result = executor(object())
+        self.assertFalse(result.success)
+        self.assertEqual(result.failure_kind, FailureKind.CONFIGURATION)
+
+
+if __name__ == "__main__":
+    unittest.main()
