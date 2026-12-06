@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
-from openfooty_agents.providers.routing import FailureKind, classify_failure
+from openfooty_agents.providers.routing import FailureKind, classify_failure, choose_next
 
 
 @dataclass(frozen=True)
@@ -159,3 +159,44 @@ def generate(
             raise ProviderError(name, exc.kind, exc.status_code) from None
         raise
     return _extract_text(name, selected.model, response)
+
+
+
+def generate_with_fallback(
+    providers: tuple[str, ...] | list[str],
+    prompt: str,
+    *,
+    timeout_seconds: int = 45,
+    max_tokens: int = 2048,
+) -> ModelResponse:
+    """Try configured providers in order with bounded retries and safe fallback.
+
+    Quota exhaustion skips directly to the next provider. Transient and malformed
+    output receive bounded retries on the same provider. Refusals, permission
+    failures and unknown errors are terminal; they are never routed around.
+    """
+    ordered = tuple(dict.fromkeys(
+        name.strip().lower() for name in providers
+        if isinstance(name, str) and name.strip()
+    ))
+    if not ordered:
+        raise ProviderError("none", FailureKind.CONFIGURATION)
+    current = ordered[0]
+    attempt = 1
+    attempts_by_provider: dict[str, int] = {}
+    while current is not None:
+        attempts_by_provider[current] = attempt
+        try:
+            return generate(
+                current, prompt, timeout_seconds=timeout_seconds,
+                max_tokens=max_tokens,
+            )
+        except ProviderError as exc:
+            decision = choose_next(
+                ordered, current, exc.kind, attempt,
+                attempts_by_provider=attempts_by_provider,
+            )
+            if decision.terminal or decision.provider is None or decision.attempt is None:
+                raise
+            current, attempt = decision.provider, decision.attempt
+    raise ProviderError("none", FailureKind.UNKNOWN)
