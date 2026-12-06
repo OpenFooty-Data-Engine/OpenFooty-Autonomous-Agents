@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+import json
 import unittest
 
 from openfooty_agents.coordinator.intake import parse_task_definition
@@ -15,7 +16,7 @@ REPOSITORY = "OpenFooty-Data-Engine/football-prediction-app"
 
 
 def task():
-    return parse_task_definition({
+    return parse_task_definition(json.dumps({
         "task_id": "issue-901",
         "repository": REPOSITORY,
         "title": "Repair the failing parser",
@@ -27,7 +28,7 @@ def task():
             "acceptance_criteria": ["Parser tests pass"],
         }],
         "acceptance_criteria": ["No regression"],
-    })
+    }))
 
 
 class AgentMonitorTests(unittest.TestCase):
