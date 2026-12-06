@@ -30,7 +30,7 @@ def valid_completion():
         required_checks=("unit-tests", "handoff-action-smoke"),
         check_runs=(CheckEvidence("unit-tests", head, "completed", "success"),
                     CheckEvidence("handoff-action-smoke", head, "completed", "success")),
-        independent_review=IndependentReview("auditor-1", "auditor", head, "approved"),
+        independent_review=IndependentReview("trusted-auditor", "auditor", head, "approved"),
     )
 
 
@@ -127,6 +127,36 @@ class DispatchOnceTests(unittest.TestCase):
         reconciled = reconcile_review_once(store, Reader())
         self.assertEqual(reconciled.pending_task_ids, ("task-1",))
         self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.AWAITING_REVIEW)
+
+    def test_review_reconciliation_rejects_checkpoint_evidence_mismatches(self):
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository="OpenFooty-Data-Engine/football-prediction-app",
+            pull_request=42, tested_base_sha="a" * 40, tested_tree_sha="c" * 40,
+            required_checks=("unit-tests", "handoff-action-smoke"),
+            auditor_logins=("trusted-auditor",),
+        ))
+        mutations = (
+            {"repository": "OpenFooty-Data-Engine/other-repo"},
+            {"pull_request": 43},
+            {"tested_base_sha": "d" * 40},
+            {"tested_tree_sha": "e" * 40},
+            {"required_checks": ("unit-tests",)},
+            {"independent_review": IndependentReview("untrusted-reviewer", "auditor", "b" * 40, "approved")},
+        )
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                store = MemoryStore(LedgerSnapshot((queued_task(),)))
+                dispatch_once(
+                    store, lambda task: ExecutionOutcome(False, awaiting_review=True, checkpoint=checkpoint),
+                    owner="worker-a", now=NOW, clock=lambda: NOW,
+                )
+                evidence = replace(valid_completion(), **mutation)
+                class Reader:
+                    def read(self, **kwargs):
+                        return evidence
+                reconciled = reconcile_review_once(store, Reader())
+                self.assertEqual(reconciled.pending_task_ids, ("task-1",))
+                self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.AWAITING_REVIEW)
 
     def test_transient_failure_is_requeued_with_bounded_attempt(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
