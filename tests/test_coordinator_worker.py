@@ -92,13 +92,9 @@ class DispatchOnceTests(unittest.TestCase):
             return ExecutionOutcome(True)
         now = datetime.now(timezone.utc)
         lease_seconds = 2
-        wrapped = LeaseHeartbeatExecutor(
-            store, long_task, owner="worker-a", lease_seconds=lease_seconds,
-            heartbeat_interval_seconds=1,
-        )
         result = dispatch_once(
-            store, wrapped, owner="worker-a", now=now,
-            lease_seconds=lease_seconds,
+            store, long_task, owner="worker-a", now=now,
+            lease_seconds=lease_seconds, heartbeat_interval_seconds=1,
         )
         self.assertEqual(result.status, "completed")
         self.assertIsNotNone(observed[0])
@@ -124,12 +120,9 @@ class DispatchOnceTests(unittest.TestCase):
             time.sleep(1.2)
             return ExecutionOutcome(True)
         now = datetime.now(timezone.utc)
-        wrapped = LeaseHeartbeatExecutor(
-            store, executor, owner="worker-a", lease_seconds=2,
-            heartbeat_interval_seconds=1,
-        )
         result = dispatch_once(
-            store, wrapped, owner="worker-a", now=now, lease_seconds=2,
+            store, executor, owner="worker-a", now=now, lease_seconds=2,
+            heartbeat_interval_seconds=1,
         )
         self.assertTrue(store.renewal_attempted)
         self.assertNotEqual(result.status, "completed")
