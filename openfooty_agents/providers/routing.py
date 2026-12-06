@@ -57,7 +57,13 @@ def choose_next(
     max_transient_attempts: int = 2,
     max_format_attempts: int = 2,
 ) -> RoutingDecision:
-    """Choose a safe retry/fallback without retrying exhausted quotas or refusals."""
+    """Choose bounded retries and explicit-provider fallback.
+
+    Provider-specific authentication/permission/configuration failures skip that
+    provider and may use the next explicitly configured provider. This does not
+    retry or bypass the failed provider's access controls. Safety refusals and
+    unknown failures remain terminal.
+    """
     ordered = tuple(dict.fromkeys(p.strip() for p in providers if isinstance(p, str) and p.strip()))
     if current_provider not in ordered:
         return RoutingDecision(None, None, True, "current provider is not in configured allowlist")
@@ -73,8 +79,8 @@ def choose_next(
 
     if kind is FailureKind.REFUSAL:
         return RoutingDecision(None, None, True, "refusal is terminal; do not route around safety")
-    if kind in (FailureKind.PERMISSION, FailureKind.UNKNOWN):
-        return RoutingDecision(None, None, True, f"{kind.value} failure requires operator diagnosis")
+    if kind is FailureKind.UNKNOWN:
+        return RoutingDecision(None, None, True, "unknown failure requires operator diagnosis")
 
     if kind is FailureKind.TRANSIENT and current_attempt < max_transient_attempts:
         return RoutingDecision(current_provider, current_attempt + 1, False, "bounded transient retry")
@@ -85,4 +91,4 @@ def choose_next(
     for provider in ordered[current_index + 1:]:
         if attempts.get(provider, 0) == 0:
             return RoutingDecision(provider, 1, False, f"fallback after {kind.value}")
-    return RoutingDecision(None, None, True, "no untried configured fallback remains")
+    return RoutingDecision(None, None, True, f"no untried configured fallback remains after {kind.value}")
