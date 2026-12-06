@@ -44,6 +44,7 @@ class Task:
     checkpoint: str = ""
     last_error: str = ""
     reconnaissance_sha: str = ""
+    repair_of: str | None = None
 
 
 def validate_task(task: Task) -> None:
@@ -69,6 +70,8 @@ def validate_task(task: Task) -> None:
         raise ValueError("Reconnaissance scan ID must be a full SHA-256 digest")
     if task.owner is not None and (not isinstance(task.owner, str) or not task.owner.strip()):
         raise ValueError("Task owner must be non-empty when assigned")
+    if task.repair_of is not None and (not isinstance(task.repair_of, str) or not task.repair_of.strip() or task.repair_of == task.task_id):
+        raise ValueError("Repair task must reference a different, non-empty original task ID")
     item_ids = [item.item_id for item in task.work_items]
     if len(item_ids) != len(set(item_ids)) or any(not item_id.strip() for item_id in item_ids):
         raise ValueError("Work item IDs must be non-empty and unique")
