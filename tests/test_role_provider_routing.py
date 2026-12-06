@@ -10,6 +10,7 @@ class RoleProviderRoutingTests(unittest.TestCase):
         self.assertEqual(providers[:2], ("nvidia", "groq"))
         self.assertNotIn("kimi", providers)
         self.assertNotIn("deepseek", providers)
+        self.assertNotIn("zai", providers)
 
     def test_evidence_review_prefers_gemini_with_free_policy_fallbacks(self):
         providers = providers_for_role(Role.EVIDENCE_REVIEW)
