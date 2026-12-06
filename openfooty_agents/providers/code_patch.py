@@ -57,7 +57,7 @@ def parse_patch_proposal(raw: str, allowed_paths: Iterable[str]) -> CodePatchPro
     if not headers:
         raise PatchProposalError("Patch contains no standard unified diff file headers")
     touched: set[str] = set()
-    file_markers = re.findall(r"^(---|\\+\\+\\+) (.+)$", patch, re.MULTILINE)
+    file_markers = re.findall(r"^(---|\+\+\+) (.+)$", patch, re.MULTILINE)
     if len(file_markers) != 2 * len(headers):
         raise PatchProposalError("Every file diff must have exactly one old/new path marker pair")
     for index, (old_path, new_path) in enumerate(headers):
