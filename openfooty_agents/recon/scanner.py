@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import subprocess
 from typing import Any
+from urllib.parse import urlsplit
 
 EXCLUDED_DIRS = {
     ".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__",
@@ -72,6 +73,31 @@ def _category(path: str) -> str:
         return "data_or_assets"
     return "other"
 
+
+
+
+def _origin_repository(root: Path) -> str:
+    """Return owner/repo for a GitHub origin without retaining URL credentials."""
+    remote = _git(root, "remote", "get-url", "origin")
+    if not remote:
+        return ""
+    if remote.startswith("git@github.com:"):
+        path = remote.split(":", 1)[1]
+        host = "github.com"
+    else:
+        parsed = urlsplit(remote)
+        host = (parsed.hostname or "").lower()
+        path = parsed.path.lstrip("/")
+    if host != "github.com":
+        return ""
+    path = path.removesuffix(".git").strip("/")
+    parts = path.split("/")
+    if len(parts) != 2 or any(
+        not part or part in {".", ".."} or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-" for ch in part)
+        for part in parts
+    ):
+        return ""
+    return "/".join(parts)
 
 def scan_repository(root: str | Path) -> dict[str, Any]:
     """Return a bounded, secret-safe structural report without executing code."""
@@ -138,6 +164,7 @@ def scan_repository(root: str | Path) -> dict[str, Any]:
     report: dict[str, Any] = {
         "schema_version": 1,
         "repository_root_name": base.name,
+        "repository": _origin_repository(base),
         "git": {
             "head_sha": _git(base, "rev-parse", "HEAD"),
             "branch": _git(base, "branch", "--show-current"),
