@@ -145,7 +145,16 @@ def generate(
     if name in DISABLED_PROVIDERS:
         raise ProviderError(name, FailureKind.CONFIGURATION)
     selected = config or load_provider_config(name)
-    if selected.provider != name or selected.zero_cost_confirmed is not True or name in DISABLED_PROVIDERS:
+    confirmation_name = ZERO_COST_CONFIRMATION_ENV.get(name)
+    # Re-check at the final call boundary so a manually constructed config
+    # cannot bypass the explicit owner zero-cost attestation.
+    if (
+        selected.provider != name
+        or selected.zero_cost_confirmed is not True
+        or not confirmation_name
+        or os.environ.get(confirmation_name, "").strip().lower() != "true"
+        or name in DISABLED_PROVIDERS
+    ):
         raise ProviderError(name, FailureKind.CONFIGURATION)
     if not isinstance(prompt, str) or not prompt.strip():
         raise ProviderError(name, FailureKind.INVALID_OUTPUT)
