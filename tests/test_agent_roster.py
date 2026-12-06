@@ -44,7 +44,7 @@ class AgentRosterConfigTests(unittest.TestCase):
             ["gemini-4-live", "gemini-3.8-live-extended-thinking", "gemini-3.8-live"],
         )
         self.assertIn("code-generation fallback", live["not_for"])
-        self.assertIn("concurrent session quotas", live["quota_policy"])
+        self.assertIn("65,000 TPM", live["quota_policy"])
 
     def test_cost_policy_forbids_paid_fallbacks(self):
         policy = self.data["cost_policy"]
