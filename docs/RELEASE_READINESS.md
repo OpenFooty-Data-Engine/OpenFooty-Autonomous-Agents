@@ -163,3 +163,13 @@ The monitor needs central `GITHUB_TOKEN` permissions `contents: read` and
 `issues: write`. It does not require target repository tokens or model API
 keys. Alert issues use the `[Agent Alert]` title prefix, so they are not
 accepted by the task-intake workflow, which only accepts `[Agent Task]`.
+
+## Actions-minute protection
+
+To avoid paying for two scheduled runners every 30 minutes, the health monitor's
+scheduled job runs only while production dispatch is disabled. Once
+`OPENFOOTY_PRODUCTION_DISPATCH_ENABLED=true`, task-alert synchronization runs
+inside the coordinator job instead. The separate monitor workflow remains
+available for manual runs and failed/timed-out/cancelled coordinator workflow
+alerts. The coordinator job has `issues: write` only for central alert issues;
+that token is never passed to the isolated worker.
