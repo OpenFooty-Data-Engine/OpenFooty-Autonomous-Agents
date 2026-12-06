@@ -1,0 +1,77 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from openfooty_agents.coordinator.ledger import (
+    LedgerSnapshot, claim_task, checkpoint_claim, decode_snapshot,
+    encode_snapshot, finish_task, recover_expired_claims,
+)
+from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+
+
+NOW = datetime(2026, 12, 6, 9, 0, tzinfo=timezone.utc)
+
+
+def task(task_id="task-1", max_attempts=3):
+    item = WorkItem("item-1", "Implement isolated change", ("src/example.py",),
+                    ("Focused tests pass",))
+    return Task(task_id, "OpenFooty-Data-Engine/football-prediction-app",
+                "Example task", 1, (item,), ("Acceptance criteria pass",),
+                max_attempts=max_attempts)
+
+
+class TaskLedgerTests(unittest.TestCase):
+    def test_claim_checkpoint_and_complete(self):
+        snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 300)
+        self.assertEqual(snapshot.tasks[0].status, TaskStatus.RUNNING)
+        snapshot = checkpoint_claim(snapshot, "task-1", "agent-a",
+                                    "tests passed at exact SHA", NOW + timedelta(seconds=10))
+        self.assertEqual(snapshot.tasks[0].checkpoint, "tests passed at exact SHA")
+        snapshot = finish_task(snapshot, "task-1", "agent-a",
+                               NOW + timedelta(seconds=20), True)
+        self.assertEqual(snapshot.tasks[0].status, TaskStatus.COMPLETED)
+        self.assertEqual(snapshot.claims, ())
+
+    def test_active_claim_cannot_be_stolen(self):
+        snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 300)
+        with self.assertRaises(ValueError):
+            claim_task(snapshot, "task-1", "agent-b", NOW + timedelta(seconds=20), 300)
+
+    def test_expired_claim_is_recovered_and_can_be_reclaimed(self):
+        snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 30)
+        recovered = recover_expired_claims(snapshot, NOW + timedelta(seconds=31))
+        self.assertEqual(recovered.tasks[0].status, TaskStatus.QUEUED)
+        self.assertEqual(recovered.tasks[0].attempts, 1)
+        self.assertEqual(recovered.claims, ())
+        reclaimed = claim_task(recovered, "task-1", "agent-b",
+                               NOW + timedelta(seconds=32), 30)
+        self.assertEqual(reclaimed.tasks[0].owner, "agent-b")
+
+    def test_expired_claim_exhausts_retry_budget(self):
+        initial = task(max_attempts=1)
+        snapshot = claim_task(LedgerSnapshot((initial,)), "task-1", "agent-a", NOW, 10)
+        recovered = recover_expired_claims(snapshot, NOW + timedelta(seconds=11))
+        self.assertEqual(recovered.tasks[0].status, TaskStatus.FAILED)
+        self.assertEqual(recovered.tasks[0].attempts, 1)
+
+    def test_expired_owner_cannot_checkpoint_or_complete(self):
+        snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 10)
+        late = NOW + timedelta(seconds=11)
+        with self.assertRaises(ValueError):
+            checkpoint_claim(snapshot, "task-1", "agent-a", "late checkpoint", late)
+        with self.assertRaises(ValueError):
+            finish_task(snapshot, "task-1", "agent-a", late, True)
+
+    def test_ledger_round_trip_is_deterministic(self):
+        snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 300)
+        encoded = encode_snapshot(snapshot)
+        self.assertEqual(encode_snapshot(decode_snapshot(encoded)), encoded)
+
+    def test_malformed_or_unsupported_ledger_is_rejected(self):
+        with self.assertRaises(ValueError):
+            decode_snapshot("{bad json")
+        with self.assertRaises(ValueError):
+            decode_snapshot('{"version":99,"tasks":[],"claims":[]}')
+
+
+if __name__ == "__main__":
+    unittest.main()
