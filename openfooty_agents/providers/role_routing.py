@@ -12,9 +12,9 @@ from openfooty_agents.contracts.role_contract import Role
 # These are provider preferences, not a guarantee of current free quota.
 # Each account/model must pass the runtime free-tier and quota checks.
 ROLE_PROVIDER_ORDER: dict[Role, tuple[str, ...]] = {
-    Role.ENGINEERING: ("nvidia", "groq", "gemini", "cloudflare", "zai"),
-    Role.EVIDENCE_REVIEW: ("gemini", "groq", "nvidia", "cloudflare", "zai"),
-    Role.AUDITOR: ("cloudflare", "gemini", "nvidia", "groq", "zai"),
+    Role.ENGINEERING: ("nvidia", "groq", "gemini", "cloudflare"),
+    Role.EVIDENCE_REVIEW: ("gemini", "groq", "nvidia", "cloudflare"),
+    Role.AUDITOR: ("cloudflare", "gemini", "nvidia", "groq"),
 }
 
 

@@ -4,11 +4,11 @@ The runtime contains stdlib HTTP adapters for the following provider APIs:
 
 | Provider API | Required GitHub Actions secrets/config | Protocol | $0 fleet status |
 |---|---|---|---|
-| Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini generateContent | Eligible only when the selected model/account is on its free tier |
-| Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL` | Workers AI run | Eligible only within the account's free allowance |
-| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | OpenAI-compatible chat completions | Eligible only for a free NIM/API allowance |
-| Groq | `GROQ_API_KEY`, `GROQ_MODEL` | OpenAI-compatible chat completions | Eligible only within the selected model's free limits |
-| Z.ai | `ZAI_API_KEY`, `ZAI_MODEL` | OpenAI-compatible chat completions | Disabled unless a genuinely free account/model allowance is verified |
+| Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ZERO_COST_CONFIRMED=true` | Gemini generateContent | Eligible only when the selected model/account is on its free tier |
+| Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL`, `CLOUDFLARE_ZERO_COST_CONFIRMED=true` | Workers AI run | Eligible only within the account's free allowance |
+| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Eligible only for a free NIM/API allowance |
+| Groq | `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Eligible only within the selected model's free limits |
+| Z.ai | Not configured | OpenAI-compatible chat completions | **Disabled: no verified $0 entitlement** |
 | Kimi direct API | `KIMI_API_KEY`, `KIMI_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
 | DeepSeek direct API | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
 
@@ -40,7 +40,7 @@ exhaustion instead of spending money.
 
 - Keep credentials only in the private central repository's GitHub Actions
   secret store; never commit values.
-- Missing credentials disable that provider.
+- Missing credentials or a missing `*_ZERO_COST_CONFIRMED=true` flag disable that provider.
 - A 429/quota exhaustion skips the provider until its documented reset.
 - Authentication/permission failures raise a configuration alert.
 - Transient transport/server failures may receive bounded retries.
@@ -48,3 +48,23 @@ exhaustion instead of spending money.
 - Preserve at least 15% quota headroom where the provider exposes enough data.
 
 No API keys are required until the repository is ready for credential setup.
+
+
+## Consolidated setup checklist (only when ready)
+
+For each provider that you have independently confirmed cannot incur charges,
+add its key, model ID and matching confirmation flag to GitHub Actions secrets:
+
+| Provider | Credential/config names | Required zero-cost confirmation |
+|---|---|---|
+| Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` | `GEMINI_ZERO_COST_CONFIRMED=true` |
+| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | `NVIDIA_ZERO_COST_CONFIRMED=true` |
+| Groq | `GROQ_API_KEY`, `GROQ_MODEL` | `GROQ_ZERO_COST_CONFIRMED=true` |
+| Cloudflare | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL` | `CLOUDFLARE_ZERO_COST_CONFIRMED=true` |
+
+The confirmation flag is an explicit owner attestation, not an automated
+provider billing guarantee. Set it only after confirming that billing is
+disabled or paid overages cannot occur for that account/model. If that cannot
+be guaranteed, leave the flag absent. Missing flags fail closed. Do not add
+direct Kimi, DeepSeek or Z.ai credentials for this fleet. No API keys or
+confirmation flags are required during the current development phase.
