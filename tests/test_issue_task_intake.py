@@ -63,6 +63,12 @@ class IssueTaskIntakeTests(unittest.TestCase):
         task = parse_issue_task(body)
         self.assertEqual(task.repository, "OpenFooty-Data-Engine/OpenFooty-Data-Engine")
 
+    def test_rejects_issue_author_without_repository_access(self):
+        malformed = event()
+        malformed["issue"]["author_association"] = "NONE"
+        with self.assertRaises(ValueError):
+            parse_issue_task(malformed)
+
     def test_rejects_issue_event_from_non_central_repository(self):
         malformed = event()
         malformed["repository"]["full_name"] = "fork/agent-repo"
