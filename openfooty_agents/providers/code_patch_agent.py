@@ -66,6 +66,7 @@ def generate_code_patch_proposal(
     *,
     providers: Sequence[str],
     title: str,
+    task: str = "engineering",
     acceptance_criteria: Sequence[str],
     allowed_paths: Sequence[str],
     source_files: Mapping[str, str],
@@ -81,7 +82,7 @@ def generate_code_patch_proposal(
     )
     from openfooty_agents.providers.http_adapters import generate_with_fallback
 
-    response = generate_with_fallback(tuple(providers), prompt)
+    response = generate_with_fallback(tuple(providers), prompt, task=task)
     try:
         return parse_patch_proposal(response.text, allowed_paths)
     except PatchProposalError:
@@ -99,9 +100,19 @@ def generate_code_patch_proposal_for_role(
     """Generate a scoped patch using the role's configured provider preference."""
     from openfooty_agents.providers.role_routing import providers_for_role
 
+    task_by_role = {
+        "engineering": "engineering",
+        "evidence_review": "evidence_review",
+        "auditor": "evidence_review",
+    }
+    normalized_role = str(role).strip().lower()
+    task = task_by_role.get(normalized_role)
+    if task is None:
+        raise ValueError("This role has no configured Gemini task profile")
     return generate_code_patch_proposal(
         providers=providers_for_role(role),
         title=title,
+        task=task,
         acceptance_criteria=acceptance_criteria,
         allowed_paths=allowed_paths,
         source_files=source_files,
