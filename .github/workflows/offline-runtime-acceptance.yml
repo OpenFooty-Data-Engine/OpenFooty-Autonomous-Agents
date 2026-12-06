@@ -60,4 +60,6 @@ jobs:
       - name: Build disposable patch worker image
         run: docker build --pull --file .github/isolated-worker.Dockerfile --tag openfooty-agent-executor:ci .
       - name: Exercise real no-network Docker patch execution
+        env:
+          PYTHONPATH: ${{ github.workspace }}
         run: python scripts/isolated_worker_smoke.py
