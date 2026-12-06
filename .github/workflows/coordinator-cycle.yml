@@ -35,9 +35,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python -m openfooty_agents.coordinator.production_cycle --check-queued
+      - name: Set up cached Docker builder
+        if: steps.queue.outputs.needs_executor == 'true'
+        uses: docker/setup-buildx-action@v3
       - name: Build disposable isolated executor only when needed
         if: steps.queue.outputs.needs_executor == 'true'
-        run: docker build --pull --file .github/isolated-worker.Dockerfile --tag openfooty-agent-executor:runtime .
+        run: |
+          docker buildx build --pull --load \
+            --cache-from type=gha \
+            --cache-to type=gha,mode=max \
+            --file .github/isolated-worker.Dockerfile \
+            --tag openfooty-agent-executor:runtime .
       - name: Reconcile reviews, scan and process up to five task attempts
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
