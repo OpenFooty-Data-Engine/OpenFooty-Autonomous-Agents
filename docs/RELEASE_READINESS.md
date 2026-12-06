@@ -2,11 +2,11 @@
 
 ## Current release decision
 
-**Status: integration foundation merged; autonomous production activation is blocked.**
+**Status: controlled production pilot implemented; activation remains blocked on owner configuration and live acceptance.**
 
-The main branch contains the dispatcher, durable ledger interfaces, lease heartbeat, provider adapters, patch validation, guarded patch execution, PR publisher, bounded repair planner, and exact-head GitHub evidence reader. The repository's unit-test workflow and provider preflight workflow are present.
+The main branch now connects issue intake, a durable GitHub Contents ledger, repository reconnaissance, role-based provider routing, patch generation, credential-free isolated Docker execution, PR publication, exact-head evidence reconciliation, and automated health alerts. The coordinator workflow is gated and processes up to five task attempts sequentially per run, with a four-hour workflow timeout. The target dependency image and target-specific trusted test commands are now prepared for both approved repositories.
 
-These components are policy/runtime building blocks, not a deployed service. In particular, no production workflow currently connects task intake to provider execution, isolated patch execution, publication, independent review, and final ledger settlement. Do not report agents as running or tasks as autonomously completed until the controlled end-to-end acceptance test below passes.
+This is an integrated, tested pilot implementation, not proof of successful live provider execution or an activated autonomous service. Do not report agents as running or tasks as autonomously completed until the owner configures the trusted auditor and credentials, then the controlled end-to-end acceptance test below passes.
 
 ## Seven defined agent seats
 
@@ -23,12 +23,12 @@ A roster entry is a role definition and routing preference, not proof that an ag
 
 ## Mandatory blockers before live activation
 
-1. **Runtime orchestration:** `production_cycle.py` and the disabled-by-default `coordinator-cycle.yml` now connect the durable ledger, review reconciliation, target reconnaissance, role-based provider routing, patch validation, isolated execution, PR publication, and review checkpoint settlement. A run processes up to five task attempts sequentially with a four-hour hard workflow timeout; each individual cycle dispatches at most one task. Intake and coordinator workflows share one ledger concurrency group. The real provider/PR lifecycle still needs controlled live acceptance.
+1. **Runtime orchestration:** `production_cycle.py` and the disabled-by-default `coordinator-cycle.yml` connect the durable ledger, review reconciliation, target reconnaissance, role-based provider routing, patch validation, isolated execution, PR publication, and review checkpoint settlement. Each internal cycle dispatches at most one task; one workflow run processes up to five cycles sequentially. Intake and coordinator workflows share one ledger concurrency group. The real provider/PR lifecycle still needs controlled live acceptance.
 2. **Execution isolation:** `isolated_worker.py` now launches the patch executor in a disposable Docker container with no network, no credentials, a read-only root, bounded resources, and a writable checkout mount. A real Docker smoke test applies a patch and runs a trusted test successfully. The Docker host and image build remain part of the trusted runner boundary.
 3. **Credential separation:** the central workflow token writes only the central ledger; a separate read token clones targets and reads PR evidence; a separate publisher token creates reviewable PRs; provider keys remain in the host coordinator. No host environment variables or credentials are passed into the isolated container.
 4. **Trusted review identities:** configure the independent auditor allowlist in `OPENFOOTY_RUNTIME_POLICY_JSON`. A roster label or self-reported review is not an approval.
 5. **Free-tier verification:** confirm exact provider, model, region, account entitlement, quota, and overage controls before enabling a provider. Keep maximum spend at USD 0. A configured key alone does not prove a free entitlement. If none is verified, the system must remain paused.
-6. **Target repository policy:** configure `OPENFOOTY_RUNTIME_POLICY_JSON` with each target's required check names and trusted test command arrays; verify branch protections and GitHub App permissions. Test commands must come from owner-controlled policy, never task text or model output. The base worker includes Python, Git and pytest; any additional project dependencies must be supplied through a separately reviewed, credential-free dependency image/bundle before live execution. Keep existing project workflows enabled during migration.
+6. **Target repository policy:** the reviewed template `config/runtime_policy.example.json` now records the observed CI check names and trusted test commands for both approved target repositories. The isolated worker image preinstalls the dependency sets used by those projects' CI: the app's Python requirements and the data engine's pytest/Ruff tooling. The owner must replace the auditor placeholder, review the commands, and publish the JSON as `OPENFOOTY_RUNTIME_POLICY_JSON`. Test commands come only from this owner-controlled variable, never task text or model output. Keep existing project workflows enabled during migration.
 7. **Operational monitoring:** `agent-health-monitor.yml` now checks the ledger every 30 minutes and creates/updates central GitHub issues for blocked tasks, exhausted retries and expired leases. It also opens an issue when the coordinator workflow fails (including ledger conflicts or provider/runtime errors). Task alerts close when the task is no longer in an alert state; a human-closed alert is treated as acknowledged and is not reopened automatically. Stale review checkpoints and repair-child lineage still need richer timestamps/monitoring.
 
 ## Offline lifecycle integration coverage
@@ -173,3 +173,24 @@ inside the coordinator job instead. The separate monitor workflow remains
 available for manual runs and failed/timed-out/cancelled coordinator workflow
 alerts. The coordinator job has `issues: write` only for central alert issues;
 that token is never passed to the isolated worker.
+
+## Target runtime preparation completed
+
+The current target CI configurations were inspected read-only. The policy
+template records these exact check names and commands:
+
+- `OpenFooty-Data-Engine/football-prediction-app`: required check
+  `Python 3.11 checks`; compileall, unittest discovery, and the existing
+  deployment smoke check.
+- `OpenFooty-Data-Engine/OpenFooty-Data-Engine`: required check `test`;
+  pytest and Ruff.
+
+The disposable worker image installs the dependencies required by these
+commands before the container starts. Patch execution still runs with
+`--network none`; no package installation occurs inside the worker. The
+policy template is illustrative until the owner replaces the auditor login
+placeholder and installs it as the repository Actions variable.
+
+A coordinator queue-precheck output escaping defect was also corrected so
+GitHub Actions receives actual newline-delimited `GITHUB_OUTPUT` values and
+can conditionally build the executor image when work is queued.
