@@ -149,6 +149,7 @@ class OfflineRuntimeAcceptanceTests(unittest.TestCase):
                 execution = execute_patch_in_checkout(
                     proposal,
                     checkout=checkout,
+                    expected_base_sha=base_sha,
                     allowed_paths=("sample.py",),
                     trusted_test_commands=(("python", "-B", "-m", "unittest", "discover", "-s", ".", "-p", "test_sample.py", "-v"),),
                     command_timeout_seconds=30,
