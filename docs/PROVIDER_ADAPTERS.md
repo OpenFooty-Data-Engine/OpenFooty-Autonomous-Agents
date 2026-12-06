@@ -1,48 +1,48 @@
-# Provider adapters and agent assignments
+# Provider adapters and $0 model policy
 
-The runtime has stdlib HTTP adapters for the following provider families:
+The runtime contains stdlib HTTP adapters for the following provider APIs:
 
-| Provider | Required GitHub Actions secrets/config | Protocol |
-|---|---|---|
-| Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini generateContent |
-| Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL` | Workers AI run |
-| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | OpenAI-compatible chat completions |
-| Groq | `GROQ_API_KEY`, `GROQ_MODEL` | OpenAI-compatible chat completions |
-| Z.ai | `ZAI_API_KEY`, `ZAI_MODEL` | OpenAI-compatible chat completions |
-| Kimi (Moonshot AI) | `KIMI_API_KEY`, `KIMI_MODEL` | OpenAI-compatible chat completions |
-| DeepSeek | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | OpenAI-compatible chat completions |
+| Provider API | Required GitHub Actions secrets/config | Protocol | $0 fleet status |
+|---|---|---|---|
+| Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini generateContent | Eligible only when the selected model/account is on its free tier |
+| Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL` | Workers AI run | Eligible only within the account's free allowance |
+| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | OpenAI-compatible chat completions | Eligible only for a free NIM/API allowance |
+| Groq | `GROQ_API_KEY`, `GROQ_MODEL` | OpenAI-compatible chat completions | Eligible only within the selected model's free limits |
+| Z.ai | `ZAI_API_KEY`, `ZAI_MODEL` | OpenAI-compatible chat completions | Disabled unless a genuinely free account/model allowance is verified |
+| Kimi direct API | `KIMI_API_KEY`, `KIMI_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
+| DeepSeek direct API | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
 
-Default API bases: Kimi `https://api.moonshot.ai/v1`; DeepSeek
-`https://api.deepseek.com`. Optional endpoint overrides are supported using
-`KIMI_BASE_URL` and `DEEPSEEK_BASE_URL`, like the existing OpenAI-compatible
-providers.
+Kimi and DeepSeek are model families as well as API brands. We may use those
+model families later if they are served through a provider with a verified,
+usable free-tier allowance. That host must be configured as the provider; do
+not use the Kimi or DeepSeek direct API keys for the $0 fleet.
 
-## Role-specific assignment
+## Role-specific routing
 
-The default role preference lists are defined in
-`openfooty_agents/providers/role_routing.py`:
+The production preference lists are in
+`openfooty_agents/providers/role_routing.py`. They intentionally exclude
+Kimi and DeepSeek direct API endpoints:
 
-- **Engineering agents:** DeepSeek first, Kimi second; then Groq, Gemini,
-  Cloudflare, NVIDIA and Z.ai.
-- **Evidence-review agents:** Kimi first, Gemini second, DeepSeek third; then
-  the remaining configured providers.
-- **Independent auditor:** Gemini first, Kimi second, DeepSeek third; then
-  the remaining configured providers.
+- **Engineering:** NVIDIA, Groq, Gemini, Cloudflare, Z.ai.
+- **Evidence review:** Gemini, Groq, NVIDIA, Cloudflare, Z.ai.
+- **Independent auditor:** Cloudflare, Gemini, NVIDIA, Groq, Z.ai.
 
-This keeps the auditor's first-choice provider distinct from the engineering
-agent's default and gives evidence review a Kimi-first route. The lists are
-preferences only; availability and quota are checked at runtime. A configured
-provider is not assumed free or unlimited. Unknown roles fail closed.
+These are candidate preferences, not proof that a particular model/account is
+currently free. Before a provider is enabled, verify its account entitlement,
+the exact model's free-tier status, and the quota. The fleet must never use
+paid overages, paid fallbacks, automatic upgrades, or billing-triggering
+retries. If no free provider is available, pause the task and report quota
+exhaustion instead of spending money.
 
-## Quota and safety policy
+## Credentials and quota safety
 
-Adapters perform one request and do not silently retry. The coordinator treats
-429 as quota exhaustion and moves to the next configured provider; never assume
-a free plan is unlimited. A 401/403 blocks for operator diagnosis, transient
-transport/server failures may receive bounded retries, and safety refusals must
-not be routed around.
+- Keep credentials only in the private central repository's GitHub Actions
+  secret store; never commit values.
+- Missing credentials disable that provider.
+- A 429/quota exhaustion skips the provider until its documented reset.
+- Authentication/permission failures raise a configuration alert.
+- Transient transport/server failures may receive bounded retries.
+- Safety refusals are terminal and must not be routed around.
+- Preserve at least 15% quota headroom where the provider exposes enough data.
 
-Never commit secret values. Store credentials only in the private central
-repository's GitHub Actions secret store. Before enabling either provider,
-verify current account eligibility, model availability and quota in that
-provider's own console. These adapters do not guarantee free usage or access.
+No API keys are required until the repository is ready for credential setup.
