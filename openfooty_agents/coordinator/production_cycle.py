@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime, timezone
-import sys
 import json
+import sys
 import os
 from pathlib import Path
 import subprocess
@@ -190,12 +190,12 @@ def _build_reconnaissance_context(report: dict[str, Any], *, expected_scan_id: s
 class ProductionExecutor:
     """Generate a scoped patch, execute it in Docker, and publish a review PR."""
 
-    def __init__(self, *, read_token: str, publisher_token: str, runtime_policy: str, image: str, reconnaissance_reports: dict[str, Any]):
+    def __init__(self, *, read_token: str, publisher_token: str, runtime_policy: str, image: str, reconnaissance_reports: dict[str, Any] | None = None):
         self.read_token = read_token
         self.publisher_token = publisher_token
         self.runtime_policy_raw = runtime_policy
         self.image = image
-        self.reconnaissance_reports = reconnaissance_reports
+        self.reconnaissance_reports = reconnaissance_reports if reconnaissance_reports is not None else {}
 
     def __call__(self, task) -> ExecutionOutcome:
         try:
