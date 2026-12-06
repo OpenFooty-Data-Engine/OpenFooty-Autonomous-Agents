@@ -31,6 +31,21 @@ A roster entry is a role definition and routing preference, not proof that an ag
 6. **Target repository policy:** verify approved repository allowlists, branch protections, required checks, GitHub App permissions, and secret environments in each target repository. Keep existing project workflows enabled during migration.
 7. **Operational monitoring:** add alerts for expired leases, ledger conflicts, quota pauses, failed repair children, stale PR evidence, and stalled tasks. Human escalation must be available.
 
+## Offline lifecycle integration coverage
+
+The network-restricted test suite now includes
+`tests/test_controlled_offline_lifecycle.py`. It exercises one complete
+control-plane lifecycle using deterministic fakes: strict task intake, fresh
+commit-bound reconnaissance, one-task dispatch, a durable awaiting-review
+checkpoint, and final settlement only after required checks and an independent
+auditor approval match the exact PR head. It also asserts that a published PR
+is not regenerated while review is pending.
+
+This is stronger integration coverage than isolated unit tests, but it does
+not prove provider connectivity, real GitHub publication, trusted identity
+configuration, or OS-level worker isolation. Those remain mandatory production
+activation gates below.
+
 ## Controlled end-to-end acceptance test
 
 Activation requires a deliberately harmless test task in a disposable test repository or dedicated test branch. The evidence packet must include:
