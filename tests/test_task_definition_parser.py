@@ -32,6 +32,14 @@ class TaskDefinitionParserTests(unittest.TestCase):
         self.assertEqual(task.reconnaissance_sha, "")
         self.assertEqual(task.reconnaissance_base_sha, "")
 
+    def test_accepts_task_role_but_rejects_auditor_seat(self):
+        payload = {**valid_payload(), "role": "data_validation"}
+        task = parse_task_definition(json.dumps(payload))
+        self.assertEqual(task.role, "data_validation")
+        payload["role"] = "auditor"
+        with self.assertRaisesRegex(ValueError, "auditor"):
+            parse_task_definition(json.dumps(payload))
+
     def test_rejects_unknown_execution_and_credential_fields(self):
         for key, value in (
             ("status", "running"),
