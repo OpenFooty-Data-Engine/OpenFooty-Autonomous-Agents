@@ -1,0 +1,76 @@
+name: Agent task
+description: Queue a bounded task for the OpenFooty autonomous agents
+title: "[Agent Task] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Submit one task or a small group of independent work items.
+        Tasks are queued only; this form does not start production agents.
+        Do not include API keys, passwords, tokens, or private data.
+  - type: dropdown
+    id: repository
+    attributes:
+      label: Target repository
+      options:
+        - OpenFooty-Data-Engine/football-prediction-app
+        - OpenFooty-Data-Engine/OpenFooty-Data-Engine
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - "1"
+        - "2"
+        - "3"
+        - "4"
+    validations:
+      required: true
+  - type: textarea
+    id: work_items
+    attributes:
+      label: Work items (JSON array)
+      description: |
+        Each object must have item_id, title, paths (array), and
+        acceptance_criteria (array). Use repository-relative paths.
+      render: json
+      placeholder: |
+        [
+          {
+            "item_id": "inspect",
+            "title": "Inspect one module",
+            "paths": ["src/example.py"],
+            "acceptance_criteria": ["Focused tests pass"]
+          }
+        ]
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Task acceptance criteria
+      description: Enter one criterion per line.
+      placeholder: |
+        No unapproved files changed
+        Focused tests pass
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies (optional)
+      description: Enter existing task IDs, one per line, if any.
+    validations:
+      required: false
+  - type: dropdown
+    id: max_attempts
+    attributes:
+      label: Maximum attempts
+      options:
+        - "3"
+        - "2"
+        - "1"
+    validations:
+      required: true
