@@ -79,6 +79,7 @@ def parse_issue_task(event: dict):
     fields = _sections(body)
     required = {
         "Target repository",
+        "Agent seat",
         "Priority",
         "Work items (JSON array)",
         "Task acceptance criteria",
@@ -96,6 +97,7 @@ def parse_issue_task(event: dict):
     payload = {
         "task_id": f"issue-{number}",
         "repository": fields["Target repository"].strip(),
+        "role": fields["Agent seat"].strip(),
         "title": title[len("[Agent Task] "):].strip(),
         "priority": priority,
         "work_items": _json_array(fields["Work items (JSON array)"]),
