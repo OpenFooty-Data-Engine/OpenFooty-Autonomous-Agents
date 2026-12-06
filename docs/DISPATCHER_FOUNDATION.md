@@ -24,8 +24,32 @@ can be enabled.
 The worker must run in the central private repository with the shared
 `openfooty-central-task-ledger` concurrency group and
 `cancel-in-progress: false`. A worker run should use a lease longer than the
-provider request timeout. Long-running execution will need a lease heartbeat
-before it is enabled.
+provider request timeout. Long-running execution is wrapped by a CAS-backed lease heartbeat. The worker
+renews only the same owner's still-live claim, reloads before each write, and
+persists against the exact blob SHA. Heartbeat failures, conflicts, ownership
+loss and lease expiry prevent settlement. The heartbeat thread is stopped and
+joined before final settlement. The production workflow must still serialize
+ledger writers; the heartbeat is not itself a production scheduler.
 
 Tests cover success, bounded transient retry, quota blocking, missing
 reconnaissance and secret-safe exception handling.
+
+
+## Mandatory completion evidence gate
+
+A successful executor boolean is not sufficient to settle a task. The worker
+now requires a `CompletionEvidence` packet validated by
+`openfooty_agents.coordinator.completion`. It must bind the PR to the approved
+repository and exact head SHA, prove the published Git tree equals the tested
+tree, show every required check completed successfully on that exact head,
+and include an approval from an independent auditor reviewing the same SHA.
+Draft PRs, stale checks/reviews, missing evidence and required-but-missing owner
+sign-off are rejected. Invalid success claims become bounded invalid-output
+failures and are requeued or failed according to the task retry budget.
+
+This gate verifies supplied evidence; a production monitor must retrieve the
+PR, commit tree, check runs and review from GitHub itself. Never trust model
+narrative or a manually typed "tests passed" claim as evidence.
+
+
+The integrated runtime combines CAS lease-heartbeat renewal and the exact-PR completion evidence gate in the same dispatcher lifecycle. The heartbeat is stopped and joined before the completion evidence is evaluated and before the ledger is settled.
