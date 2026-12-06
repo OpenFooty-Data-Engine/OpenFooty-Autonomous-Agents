@@ -22,6 +22,7 @@ WORK_ITEMS = """[
 def event(body=None, title="[Agent Task] Audit provider routing", number=51):
     return {
         "action": "opened",
+        "repository": {"full_name": "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"},
         "issue": {
             "number": number,
             "title": title,
@@ -60,6 +61,12 @@ class IssueTaskIntakeTests(unittest.TestCase):
         )
         task = parse_issue_task(body)
         self.assertEqual(task.repository, "OpenFooty-Data-Engine/OpenFooty-Data-Engine")
+
+    def test_rejects_issue_event_from_non_central_repository(self):
+        malformed = event()
+        malformed["repository"]["full_name"] = "fork/agent-repo"
+        with self.assertRaises(ValueError):
+            parse_issue_task(malformed)
 
     def test_rejects_non_task_issue_and_invalid_sections(self):
         with self.assertRaises(ValueError):
