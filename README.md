@@ -40,6 +40,15 @@ independent auditor must approve that exact SHA. Draft PRs, stale evidence and
 missing required owner sign-off block completion. See
 `openfooty_agents.coordinator.completion`.
 
+## Bounded automatic recovery
+
+Transient and invalid-output failures are retried within a finite task budget.
+After an exhausted test failure, the dispatcher can enqueue one deterministic
+repair child limited to the original path allowlist. It requires fresh
+reconnaissance and cannot recursively create more repair tasks. Quota,
+configuration, permission, refusal and unknown failures pause/escalate instead
+of looping. See [Failure recovery](docs/FAILURE_RECOVERY.md).
+
 ## Migration safety
 
 Migration is staged. Existing project workflows remain enabled until their central replacements have been integrated and validated in each project repository. Do not delete or disable an existing workflow merely because a copy exists here.
