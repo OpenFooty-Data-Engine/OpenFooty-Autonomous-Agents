@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from openfooty_agents.providers.gemini_model_router import (
-    QuotaLedger, choose_gemini_model, configured_free_models,
+    GitHubQuotaLedger, QuotaLedger, choose_gemini_model, configured_free_models,
     generate_gemini_with_model_fallback, TASK_MODEL_ORDER,
 )
 from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
@@ -57,6 +57,29 @@ class GeminiModelRouterTests(unittest.TestCase):
                     "live_audio", "prompt", ledger=QuotaLedger(Path(directory) / "quota.json"),
                     free_models=("gemini-3.8-live-extended-thinking",),
                 )
+
+
+    def test_github_quota_ledger_uses_compare_and_swap_and_merges_existing_models(self):
+        import base64
+        import json
+        ledger = GitHubQuotaLedger(token="test-token")
+        existing = {"gemini-3.8-flash": "2026-12-07T08:00:00+00:00"}
+        encoded = base64.b64encode(json.dumps(existing).encode()).decode()
+        with patch.object(
+            ledger, "_request",
+            side_effect=[
+                {"sha": "old-sha", "content": encoded},
+                {"content": {"sha": "new-sha"}},
+            ],
+        ) as request:
+            ledger._write({"gemini-3.1-flash-lite": "2026-12-07T09:00:00+00:00"})
+        self.assertEqual(request.call_args_list[0].args, ("GET",))
+        method, body = request.call_args_list[1].args
+        self.assertEqual(method, "PUT")
+        self.assertEqual(body["sha"], "old-sha")
+        self.assertEqual(body["branch"], "agent-ledger")
+        merged = json.loads(base64.b64decode(body["content"]).decode())
+        self.assertEqual(set(merged), {"gemini-3.8-flash", "gemini-3.1-flash-lite"})
 
     def test_generation_falls_back_after_quota_exhaustion(self):
         with tempfile.TemporaryDirectory() as directory:
