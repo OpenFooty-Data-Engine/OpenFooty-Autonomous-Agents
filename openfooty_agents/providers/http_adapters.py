@@ -167,8 +167,26 @@ def _extract_text(provider: str, model: str, payload: dict) -> ModelResponse:
             parts = payload["candidates"][0]["content"]["parts"]
             value = "".join(part["text"] for part in parts if isinstance(part, dict) and isinstance(part.get("text"), str))
         elif provider == "cloudflare":
-            result = payload["result"]
-            value = result.get("response") if isinstance(result, dict) else None
+            # Workers AI's model-specific synchronous output for GLM-4.7 Flash
+            # uses the chat-completions shape (id/object/choices/usage) inside
+            # the REST envelope's "result". Older text-generation models use
+            # {"result": {"response": "..."}}; retain that compatible shape too.
+            result = payload.get("result")
+            if isinstance(result, dict):
+                choices = result.get("choices")
+                if isinstance(choices, list) and choices:
+                    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+                    value = message.get("content") if isinstance(message, dict) else None
+                else:
+                    value = result.get("response")
+            else:
+                # Some compatible proxies return an unwrapped chat completion.
+                choices = payload.get("choices")
+                if isinstance(choices, list) and choices:
+                    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+                    value = message.get("content") if isinstance(message, dict) else None
+                else:
+                    value = None
         else:
             value = payload["choices"][0]["message"]["content"]
         if not isinstance(value, str) or not value.strip():
