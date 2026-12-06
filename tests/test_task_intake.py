@@ -82,14 +82,14 @@ class TaskIntakeTests(unittest.TestCase):
 
     def test_partial_chunk_duplicate_is_rejected_without_partial_write(self):
         store = MemoryStore()
-        original = make_task(count=5)
-        enqueue_task(store, original, max_items_per_task=2)
-        # A second bulk request with a new parent ID but an existing generated
-        # child ID is a collision, not permission to append only some chunks.
-        conflicting = make_task(task_id="task-bulk-01", count=1)
+        existing_child = make_task(task_id="task-bulk-01-01", count=1)
+        enqueue_task(store, existing_child)
+        # Only the first child ID exists; intake must reject the whole bulk
+        # submission rather than append the other chunks partially.
+        bulk = make_task(task_id="task-bulk-01", count=5)
         with self.assertRaisesRegex(ValueError, "already exists"):
-            enqueue_task(store, conflicting)
-        self.assertEqual(len(store.snapshot.tasks), 3)
+            enqueue_task(store, bulk, max_items_per_task=2)
+        self.assertEqual(len(store.snapshot.tasks), 1)
         self.assertEqual(store.saves, 1)
 
     def test_rejects_paths_outside_repository_policy(self):
