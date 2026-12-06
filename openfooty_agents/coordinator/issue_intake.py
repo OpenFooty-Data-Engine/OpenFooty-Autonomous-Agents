@@ -64,6 +64,8 @@ def parse_issue_task(event: dict):
     issue = event.get("issue")
     if not isinstance(issue, dict):
         raise ValueError("GitHub issue payload is missing")
+    if issue.get("author_association") not in {"OWNER", "MEMBER", "COLLABORATOR"}:
+        raise ValueError("Only repository owners, members and collaborators may queue tasks")
     number = issue.get("number")
     title = issue.get("title")
     body = issue.get("body")
