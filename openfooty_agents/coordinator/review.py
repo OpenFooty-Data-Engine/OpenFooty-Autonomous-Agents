@@ -238,6 +238,14 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
     return repair
 
 
+def _same_repair_definition(existing: Task, proposed: Task) -> bool:
+    """Compare immutable repair instructions while allowing lifecycle progress."""
+    return all(getattr(existing, field) == getattr(proposed, field) for field in (
+        "task_id", "repository", "title", "priority", "work_items",
+        "acceptance_criteria", "dependencies", "max_attempts", "repair_of", "role",
+    ))
+
+
 def reconcile_review_once(store, evidence_reader: EvidenceReader) -> ReviewReconcileResult:
     """Complete approved tasks or enqueue idempotent, bounded auditor repair work."""
     version = store.load()
@@ -279,7 +287,7 @@ def reconcile_review_once(store, evidence_reader: EvidenceReader) -> ReviewRecon
             try:
                 repair = _build_repair_task(task, checkpoint, evidence, tasks)
                 existing = tasks.get(repair.task_id)
-                if existing is not None and existing != repair:
+                if existing is not None and not _same_repair_definition(existing, repair):
                     raise ValueError("Repair task identity conflicts with existing ledger history")
                 if existing is None:
                     tasks[repair.task_id] = repair
