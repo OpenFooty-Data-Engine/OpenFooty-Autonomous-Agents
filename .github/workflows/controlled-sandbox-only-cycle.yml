@@ -142,7 +142,8 @@ jobs:
               or not task.task_id.startswith("issue-")
               or task.repository != sandbox
               or task.role != "engineering"
-              or task.attempts != 0
+              or task.attempts < 0
+              or task.attempts >= task.max_attempts
               or task.max_attempts < 1
               or task.max_attempts > 3
               or task.dependencies
