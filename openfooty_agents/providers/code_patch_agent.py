@@ -101,13 +101,13 @@ def generate_code_patch_proposal(
             retry_prompt = prompt
             if format_attempt:
                 retry_prompt += (
-                    "\\n\\nYour previous response failed the strict proposal contract. "
+                    "\n\nYour previous response failed the strict proposal contract. "
                     "Return one valid JSON object with exactly summary, patch, tests. "
                     "The patch must contain a complete standard unified diff with "
                     "matching diff --git, ---, and +++ paths. Do not use Markdown fences."
                 )
             try:
-                response = generate_with_fallback((provider,), retry_prompt, task=task)
+                response = generate_with_fallback((provider,), retry_prompt, task=task, max_tokens=8192)
             except ProviderError as exc:
                 if exc.kind in (FailureKind.REFUSAL, FailureKind.UNKNOWN):
                     raise
