@@ -17,16 +17,10 @@ Create a UTF-8 JSON file using only this schema:
       "priority": 2,
       "work_items": [
         {
-          "item_id": "inspect-routing",
-          "title": "Inspect provider routing",
+          "item_id": "sandbox-check",
+          "title": "Extend the sandbox acceptance test",
           "paths": ["tests/test_agent_sandbox.py"],
-          "acceptance_criteria": ["Existing fallback behavior is documented"]
-        },
-        {
-          "item_id": "add-tests",
-          "title": "Add focused regression tests",
-          "paths": ["tests/test_agent_sandbox.py"],
-          "acceptance_criteria": ["Regression tests pass"]
+          "acceptance_criteria": ["The new assertion passes in sandbox-tests"]
         }
       ],
       "acceptance_criteria": [
