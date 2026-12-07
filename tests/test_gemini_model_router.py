@@ -58,6 +58,24 @@ class GeminiModelRouterTests(unittest.TestCase):
         ):
             self.assertNotIn(specialized, configured)
 
+    def test_code_patch_profile_uses_only_gemini_structured_output_models(self):
+        self.assertEqual(
+            TASK_MODEL_ORDER["code_patch"],
+            ("gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+        )
+        choice = choose_gemini_model(
+            "code_patch",
+            {"gemini-3.8-flash", "gemini-3.1-flash-lite", "gemma-4-31b-it"},
+            preferred_model="gemini-3.8-flash",
+        )
+        self.assertEqual(choice.model, "gemini-3.8-flash")
+        choice = choose_gemini_model(
+            "code_patch",
+            {"gemini-3.8-flash", "gemini-3.1-flash-lite", "gemma-4-31b-it"},
+            ledger=type("Cooldown", (), {"unavailable_until": lambda self, model, now=None: True if model == "gemini-3.8-flash" else None})(),
+        )
+        self.assertEqual(choice.model, "gemini-3.1-flash-lite")
+
     def test_gemma4_is_available_as_a_task_specific_fallback(self):
         choice = choose_gemini_model(
             "engineering",
