@@ -42,7 +42,7 @@ Configure these in **Settings → Secrets and variables → Actions → Variable
 - `CLOUDFLARE_MODEL`: exact tested Cloudflare model.
 - `NVIDIA_MODEL`: keep unset until NVIDIA access is fixed.
 
-The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksonader003-ship-it`, and requires owner sign-off for every target task. It currently lists the two football repositories only as examples. Those repositories remain paused and must not be enabled or added to the live runtime policy until the owner explicitly resumes that work.
+The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksonader003-ship-it`, and requires owner sign-off for every target task. It lists the two football repositories as policy examples only. Do not copy that example into the live Actions variable or submit tasks against those repositories while they remain paused. A disposable test repository must first be created, explicitly allowlisted in the runtime, and assigned its own trusted checks.
 
 ## Provider status at the time of this guide
 
@@ -52,19 +52,22 @@ The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksona
 - **Groq, direct Kimi, and direct DeepSeek:** not in the approved provider roster.
 
 
-## Immediate dispatch safety action
+## Dispatch safety state
 
-A scheduled coordinator run on 2026-12-07 entered the coordinator job under the legacy `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` gate. Its queue precheck reported zero ready tasks, skipped Docker executor setup, and recorded no tasks published or attempted. No target repository work occurred in that run. This indicates the legacy dispatch variable is currently enabled.
+The owner confirmed on 2026-12-07 that both repository Actions variables are set to `false`:
 
-Manually set `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` to `false` (or delete it) in [Actions variables settings](https://github.com/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/settings/variables/actions). Leave the new `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED` variable absent or `false`. The coordinator now requires both variables to be exactly `true`, providing a second fail-closed gate, but the legacy variable should still be corrected for clarity and defense in depth.
+- `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED=false`
+- `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED=false`
+
+This is the correct safe state. The coordinator requires both variables to be exactly `true`; neither can activate it alone. The owner supplied this confirmation in the project conversation; the GitHub connector cannot read repository variable values, so this is not independently API-verified.
 
 ## Activation gate
 
 Keep both `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` and `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED` unset or `false`. The coordinator now requires both to be exactly `true`, so an accidentally enabled legacy dispatch variable alone cannot start work. Do not activate scheduled dispatch merely because the offline tests or a provider smoke test pass.
 
 Before activation, complete all of the following:
-1. Add the separate read and dedicated bot-user publisher credentials.
-2. Review and publish a runtime policy containing only an explicitly approved disposable test target; do not use either paused football repository.
+1. Create a dedicated bot GitHub user, then add separate read-only and publisher fine-grained PATs restricted to the disposable test repository. The publisher identity must differ from the auditor.
+2. Create a private disposable test repository under the organisation, add its trusted CI checks, and explicitly allowlist it in the runtime. Publish a policy containing only that target; do not use either paused football repository.
 3. Verify zero-cost entitlements and hard-stop controls for every enabled provider; otherwise use the deterministic offline executor for infrastructure-only testing.
 4. Complete a live end-to-end acceptance run: task intake, fresh reconnaissance bound to base SHA, scoped patch, isolated worker, trusted tests, attestation, PR publication, exact-head checks, owner/auditor approval, and ledger settlement.
 5. Demonstrate bounded failure recovery, no recursive repair, no paid fallback/overage, and no secret leakage.
