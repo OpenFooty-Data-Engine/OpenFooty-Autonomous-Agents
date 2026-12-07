@@ -72,6 +72,39 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(args[1]["contents"][0]["parts"][0]["text"], "Say hello")
         self.assertEqual(args[1]["generationConfig"]["responseMimeType"], "application/json")
 
+    def test_gemini_json_extraction_ignores_thought_parts(self):
+        payload = {
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        {"text": "I should inspect the requested change first.", "thought": True},
+                        {"text": '{"summary":"Add deterministic test","patch":"diff --git ...","tests":["JSON round trip"]}'},
+                    ]
+                }
+            }]
+        }
+        result = _extract_text("gemini", "gemini-3.8-flash", payload)
+        self.assertEqual(
+            json.loads(result.text),
+            {
+                "summary": "Add deterministic test",
+                "patch": "diff --git ...",
+                "tests": ["JSON round trip"],
+            },
+        )
+
+    def test_gemini_response_with_only_thought_text_is_invalid(self):
+        payload = {
+            "candidates": [{
+                "content": {
+                    "parts": [{"text": "Internal reasoning only", "thought": True}]
+                }
+            }]
+        }
+        with self.assertRaises(ProviderError) as caught:
+            _extract_text("gemini", "gemini-3.8-flash", payload)
+        self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
+
     def test_cloudflare_request_shape(self):
         cfg = ProviderConfig("cloudflare", "secret", "@cf/model", account_id="account", zero_cost_confirmed=True)
         with patch.dict(os.environ, {"CLOUDFLARE_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
