@@ -11,7 +11,7 @@ from openfooty_agents.coordinator.completion import completion_evidence_errors
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, validate_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, validate_task
 from openfooty_agents.policies.access_policy import (
-    APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, safe_relative,
+    APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
 )
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -167,8 +167,11 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
         or reviewer == getattr(evidence, "author_id", None)
         or reviewed_sha != getattr(evidence, "pr_head_sha", None)
         or not findings
+        or len(findings) > 50
     ):
         raise ValueError("No trusted actionable exact-head auditor findings are available")
+    if sum(len(getattr(item, "body", "")) for item in findings if isinstance(getattr(item, "body", ""), str)) > 12_000:
+        raise ValueError("Auditor feedback exceeds the bounded repair instruction limit")
     profile = _PROFILES.get(task.repository)
     if profile is None:
         raise ValueError("No repair access profile exists for the target repository")
@@ -193,6 +196,8 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
         )
     if len(finding_ids) != len(set(finding_ids)):
         raise ValueError("Auditor finding identifiers must be unique")
+    if len(grouped) > MAX_TARGETS:
+        raise ValueError("Auditor findings exceed the bounded repair path limit")
 
     root_id = _root_task_id(task, tasks)
     previous_repairs = [
