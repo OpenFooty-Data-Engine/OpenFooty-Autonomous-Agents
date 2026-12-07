@@ -60,7 +60,7 @@ class CodePatchAgentTests(unittest.TestCase):
             title="Add a JSON round-trip test",
             acceptance_criteria=["Add one focused test"],
             allowed_paths=["tests/test_agent_sandbox.py"],
-            source_files={"tests/test_agent_sandbox.py": "import unittest\\n"},
+            source_files={"tests/test_agent_sandbox.py": "import unittest\n"},
             repair_feedback="The previous diff did not apply to the exact base revision. Rebuild it using exact source lines and correct unified-diff hunk line numbers.",
         )
         self.assertIn("previous_patch_feedback", prompt)
@@ -70,7 +70,7 @@ class CodePatchAgentTests(unittest.TestCase):
                 title="Add a JSON round-trip test",
                 acceptance_criteria=["Add one focused test"],
                 allowed_paths=["tests/test_agent_sandbox.py"],
-                source_files={"tests/test_agent_sandbox.py": "import unittest\\n"},
+                source_files={"tests/test_agent_sandbox.py": "import unittest\n"},
                 repair_feedback="raw worker output must never be forwarded",
             )
 
@@ -214,7 +214,7 @@ class CodePatchAgentTests(unittest.TestCase):
         self.assertEqual(first["text_part_count"], 1)
         self.assertEqual(first["thought_part_count"], 0)
         self.assertEqual(last["parser_rejection_category"], "invalid_json_object")
-        combined = "\\n".join(captured.output)
+        combined = "\n".join(captured.output)
         self.assertNotIn("SECRET_MODEL_OUTPUT", combined)
         self.assertNotIn("not json", combined)
         self.assertNotIn("responseSchema", combined)
