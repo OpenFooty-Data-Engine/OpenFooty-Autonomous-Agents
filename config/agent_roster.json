@@ -35,7 +35,7 @@
       "fallbacks": [
         {
           "provider": "cloudflare",
-          "model_family": "GLM family"
+          "model_family": "Cloudflare Workers AI free model"
         }
       ],
       "risk_class": "coordination",
@@ -51,17 +51,13 @@
         "report exact commit SHA and changed paths"
       ],
       "primary": {
-        "provider": "nvidia",
+        "provider": "gemini",
         "model_family": "Nemotron"
       },
       "fallbacks": [
         {
           "provider": "cloudflare",
-          "model_family": "GLM-4.7 Flash or Gemma 4 26B"
-        },
-        {
-          "provider": "gemini",
-          "model_family": "Gemini Flash"
+          "model_family": "Cloudflare Workers AI free model"
         }
       ],
       "risk_class": "code_generation",
@@ -83,11 +79,7 @@
       "fallbacks": [
         {
           "provider": "cloudflare",
-          "model_family": "Gemma 4 26B or GLM-4.7 Flash"
-        },
-        {
-          "provider": "nvidia",
-          "model_family": "Nemotron"
+          "model_family": "Cloudflare Workers AI free model"
         }
       ],
       "risk_class": "independent_review",
@@ -111,10 +103,6 @@
         {
           "provider": "gemini",
           "model_family": "Gemini Flash"
-        },
-        {
-          "provider": "nvidia",
-          "model_family": "Nemotron"
         }
       ],
       "risk_class": "testing",
@@ -130,13 +118,13 @@
         "report milestone evidence"
       ],
       "primary": {
-        "provider": "nvidia",
+        "provider": "gemini",
         "model_family": "Nemotron"
       },
       "fallbacks": [
         {
-          "provider": "gemini",
-          "model_family": "Gemini Flash"
+          "provider": "cloudflare",
+          "model_family": "Cloudflare Workers AI free model"
         }
       ],
       "risk_class": "system_validation",
@@ -159,10 +147,6 @@
         {
           "provider": "gemini",
           "model_family": "Gemini Flash"
-        },
-        {
-          "provider": "nvidia",
-          "model_family": "Nemotron"
         }
       ],
       "risk_class": "data_quality",
@@ -184,7 +168,7 @@
       "fallbacks": [
         {
           "provider": "cloudflare",
-          "model_family": "GLM family"
+          "model_family": "Cloudflare Workers AI free model"
         }
       ],
       "risk_class": "research",
@@ -254,9 +238,11 @@
       "display_name": "NVIDIA API Catalog / NIM",
       "secret_name": "NVIDIA_API_KEY",
       "zero_cost_confirmation_env": "NVIDIA_ZERO_COST_CONFIRMED",
-      "free_tier_candidate": true,
-      "quota_policy": "endpoint_and_account_limits_must_be_verified",
-      "must_block_paid_overage": true
+      "free_tier_candidate": false,
+      "quota_policy": "disabled_no_requests_until_endpoint_permission_and_exact_account_free_entitlement_are_verified",
+      "must_block_paid_overage": true,
+      "enabled": false,
+      "status": "dormant_until_account_endpoint_and_zero_cost_entitlement_are_verified"
     },
     "zai": {
       "display_name": "Z.ai GLM API",
