@@ -11,7 +11,7 @@ from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot,
 from openfooty_agents.coordinator.review import (
     ReviewCheckpoint, encode_review_checkpoint, reconcile_review_once,
 )
-from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, apply_failure
 
 
 REPOSITORY = "OpenFooty-Data-Engine/football-prediction-app"
@@ -77,7 +77,11 @@ def rejection(**overrides):
 
 class AuditorRepairLoopTests(unittest.TestCase):
     def test_trusted_exact_head_rejection_creates_durable_engineering_repair(self):
-        original = waiting_task()
+        original = replace(
+            waiting_task(),
+            attempts=1,
+            attempt_history=("attempt=1;failure=transient",),
+        )
         store = MemoryStore(LedgerSnapshot((original,)))
 
         class Reader:
@@ -93,6 +97,15 @@ class AuditorRepairLoopTests(unittest.TestCase):
         self.assertEqual(repair.work_items[0].paths, ("src/feature.py",))
         self.assertTrue(any("98765" in item for item in repair.acceptance_criteria))
         self.assertIn(original, store.snapshot.tasks)
+        preserved = next(item for item in store.snapshot.tasks if item.task_id == original.task_id)
+        self.assertEqual(preserved.attempt_history, original.attempt_history)
+        self.assertEqual(preserved.attempts, 1)
+
+    def test_attempt_history_is_recorded_and_round_trips_the_ledger(self):
+        failed = apply_failure(waiting_task(), "transient", "safe retry detail")
+        self.assertEqual(failed.attempt_history, ("attempt=1;failure=transient",))
+        restored = decode_snapshot(encode_snapshot(LedgerSnapshot((failed,))))
+        self.assertEqual(restored.tasks[0].attempt_history, failed.attempt_history)
 
     def test_repeated_reconciliation_is_idempotent(self):
         store = MemoryStore(LedgerSnapshot((waiting_task(),)))
