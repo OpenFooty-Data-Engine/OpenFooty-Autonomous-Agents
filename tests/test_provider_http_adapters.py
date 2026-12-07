@@ -63,13 +63,14 @@ class ProviderAdapterTests(unittest.TestCase):
         with patch.dict(os.environ, {"GEMINI_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
             "candidates": [{"content": {"parts": [{"text": "Hello"}]}}]
         }) as post:
-            result = generate("gemini", "Say hello", config=cfg)
+            result = generate("gemini", "Say hello", config=cfg, response_mime_type="application/json")
         self.assertEqual(result.text, "Hello")
         args = post.call_args.args
         self.assertIn("generateContent", args[0])
         self.assertNotIn("secret", args[0])
         self.assertEqual(args[2]["x-goog-api-key"], "secret")
         self.assertEqual(args[1]["contents"][0]["parts"][0]["text"], "Say hello")
+        self.assertEqual(args[1]["generationConfig"]["responseMimeType"], "application/json")
 
     def test_cloudflare_request_shape(self):
         cfg = ProviderConfig("cloudflare", "secret", "@cf/model", account_id="account", zero_cost_confirmed=True)
