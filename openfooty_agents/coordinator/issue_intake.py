@@ -55,6 +55,18 @@ def _json_array(value: str) -> list[dict]:
     return parsed
 
 
+def _trusted_authors_from_policy(raw_policy: str) -> set[str]:
+    """Return only non-empty author logins from an owner-controlled policy."""
+    try:
+        policy = json.loads(raw_policy) if raw_policy else {}
+    except json.JSONDecodeError:
+        return set()
+    configured = policy.get("auditor_logins", []) if isinstance(policy, dict) else []
+    if not isinstance(configured, list):
+        return set()
+    return {login.strip() for login in configured if isinstance(login, str) and login.strip()}
+
+
 def parse_issue_task(event: dict, *, trusted_authors: set[str] | None = None):
     if not isinstance(event, dict) or event.get("action") != "opened":
         raise ValueError("Only newly opened task issues are accepted")
@@ -69,7 +81,9 @@ def parse_issue_task(event: dict, *, trusted_authors: set[str] | None = None):
     author_login = author.get("login") if isinstance(author, dict) else None
     trusted = trusted_authors or set()
     if association not in {"OWNER", "MEMBER", "COLLABORATOR"} and author_login not in trusted:
-        raise ValueError("Only trusted repository owners, members and collaborators may queue tasks")
+        if not trusted:
+            raise ValueError("No trusted task submitter allowlist is configured")
+        raise ValueError("Task submitter is not in the configured trusted owner allowlist")
     number = issue.get("number")
     title = issue.get("title")
     body = issue.get("body")
@@ -118,16 +132,14 @@ def main() -> int:
         if not event_path:
             raise ValueError("GitHub event path is missing")
         event = json.loads(Path(event_path).read_text(encoding="utf-8"))
-        raw_policy = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "")
-        try:
-            policy = json.loads(raw_policy) if raw_policy else {}
-        except json.JSONDecodeError:
-            policy = {}
-        configured_authors = policy.get("auditor_logins", []) if isinstance(policy, dict) else []
-        trusted_authors = {
-            login for login in configured_authors
-            if isinstance(login, str) and login.strip()
-        } if isinstance(configured_authors, list) else set()
+        raw_policy = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
+        if not raw_policy:
+            policy_path = Path(__file__).resolve().parents[2] / "config" / "runtime_policy.json"
+            try:
+                raw_policy = policy_path.read_text(encoding="utf-8")
+            except OSError:
+                raw_policy = ""
+        trusted_authors = _trusted_authors_from_policy(raw_policy)
         task = parse_issue_task(event, trusted_authors=trusted_authors)
         store = GitHubContentsLedgerStore()
         result = enqueue_task(store, task)

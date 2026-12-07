@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import unittest
 
-from openfooty_agents.coordinator.issue_intake import parse_issue_task
+from openfooty_agents.coordinator.issue_intake import (
+    _trusted_authors_from_policy,
+    parse_issue_task,
+)
 
 
 BODY = """### Target repository
@@ -51,6 +54,13 @@ def make_event(*, association: str, login: str) -> dict:
 
 
 class IssueIntakeIdentityTests(unittest.TestCase):
+    def test_trusted_author_allowlist_is_read_from_policy(self):
+        self.assertEqual(
+            _trusted_authors_from_policy('{"auditor_logins":["owner-login","",7]}'),
+            {"owner-login"},
+        )
+        self.assertEqual(_trusted_authors_from_policy("not-json"), set())
+
     def test_configured_trusted_owner_can_submit_via_github_app(self):
         task = parse_issue_task(
             make_event(association="BOT", login="jacksonader003-ship-it"),
@@ -63,7 +73,7 @@ class IssueIntakeIdentityTests(unittest.TestCase):
         self.assertEqual(task.task_id, "issue-72")
 
     def test_untrusted_app_mediated_submitter_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "trusted repository owners"):
+        with self.assertRaisesRegex(ValueError, "configured trusted owner allowlist"):
             parse_issue_task(
                 make_event(association="BOT", login="untrusted-bot"),
                 trusted_authors={"jacksonader003-ship-it"},
