@@ -13,6 +13,18 @@ on:
         required: true
         type: boolean
         default: false
+      gemini_model:
+        description: Gemini model to use for this single task attempt (must be in GEMINI_FREE_MODELS)
+        required: true
+        type: choice
+        options:
+          - gemini-3.8-flash
+          - gemini-3.6-flash
+          - gemini-3.1-flash-lite
+          - gemini-2.5-flash-lite
+          - gemini-4-hydrogen
+          - gemma-4-26b-a4b-it
+        default: gemini-3.1-flash-lite
 
 permissions:
   contents: write
@@ -44,7 +56,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+          GEMINI_MODEL: ${{ inputs.gemini_model }}
+          GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
           GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -60,6 +73,15 @@ jobs:
           from openfooty_agents.coordinator.scheduler import TaskStatus
           from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
           from openfooty_agents.providers.http_adapters import ProviderError, load_provider_config
+
+          gemini_model = os.environ.get("GEMINI_MODEL", "").strip()
+          free_models = {
+              item.strip() for item in os.environ.get("GEMINI_FREE_MODELS", "").split(",")
+              if item.strip()
+          }
+          if os.environ.get("GEMINI_ZERO_COST_CONFIRMED", "").strip().lower() == "true":
+              if not gemini_model or gemini_model not in free_models:
+                  raise SystemExit("Refusing run: selected Gemini model is not in the owner-maintained free-model allowlist")
 
           sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
           owner = "jacksonader003-ship-it"
@@ -152,9 +174,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
           CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL || vars.NVIDIA_MODEL }}
-          NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED || vars.NVIDIA_ZERO_COST_CONFIRMED }}
         run: python -m openfooty_agents.coordinator.production_cycle
       - name: Publish task health alerts after the controlled cycle
         if: always()
