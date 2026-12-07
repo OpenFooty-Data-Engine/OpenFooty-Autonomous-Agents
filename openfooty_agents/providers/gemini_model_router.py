@@ -304,6 +304,7 @@ def generate_gemini_with_model_fallback(
     free_models: Iterable[str] | None = None,
     timeout_seconds: int = 45,
     max_tokens: int = 2048,
+    response_mime_type: str | None = None,
 ) -> ModelResponse:
     """Generate with free models, using short cooldowns unless RPD is explicit.
 
