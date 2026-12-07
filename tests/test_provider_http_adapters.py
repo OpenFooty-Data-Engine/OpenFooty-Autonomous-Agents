@@ -82,6 +82,18 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
         self.assertEqual(post.call_args.args[1]["messages"][0]["content"], "Say hello")
 
+    def test_cloudflare_glm_disables_reasoning_for_bounded_text_calls(self):
+        cfg = ProviderConfig("cloudflare", "secret", "@cf/zai-org/glm-4.7-flash", account_id="account", zero_cost_confirmed=True)
+        with patch.dict(os.environ, {"CLOUDFLARE_ZERO_COST_CONFIRMED": "true"}), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"result": {"choices": [{"message": {"content": "Hello"}}]}},
+        ) as post:
+            generate("cloudflare", "Say hello", config=cfg, max_tokens=64)
+        self.assertEqual(
+            post.call_args.args[1]["chat_template_kwargs"],
+            {"enable_thinking": False},
+        )
+
     def test_cloudflare_glm_chat_completion_response_shape(self):
         # GLM-4.7 Flash documents a chat-completions output under the
         # Workers AI REST response's result field.
