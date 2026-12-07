@@ -117,7 +117,16 @@ def main() -> int:
         task = parse_issue_task(event)
         store = GitHubContentsLedgerStore()
         result = enqueue_task(store, task)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+    except ValueError as exc:
+        # Validation messages are fixed, non-secret diagnostics; never log the
+        # issue body, task payload, credentials, or provider responses.
+        print(json.dumps({
+            "ok": False,
+            "error": "invalid_task_or_configuration",
+            "detail": str(exc)[:180],
+        }, sort_keys=True))
+        return 2
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         print(json.dumps({"ok": False, "error": "invalid_task_or_configuration"}))
         return 2
     except LedgerStoreError:
