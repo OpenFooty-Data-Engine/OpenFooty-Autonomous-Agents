@@ -51,6 +51,26 @@ class PatchExecutionTests(unittest.TestCase):
         self.assertEqual(len(result.patch_sha256), 64)
         self.assertEqual(len(result.result_tree_sha), 40)
 
+    def test_rejects_no_op_patch_with_a_distinct_safe_failure(self):
+        root = self.checkout()
+        patch = (
+            "diff --git a/sample.py b/sample.py\\n"
+            "--- a/sample.py\\n+++ b/sample.py\\n"
+            "@@ -1 +1 @@\\n-VALUE = 1\\n+VALUE = 1\\n"
+        )
+        import json
+        proposal = parse_patch_proposal(json.dumps({
+            "summary": "No-op", "patch": patch, "tests": ["No-op guard"]
+        }), ["sample.py"])
+        result = execute_patch_in_checkout(
+            proposal, checkout=root, expected_base_sha=self.head_sha(root),
+            allowed_paths=["sample.py"],
+            trusted_test_commands=[("python", "-c", "pass")],
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(result.changed_paths, ())
+        self.assertEqual(result.failure, "Patch applied no file changes")
+
     def test_rejects_checkout_that_moved_since_reconnaissance(self):
         root = self.checkout()
         with self.assertRaisesRegex(ValueError, "changed since reconnaissance"):
