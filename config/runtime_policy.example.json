@@ -28,7 +28,7 @@
         ]
       ],
       "command_timeout_seconds": 600,
-      "owner_signoff_required": false,
+      "owner_signoff_required": true,
       "owner_logins": [
         "jacksonader003-ship-it"
       ]
@@ -51,7 +51,7 @@
         ]
       ],
       "command_timeout_seconds": 600,
-      "owner_signoff_required": false,
+      "owner_signoff_required": true,
       "owner_logins": [
         "jacksonader003-ship-it"
       ]
