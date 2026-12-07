@@ -162,12 +162,16 @@ class ProviderAdapterTests(unittest.TestCase):
             {
                 "type": "json_schema",
                 "json_schema": {
-                    "type": "object",
-                    "properties": {
-                        "summary": {"type": "string"},
-                        "tests": {"type": "array", "items": {"type": "string"}},
+                    "name": "openfooty_code_patch_proposal",
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "summary": {"type": "string"},
+                            "tests": {"type": "array", "items": {"type": "string"}},
+                        },
+                        "required": ["summary", "tests"],
                     },
-                    "required": ["summary", "tests"],
+                    "strict": True,
                 },
             },
         )
