@@ -225,14 +225,14 @@ class GeminiModelRouterTests(unittest.TestCase):
                     "code_patch",
                     "private prompt",
                     ledger=ledger,
-                    free_models=("gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+                    free_models=("gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"),
                     response_mime_type="application/json",
                     response_schema={"type": "OBJECT"},
                 )
             cooldown = ledger.unavailable_until("gemini-3.1-flash-lite")
 
-        self.assertEqual(calls, ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite"])
-        self.assertEqual(result.model, "gemini-2.5-flash-lite")
+        self.assertEqual(calls, ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"])
+        self.assertEqual(result.model, "gemini-3.5-flash-lite")
         self.assertIsNotNone(cooldown)
 
     def test_gemini_model_failure_logs_safe_structured_output_diagnostics(self):
