@@ -44,7 +44,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         )
         self.assertEqual(deployed, example)
         parsed = load_runtime_policy(json.dumps(example))
-        self.assertEqual(parsed["auditor_logins"], ["jacksonader003-ship-it"])
+        self.assertEqual(parsed["auditor_logins"], ["CyGhJa002", "jacksonader003-ship-it"])
         self.assertEqual(
             set(parsed["repositories"]),
             {"OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"},
