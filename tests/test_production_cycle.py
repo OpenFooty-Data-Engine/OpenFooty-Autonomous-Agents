@@ -146,6 +146,13 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.COMPLETED), []), "idle")
         self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.COMPLETED), ["missing"]), "unknown")
 
+
+    def test_controlled_sandbox_preflight_allows_only_remaining_bounded_attempts(self):
+        workflow = Path(".github/workflows/controlled-sandbox-only-cycle.yml").read_text(encoding="utf-8")
+        self.assertIn("or task.attempts < 0", workflow)
+        self.assertIn("or task.attempts >= task.max_attempts", workflow)
+        self.assertNotIn("or task.attempts != 0", workflow)
+
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(
             read_token="read-only-token",
