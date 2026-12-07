@@ -93,6 +93,7 @@ def generate_code_patch_proposal(
     from openfooty_agents.providers.routing import FailureKind
 
     ordered = tuple(dict.fromkeys(name.strip().lower() for name in providers))
+    last_contract_error: PatchProposalError | None = None
     for provider in ordered:
         # A syntactically valid HTTP response is not necessarily a valid patch.
         # Validate before considering the provider successful, then give it one
@@ -118,6 +119,10 @@ def generate_code_patch_proposal(
             try:
                 return parse_patch_proposal(response.text, allowed_paths)
             except PatchProposalError as exc:
+                # Keep the latest fixed parser rejection for the coordinator's
+                # safe diagnostic allowlist after every configured provider has
+                # had its bounded correction opportunity.
+                last_contract_error = exc
                 # The parser's messages are fixed, non-sensitive contract
                 # diagnostics. Feed the exact rejection reason into the one
                 # bounded correction rather than asking the model to guess.
@@ -130,6 +135,10 @@ def generate_code_patch_proposal(
                     )
                 continue
 
+    if last_contract_error is not None:
+        # PatchProposalError messages are fixed parser-authored strings; never
+        # include raw provider output or exception bodies in persisted diagnostics.
+        raise PatchProposalError(str(last_contract_error)) from None
     raise PatchProposalError(
         "No configured provider returned a proposal satisfying the strict patch contract"
     ) from None
