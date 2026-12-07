@@ -19,6 +19,14 @@ class GeminiModelRouterTests(unittest.TestCase):
         cheap = choose_gemini_model("classification", {"gemini-3.8-flash", "gemini-3.1-flash-lite"})
         self.assertEqual(cheap.model, "gemini-3.1-flash-lite")
 
+    def test_explicitly_selected_model_precedes_task_default(self):
+        choice = choose_gemini_model(
+            "engineering",
+            {"gemini-3.8-flash", "gemini-3.6-flash"},
+            preferred_model="gemini-3.6-flash",
+        )
+        self.assertEqual(choice.model, "gemini-3.6-flash")
+
     def test_unknown_task_and_empty_allowlist_fail_closed(self):
         with self.assertRaises(ValueError):
             choose_gemini_model("unknown", {"gemini-3.8-flash"})
@@ -161,8 +169,8 @@ class GeminiModelRouterTests(unittest.TestCase):
                     "engineering", "prompt", ledger=ledger,
                     free_models=("gemini-3.8-flash", "gemini-3.6-flash"),
                 )
-            self.assertEqual(result.model, "gemini-3.6-flash")
-            self.assertEqual(calls, ["gemini-3.8-flash", "gemini-3.6-flash"])
+            self.assertEqual(result.model, "gemini-3.8-flash")
+            self.assertEqual(calls, ["gemini-3.8-flash"])
 
 
 if __name__ == "__main__":
