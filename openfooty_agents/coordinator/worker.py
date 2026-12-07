@@ -56,6 +56,47 @@ class DispatchResult:
 Executor = Callable[[Task], ExecutionOutcome]
 
 
+# Only fixed, coordinator-authored diagnostics may be persisted. Arbitrary
+# executor messages can contain provider payloads, credentials, or task data.
+_SAFE_EXECUTOR_DIAGNOSTICS = frozenset({
+    "Model proposal did not satisfy the strict patch contract",
+    "Isolated patch validation or trusted tests did not pass",
+    "A separate target-repository publisher token is required",
+    "No reviewed execution policy exists for the target repository",
+    "Task paths failed the target repository access policy",
+    "Mandatory repository reconnaissance report is missing",
+    "Target main branch moved after reconnaissance; retry with a fresh scan",
+    "The selected agent seat is not configured for code-patch work",
+    "Validated patch produced a non-regular file",
+    "Owner-controlled runtime policy is missing or invalid",
+    "Target repository checkout failed; operator diagnosis may be required",
+    "PR publication failed; no task completion was recorded",
+})
+
+
+def _safe_failure_detail(failure: FailureKind, message: str) -> str:
+    """Retain useful fixed diagnostics without persisting arbitrary model/error text."""
+    if message in _SAFE_EXECUTOR_DIAGNOSTICS:
+        return message
+    if (
+        isinstance(message, str)
+        and message.startswith("Production executor failed (")
+        and message.endswith("); operator diagnosis required")
+    ):
+        exception_name = message[len("Production executor failed ("):-len("); operator diagnosis required")]
+        if exception_name.isidentifier():
+            return message
+    if (
+        isinstance(message, str)
+        and message.startswith("Executor raised ")
+        and message.endswith("; operator diagnosis required")
+    ):
+        exception_name = message[len("Executor raised "):-len("; operator diagnosis required")]
+        if exception_name.isidentifier():
+            return message
+    return f"Executor failed ({failure.value})"
+
+
 def _save(store, snapshot: LedgerSnapshot, blob_sha: str):
     """Persist once; callers must reconcile a CAS conflict instead of blind retry."""
     return store.save(snapshot, expected_blob_sha=blob_sha)
@@ -266,6 +307,7 @@ def dispatch_once(
             failure = FailureKind(outcome.failure_kind)
         except (TypeError, ValueError):
             failure = FailureKind.UNKNOWN
+        safe_detail = _safe_failure_detail(failure, outcome.message)
         try:
             released = finish_task(
                 latest.snapshot,
@@ -273,7 +315,7 @@ def dispatch_once(
                 owner,
                 finished_at,
                 success=False,
-                error=f"Executor failed ({failure.value})",
+                error=safe_detail,
             )
         except ValueError:
             return DispatchResult(
@@ -284,7 +326,7 @@ def dispatch_once(
         failed_task = apply_failure(
             tasks[task.task_id],
             failure,
-            f"Executor failed ({failure.value})",
+            safe_detail,
         )
         tasks[task.task_id] = replace(failed_task, owner=None)
         settled = LedgerSnapshot(
