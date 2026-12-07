@@ -178,7 +178,7 @@ class CodePatchAgentTests(unittest.TestCase):
             with self.assertRaises(PatchProposalError):
                 generate_code_patch_proposal(**self.inputs())
         lines = [line for line in captured.output if "OPENFOOTY_CODE_PATCH_DIAGNOSTIC " in line]
-        self.assertEqual(len(lines), 2)
+        self.assertEqual(len(lines), 4)
         first = json.loads(lines[0].split("OPENFOOTY_CODE_PATCH_DIAGNOSTIC ", 1)[1])
         last = json.loads(lines[-1].split("OPENFOOTY_CODE_PATCH_DIAGNOSTIC ", 1)[1])
         self.assertEqual(first["provider"], "gemini")
