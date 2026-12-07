@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
+import hashlib
+import json
 import unittest
 
 from openfooty_agents.coordinator.completion import (
