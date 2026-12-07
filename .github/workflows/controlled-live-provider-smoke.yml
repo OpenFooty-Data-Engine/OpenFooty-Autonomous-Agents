@@ -27,7 +27,7 @@ concurrency:
 jobs:
   smoke-test:
     if: inputs.confirm_live_call == true
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.OPENFOOTY_CI_RUNNER || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 3
     permissions:
       contents: read
