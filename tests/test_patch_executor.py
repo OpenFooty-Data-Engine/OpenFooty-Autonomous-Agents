@@ -98,6 +98,16 @@ class PatchExecutionTests(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertIn("modified", result.failure)
 
+    def test_prevents_python_bytecode_from_dirtying_checkout(self):
+        root = self.checkout()
+        result = execute_patch_in_checkout(
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root),
+            allowed_paths=["sample.py"],
+            trusted_test_commands=[("python", "-c", "import sample")],
+        )
+        self.assertTrue(result.success)
+        self.assertFalse((root / "__pycache__").exists())
+
     def test_rejects_tests_that_stage_tampered_file_contents(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
