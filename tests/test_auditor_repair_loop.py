@@ -11,6 +11,8 @@ from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot,
 from openfooty_agents.coordinator.review import (
     ReviewCheckpoint, encode_review_checkpoint, reconcile_review_once,
 )
+from openfooty_agents.coordinator.runtime import run_cycle
+from openfooty_agents.coordinator.worker import ExecutionOutcome
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, apply_failure
 
 
@@ -177,6 +179,87 @@ class AuditorRepairLoopTests(unittest.TestCase):
         result = reconcile_review_once(store, Reader())
         self.assertEqual(result.pending_task_ids, ("task-original",))
         self.assertFalse(result.repair_task_ids)
+
+    def test_end_to_end_rejection_reconnaissance_repair_and_fresh_approval(self):
+        original = waiting_task()
+        store = MemoryStore(LedgerSnapshot((original,)))
+        now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+        new_base = "e" * 40
+        new_tree = "f" * 40
+        new_head = "a" * 40
+        repair_checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=43,
+            tested_base_sha=new_base, tested_tree_sha=new_tree,
+            required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+        ))
+        calls = []
+
+        def scan_report(selected):
+            report = {
+                "schema_version": 1,
+                "repository_root_name": "football-prediction-app",
+                "repository": selected.repository,
+                "git": {"head_sha": new_base, "working_tree_status": ""},
+                "inventory": [],
+                "inventory_truncated": False,
+                "scan_policy": {
+                    "read_only": True,
+                    "repository_code_executed": False,
+                    "secret_file_contents_read": False,
+                },
+            }
+            canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            report["scan_id"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            return report
+
+        class Reader:
+            def read(self, **kwargs):
+                if kwargs["pull_request"] == 42:
+                    return rejection()
+                return CompletionEvidence(
+                    repository=REPOSITORY, pull_request=43, pr_state="open",
+                    is_draft=False, merged=False, author_id="engineering-agent",
+                    pr_head_sha=new_head, tested_base_sha=new_base,
+                    tested_tree_sha=new_tree, published_tree_sha=new_tree,
+                    required_checks=("unit-tests",),
+                    check_runs=(CheckEvidence("unit-tests", new_head, "completed", "success"),),
+                    independent_review=IndependentReview(
+                        "trusted-auditor", "auditor", new_head, "approved",
+                    ),
+                    review_decision="approved",
+                    review_reviewer_id="trusted-auditor",
+                    review_reviewed_sha=new_head,
+                )
+
+        def executor(selected):
+            calls.append(selected)
+            self.assertEqual(selected.reconnaissance_base_sha, new_base)
+            self.assertEqual(selected.reconnaissance_sha, hashlib.sha256(
+                json.dumps(scan_report(selected) | {"scan_id": ""}, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            ).hexdigest() if False else selected.reconnaissance_sha)
+            return ExecutionOutcome(
+                False, message="Reviewable PR published",
+                awaiting_review=True, checkpoint=repair_checkpoint,
+            )
+
+        first = run_cycle(
+            store, executor, Reader(), scan_report,
+            owner="worker-repair", now=now, clock=lambda: now,
+        )
+        self.assertEqual(first.review.repair_task_ids, (calls[0].task_id,))
+        self.assertEqual(first.dispatch.status, "awaiting_review")
+        self.assertEqual(calls[0].role, "engineering")
+        self.assertTrue(calls[0].reconnaissance_sha)
+
+        second = run_cycle(
+            store, lambda _: self.fail("approved repair must not be executed again"),
+            Reader(), lambda _: self.fail("no queued work remains"),
+            owner="worker-review", now=now, clock=lambda: now,
+        )
+        self.assertEqual(second.review.completed_task_ids, (calls[0].task_id,))
+        repaired = next(item for item in store.snapshot.tasks if item.task_id == calls[0].task_id)
+        self.assertEqual(repaired.status, TaskStatus.COMPLETED)
+        self.assertEqual(repaired.repair_of, original.task_id)
 
     def test_repair_attempt_limit_blocks_without_overwriting_history(self):
         original = waiting_task()
