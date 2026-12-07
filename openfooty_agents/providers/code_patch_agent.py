@@ -93,7 +93,6 @@ def generate_code_patch_proposal(
     from openfooty_agents.providers.routing import FailureKind
 
     ordered = tuple(dict.fromkeys(name.strip().lower() for name in providers))
-    last_failure = False
     for provider in ordered:
         # A syntactically valid HTTP response is not necessarily a valid patch.
         # Validate before considering the provider successful, then give it one
@@ -115,12 +114,10 @@ def generate_code_patch_proposal(
                 # Configuration, quota, transient and invalid-output failures may
                 # move to the next explicitly configured provider, never to an
                 # unlisted or paid provider.
-                last_failure = True
                 break
             try:
                 return parse_patch_proposal(response.text, allowed_paths)
             except PatchProposalError:
-                last_failure = True
                 continue
 
     raise PatchProposalError(
