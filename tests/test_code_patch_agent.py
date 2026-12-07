@@ -74,9 +74,9 @@ class CodePatchAgentTests(unittest.TestCase):
     def test_invalid_gemini_proposal_gets_one_correction_then_cloudflare_fallback(self, generate):
         import json
         patch_text = (
-            "diff --git a/src/parser.py b/src/parser.py\\n"
-            "--- a/src/parser.py\\n+++ b/src/parser.py\\n"
-            "@@ -1 +1 @@\\n-old\\n+new\\n"
+            "diff --git a/src/parser.py b/src/parser.py\n"
+            "--- a/src/parser.py\n+++ b/src/parser.py\n"
+            "@@ -1 +1 @@\n-old\n+new\n"
         )
         valid = ModelResponse(
             "cloudflare", "free-model",
