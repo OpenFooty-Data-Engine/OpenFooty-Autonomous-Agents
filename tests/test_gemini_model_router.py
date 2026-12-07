@@ -160,7 +160,9 @@ class GeminiModelRouterTests(unittest.TestCase):
                         retry_after_seconds=25,
                     )
                 return ModelResponse("gemini", kwargs["config"].model, "ok")
-            with patch("openfooty_agents.providers.gemini_model_router.load_provider_config") as load, patch(
+            with patch.dict("os.environ", {"GEMINI_MODEL": "gemini-3.6-flash"}), patch(
+                "openfooty_agents.providers.gemini_model_router.load_provider_config"
+            ) as load, patch(
                 "openfooty_agents.providers.gemini_model_router.generate", side_effect=fake
             ):
                 from openfooty_agents.providers.http_adapters import ProviderConfig
@@ -169,8 +171,8 @@ class GeminiModelRouterTests(unittest.TestCase):
                     "engineering", "prompt", ledger=ledger,
                     free_models=("gemini-3.8-flash", "gemini-3.6-flash"),
                 )
-            self.assertEqual(result.model, "gemini-3.8-flash")
-            self.assertEqual(calls, ["gemini-3.8-flash"])
+            self.assertEqual(result.model, "gemini-3.6-flash")
+            self.assertEqual(calls, ["gemini-3.6-flash"])
 
 
 if __name__ == "__main__":
