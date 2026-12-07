@@ -76,7 +76,7 @@ _SAFE_EXECUTOR_DIAGNOSTICS = frozenset({
 
 def _safe_failure_detail(failure: FailureKind, message: str) -> str:
     """Retain useful fixed diagnostics without persisting arbitrary model/error text."""
-    if message in _SAFE_EXECUTOR_DIAGNOSTICS:
+    if isinstance(message, str) and message in _SAFE_EXECUTOR_DIAGNOSTICS:
         return message
     if (
         isinstance(message, str)
