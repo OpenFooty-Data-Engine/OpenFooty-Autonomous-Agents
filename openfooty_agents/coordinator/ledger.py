@@ -81,6 +81,7 @@ def recover_expired_claims(snapshot: LedgerSnapshot, now: datetime) -> LedgerSna
         tasks[task.task_id] = replace(
             task, status=status, owner=None, attempts=attempts,
             last_error="Task claim lease expired before a terminal result",
+            attempt_history=task.attempt_history + (f"attempt={attempts};failure=lease_expired",),
         )
     updated = LedgerSnapshot(
         tasks=tuple(tasks[task.task_id] for task in snapshot.tasks),
@@ -274,6 +275,7 @@ def decode_snapshot(raw: str) -> LedgerSnapshot:
                 reconnaissance_base_sha=item.get("reconnaissance_base_sha", ""),
                 repair_of=item.get("repair_of"),
                 role=item.get("role", "engineering"),
+                attempt_history=tuple(item.get("attempt_history", ())),
             ))
         claims = tuple(TaskClaim(**claim) for claim in payload["claims"])
     except (KeyError, TypeError, ValueError) as exc:
