@@ -334,6 +334,7 @@ def generate_gemini_with_model_fallback(
             return generate(
                 "gemini", prompt, config=config,
                 timeout_seconds=timeout_seconds, max_tokens=max_tokens,
+                response_mime_type=response_mime_type,
             )
         except ProviderError as exc:
             if exc.kind is FailureKind.QUOTA_EXHAUSTED:
