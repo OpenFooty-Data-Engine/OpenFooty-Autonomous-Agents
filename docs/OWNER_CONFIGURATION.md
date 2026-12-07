@@ -14,7 +14,7 @@ The account must approve the exact current pull-request head. The reviewer must 
 
 Do **not** use a personal access token owned by `jacksonader003-ship-it` as `TARGET_REPOSITORY_PUBLISHER_TOKEN`. A pull request created with that credential will be authored by the same account, and GitHub will not allow that account to approve its own pull request. That would make the required independent review impossible.
 
-Use a dedicated bot account or GitHub App installation identity for publishing. Keep the owner account as the human auditor. The publisher credential must be limited to the approved target repositories and have only the permissions needed to read repository contents, write contents, and create/read pull requests.
+Use a dedicated GitHub bot user account and a fine-grained personal access token for publishing. Keep the owner account as the human auditor. The current coordinator can run for up to four hours, while GitHub App installation tokens expire after one hour; this workflow does not yet refresh App tokens during a run. Do not substitute a short-lived App token as the static publisher secret. A future App-based implementation must mint fresh installation tokens on demand. Limit the bot token to the approved target repositories and only the permissions needed to read/write repository contents and create/read pull requests.
 
 ## Required central repository secrets
 
@@ -23,7 +23,7 @@ Configure these in the autonomous-agent repository's **Settings → Secrets and 
 | Secret | Identity / minimum access |
 | --- | --- |
 | `TARGET_REPOSITORY_READ_TOKEN` | Read-only access to target repository contents and PR/check evidence. |
-| `TARGET_REPOSITORY_PUBLISHER_TOKEN` | Dedicated bot/App identity; target Contents read/write and Pull requests read/write. Must not be the auditor identity. |
+| `TARGET_REPOSITORY_PUBLISHER_TOKEN` | Fine-grained PAT owned by the dedicated bot user; target Contents read/write and Pull requests read/write. Must not be the auditor identity. |
 | `GEMINI_API_KEY` | Only after the exact model/account free entitlement is verified. |
 | `CLOUDFLARE_API_TOKEN` | Only after exact account/model free allowance and overage controls are verified. |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account identifier used by the Workers AI endpoint. |
