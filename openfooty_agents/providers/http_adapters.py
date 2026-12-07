@@ -165,7 +165,19 @@ def _extract_text(provider: str, model: str, payload: dict) -> ModelResponse:
     try:
         if provider == "gemini":
             parts = payload["candidates"][0]["content"]["parts"]
-            value = "".join(part["text"] for part in parts if isinstance(part, dict) and isinstance(part.get("text"), str))
+            # Gemini thinking-capable models may return internal reasoning as
+            # separate Part objects marked thought=true. Those parts are not
+            # the user-facing answer and must never be concatenated into a
+            # structured JSON response before strict patch parsing.
+            value = "".join(
+                part["text"]
+                for part in parts
+                if (
+                    isinstance(part, dict)
+                    and isinstance(part.get("text"), str)
+                    and part.get("thought") is not True
+                )
+            )
         elif provider == "cloudflare":
             # Workers AI's model-specific synchronous output for GLM-4.7 Flash
             # uses the chat-completions shape (id/object/choices/usage) inside
