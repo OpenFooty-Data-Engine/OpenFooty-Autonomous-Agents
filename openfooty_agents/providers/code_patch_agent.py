@@ -173,9 +173,10 @@ def generate_code_patch_proposal(
                 # move to the next explicitly configured provider, never to an
                 # unlisted or paid provider.
                 break
-            _emit_provider_diagnostic(response, task, provider_index, format_attempt)
             try:
-                return parse_patch_proposal(response.text, allowed_paths)
+                proposal = parse_patch_proposal(response.text, allowed_paths)
+                _emit_provider_diagnostic(response, task, provider_index, format_attempt)
+                return proposal
             except PatchProposalError as exc:
                 _emit_provider_diagnostic(response, task, provider_index, format_attempt, str(exc))
                 # Keep the latest fixed parser rejection for the coordinator's
