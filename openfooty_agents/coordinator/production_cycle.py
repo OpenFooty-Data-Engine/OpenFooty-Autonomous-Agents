@@ -18,7 +18,7 @@ from typing import Any
 
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.policies.access_policy import (
-    APP_PROFILE, ENGINE_PROFILE, MAX_TARGETS, requires_owner_signoff, safe_relative,
+    APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, requires_owner_signoff, safe_relative,
 )
 from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
 from openfooty_agents.coordinator.runtime import run_cycle
@@ -217,6 +217,7 @@ class ProductionExecutor:
             profile = {
                 APP_PROFILE.repository: APP_PROFILE,
                 ENGINE_PROFILE.repository: ENGINE_PROFILE,
+                SANDBOX_PROFILE.repository: SANDBOX_PROFILE,
             }.get(task.repository)
             if (
                 profile is None or not allowed_paths or len(allowed_paths) > MAX_TARGETS
