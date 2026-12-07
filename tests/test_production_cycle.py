@@ -91,6 +91,13 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         with self.assertRaises(RuntimeConfigurationError):
             load_runtime_policy(json.dumps(configured))
 
+    def test_production_dispatch_requires_explicit_owner_approval_interlock(self):
+        coordinator = Path(".github/workflows/coordinator-cycle.yml").read_text(encoding="utf-8")
+        monitor = Path(".github/workflows/agent-health-monitor.yml").read_text(encoding="utf-8")
+        self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED == 'true'", coordinator)
+        self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED == 'true'", coordinator)
+        self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED != 'true'", monitor)
+
     def test_rejects_unsafe_timeout_and_malformed_policy(self):
         invalid = policy()
         invalid["repositories"][REPOSITORY]["command_timeout_seconds"] = True
