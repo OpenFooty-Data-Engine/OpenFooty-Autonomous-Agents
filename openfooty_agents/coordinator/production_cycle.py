@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 from datetime import datetime, timezone
 import json
+import logging
 import sys
 import os
 from pathlib import Path
@@ -411,6 +412,9 @@ def _summarize_task_outcome(snapshot, attempted_task_ids: list[str]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Provider diagnostics contain only fixed, non-content metadata. Enable INFO
+    # output in the controlled CLI so those diagnostics reach workflow logs.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments == ["--check-queued"]:
         token = os.environ.get("GITHUB_TOKEN", "")
