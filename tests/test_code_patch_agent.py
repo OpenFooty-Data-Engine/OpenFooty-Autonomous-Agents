@@ -93,6 +93,7 @@ class CodePatchAgentTests(unittest.TestCase):
             ("gemini",), ("gemini",), ("cloudflare",),
         ])
         self.assertIn("\n\nYour previous response failed the strict proposal contract.", generate.call_args_list[1].args[1])
+        self.assertIn("The previous JSON was rejected for this exact reason: Model response must be one JSON object", generate.call_args_list[1].args[1])
         self.assertEqual(generate.call_args.kwargs["max_tokens"], 8192)
 
     @patch("openfooty_agents.providers.http_adapters.generate_with_fallback")
