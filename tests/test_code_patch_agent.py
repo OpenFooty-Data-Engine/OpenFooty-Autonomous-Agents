@@ -92,7 +92,8 @@ class CodePatchAgentTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in generate.call_args_list], [
             ("gemini",), ("gemini",), ("cloudflare",),
         ])
-        self.assertIn("failed the strict proposal contract", generate.call_args_list[1].args[1])
+        self.assertIn("\n\nYour previous response failed the strict proposal contract.", generate.call_args_list[1].args[1])
+        self.assertEqual(generate.call_args.kwargs["max_tokens"], 8192)
 
     @patch("openfooty_agents.providers.http_adapters.generate_with_fallback")
     def test_provider_refusal_is_not_routed_around(self, generate):
