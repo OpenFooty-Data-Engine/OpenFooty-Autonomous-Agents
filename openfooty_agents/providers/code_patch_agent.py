@@ -86,7 +86,7 @@ def generate_code_patch_proposal(
     acceptance_criteria: Sequence[str],
     allowed_paths: Sequence[str],
     source_files: Mapping[str, str],
-    task: str = "engineering",
+    task: str = "code_patch",
     repository_context: str = "",
 ) -> CodePatchProposal:
     """Generate via quota-aware provider fallback, then validate strict path scope."""
