@@ -8,6 +8,7 @@ from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
 
 
 REPOSITORY = "OpenFooty-Data-Engine/football-prediction-app"
+SANDBOX_REPOSITORY = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
 
 
 class MemoryStore:
@@ -47,6 +48,38 @@ def make_task(task_id="task-bulk", count=5):
 
 
 class TaskIntakeTests(unittest.TestCase):
+    def test_accepts_only_the_sandbox_allowlisted_file(self):
+        task = Task(
+            task_id="sandbox-acceptance",
+            repository=SANDBOX_REPOSITORY,
+            title="Bounded sandbox acceptance task",
+            priority=1,
+            work_items=(WorkItem(
+                "sandbox-test", "Update sandbox acceptance tests",
+                ("tests/test_agent_sandbox.py",), ("Focused tests pass",),
+            ),),
+            acceptance_criteria=("Only the approved sandbox test file changes",),
+        )
+        store = MemoryStore()
+        result = enqueue_task(store, task)
+        self.assertTrue(result.created)
+        self.assertEqual(result.task_ids, ("sandbox-acceptance",))
+        self.assertEqual(store.snapshot.tasks[0].repository, SANDBOX_REPOSITORY)
+
+        denied = Task(
+            task_id="sandbox-denied",
+            repository=SANDBOX_REPOSITORY,
+            title="Attempt an unapproved path",
+            priority=1,
+            work_items=(WorkItem(
+                "unsafe", "Edit an unapproved file",
+                ("README.md",), ("Must be rejected",),
+            ),),
+            acceptance_criteria=("The allowlist is enforced",),
+        )
+        with self.assertRaisesRegex(ValueError, "access policy"):
+            enqueue_task(MemoryStore(), denied)
+
     def test_splits_bulk_task_into_small_queued_chunks_and_persists(self):
         store = MemoryStore()
         result = enqueue_task(store, make_task(count=5), max_items_per_task=2)
