@@ -193,5 +193,67 @@ class GeminiModelRouterTests(unittest.TestCase):
             self.assertEqual(calls, ["gemini-3.6-flash", "gemini-3.8-flash"])
 
 
+    def test_gemini_model_failure_logs_safe_structured_output_diagnostics(self):
+        import json
+        from openfooty_agents.providers.http_adapters import ProviderConfig
+
+        schema = {
+            "type": "OBJECT",
+            "properties": {"summary": {"type": "STRING"}},
+            "required": ["summary"],
+        }
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            "os.environ",
+            {
+                "GEMINI_MODEL": "gemini-3.1-flash-lite",
+                "GEMINI_ZERO_COST_CONFIRMED": "true",
+            },
+        ), patch(
+            "openfooty_agents.providers.gemini_model_router.load_provider_config",
+            return_value=ProviderConfig(
+                "gemini", "test-secret", "gemini-3.1-flash-lite",
+                zero_cost_confirmed=True,
+            ),
+        ), patch(
+            "openfooty_agents.providers.gemini_model_router.generate",
+            side_effect=ProviderError(
+                "gemini", FailureKind.INVALID_OUTPUT, 400,
+            ),
+        ):
+            with self.assertLogs(
+                "openfooty_agents.providers.gemini_model_router", level="INFO"
+            ) as captured:
+                with self.assertRaises(ProviderError):
+                    generate_gemini_with_model_fallback(
+                        "code_patch",
+                        "private prompt that must not be logged",
+                        ledger=QuotaLedger(Path(directory) / "quota.json"),
+                        free_models=("gemini-3.1-flash-lite",),
+                        response_mime_type="application/json",
+                        response_schema=schema,
+                    )
+
+        diagnostic_lines = [
+            line for line in captured.output
+            if "OPENFOOTY_GEMINI_MODEL_DIAGNOSTIC " in line
+        ]
+        self.assertEqual(len(diagnostic_lines), 1)
+        event = json.loads(
+            diagnostic_lines[0].split(
+                "OPENFOOTY_GEMINI_MODEL_DIAGNOSTIC ", 1
+            )[1]
+        )
+        self.assertEqual(event["provider"], "gemini")
+        self.assertEqual(event["model"], "gemini-3.1-flash-lite")
+        self.assertEqual(event["task_profile"], "code_patch")
+        self.assertEqual(event["failure_kind"], "invalid_output")
+        self.assertEqual(event["status_code"], 400)
+        self.assertTrue(event["json_mode"])
+        self.assertTrue(event["schema_requested"])
+        combined = "\\n".join(captured.output)
+        self.assertNotIn("private prompt", combined)
+        self.assertNotIn("test-secret", combined)
+        self.assertNotIn("responseSchema", combined)
+
 if __name__ == "__main__":
     unittest.main()
