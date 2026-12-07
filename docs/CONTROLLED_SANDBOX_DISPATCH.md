@@ -10,7 +10,7 @@ Run **Actions → Controlled sandbox-only agent cycle → Run workflow**:
 - Check `confirm_zero_cost_provider` only after confirming at least one selected Gemini or Cloudflare provider/model is free for this exact account and paid overages/automatic upgrades are disabled.
 - Select one Gemini model from the six-model owner-maintained allowlist. The default is `gemini-3.1-flash-lite`. The workflow checks the selected model against `GEMINI_FREE_MODELS` before any request.
 - The workflow refuses to run unless the central runtime policy contains exactly the private sandbox target, the owner/auditor identity is configured, the ledger contains exactly `issue-75`, and its only writable path is `tests/test_agent_sandbox.py`.
-- NVIDIA is intentionally not passed to this one-shot workflow while its hosted inference access remains unresolved.
+- For this one-shot engineering task, the selected Gemini model is tried first and Cloudflare is the only fallback. NVIDIA is intentionally not passed to this workflow while its hosted inference access remains unresolved. The normal engineering provider preference order is unchanged outside this controlled run.
 - The provider adapter still requires its explicit zero-cost confirmation environment variable. Gemini/Cloudflare fallback is limited to those configured providers; direct Kimi, DeepSeek and Z.ai remain disabled.
 
 ## Lifecycle
