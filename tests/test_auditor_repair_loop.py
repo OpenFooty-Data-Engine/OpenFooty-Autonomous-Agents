@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timezone
+import unittest
+
+from openfooty_agents.coordinator.completion import (
+    CheckEvidence, CompletionEvidence, IndependentReview, ReviewFinding,
+)
+from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
+from openfooty_agents.coordinator.review import (
+    ReviewCheckpoint, encode_review_checkpoint, reconcile_review_once,
+)
+from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+
+
+REPOSITORY = "OpenFooty-Data-Engine/football-prediction-app"
+HEAD = "d" * 40
+BASE = "b" * 40
+TREE = "c" * 40
+
+
+class MemoryStore:
+    def __init__(self, snapshot):
+        self.snapshot = snapshot
+        self.blob_sha = "v1"
+        self.saves = 0
+
+    def load(self):
+        return type("Version", (), {"snapshot": self.snapshot, "blob_sha": self.blob_sha})()
+
+    def save(self, snapshot, expected_blob_sha):
+        if expected_blob_sha != self.blob_sha:
+            raise RuntimeError("CAS conflict")
+        self.snapshot = decode_snapshot(encode_snapshot(snapshot))
+        self.saves += 1
+        self.blob_sha = f"v{self.saves + 1}"
+        return self.load()
+
+
+def waiting_task():
+    checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+        repository=REPOSITORY, pull_request=42,
+        tested_base_sha=BASE, tested_tree_sha=TREE,
+        required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+    ))
+    return Task(
+        task_id="task-original", repository=REPOSITORY, title="Original work",
+        priority=1,
+        work_items=(WorkItem("original-item", "Implement feature", ("src/feature.py",),
+                             ("Original acceptance criterion",)),),
+        acceptance_criteria=("Original acceptance criterion",),
+        status=TaskStatus.AWAITING_REVIEW, checkpoint=checkpoint,
+    )
+
+
+def rejection(**overrides):
+    values = dict(
+        repository=REPOSITORY, pull_request=42, pr_state="open",
+        is_draft=False, merged=False, author_id="engineering-agent",
+        pr_head_sha=HEAD, tested_base_sha=BASE, tested_tree_sha=TREE,
+        published_tree_sha=TREE, required_checks=("unit-tests",),
+        check_runs=(CheckEvidence("unit-tests", HEAD, "completed", "success"),),
+        independent_review=IndependentReview("", "", "", ""),
+        review_decision="changes_requested",
+        review_reviewer_id="trusted-auditor",
+        review_reviewed_sha=HEAD,
+        review_findings=(ReviewFinding(
+            finding_id="98765", reviewer_id="trusted-auditor",
+            reviewed_sha=HEAD, path="src/feature.py",
+            body="Handle the missing-value case before returning.",
+        ),),
+    )
+    values.update(overrides)
+    return CompletionEvidence(**values)
+
+
+class AuditorRepairLoopTests(unittest.TestCase):
+    def test_trusted_exact_head_rejection_creates_durable_engineering_repair(self):
+        original = waiting_task()
+        store = MemoryStore(LedgerSnapshot((original,)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection()
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(len(result.repair_task_ids), 1)
+        repair = next(item for item in store.snapshot.tasks if item.task_id == result.repair_task_ids[0])
+        self.assertEqual(repair.repair_of, original.task_id)
+        self.assertEqual(repair.role, "engineering")
+        self.assertEqual(repair.status, TaskStatus.QUEUED)
+        self.assertEqual(repair.work_items[0].paths, ("src/feature.py",))
+        self.assertTrue(any("98765" in item for item in repair.acceptance_criteria))
+        self.assertIn(original, store.snapshot.tasks)
+
+    def test_repeated_reconciliation_is_idempotent(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection()
+
+        first = reconcile_review_once(store, Reader())
+        second = reconcile_review_once(store, Reader())
+        self.assertEqual(first.repair_task_ids, second.repair_task_ids)
+        self.assertEqual(sum(item.repair_of == "task-original" for item in store.snapshot.tasks), 1)
+
+    def test_untrusted_reviewer_cannot_trigger_repair(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(review_reviewer_id="unknown-reviewer")
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.pending_task_ids, ("task-original",))
+        self.assertFalse(result.repair_task_ids)
+        self.assertEqual(len(store.snapshot.tasks), 1)
+
+    def test_stale_review_sha_cannot_trigger_repair(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(review_reviewed_sha="e" * 40)
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.pending_task_ids, ("task-original",))
+        self.assertFalse(result.repair_task_ids)
+
+    def test_only_actionable_inline_findings_create_repair(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(review_findings=())
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertFalse(result.repair_task_ids)
+
+    def test_invalid_path_in_finding_fails_closed(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(review_findings=(ReviewFinding(
+                    finding_id="1", reviewer_id="trusted-auditor",
+                    reviewed_sha=HEAD, path="../secrets.txt", body="Expose secret",
+                ),))
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertFalse(result.repair_task_ids)
+
+    def test_pending_review_does_not_trigger_repair(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return replace(rejection(), review_decision="")
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.pending_task_ids, ("task-original",))
+        self.assertFalse(result.repair_task_ids)
+
+    def test_repair_attempt_limit_blocks_without_overwriting_history(self):
+        original = waiting_task()
+        old_repairs = tuple(Task(
+            task_id=f"old-repair-{index}", repository=REPOSITORY,
+            title="Prior repair", priority=1,
+            work_items=(WorkItem(f"old-item-{index}", "Prior repair",
+                                 ("src/feature.py",), ("Prior feedback",)),),
+            acceptance_criteria=("Prior feedback",), repair_of=original.task_id,
+        ) for index in range(3))
+        store = MemoryStore(LedgerSnapshot((original,) + old_repairs))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection()
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertEqual(len(store.snapshot.tasks), 4)
+        self.assertTrue(all(item in store.snapshot.tasks for item in old_repairs))
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
+
+
+if __name__ == "__main__":
+    unittest.main()
