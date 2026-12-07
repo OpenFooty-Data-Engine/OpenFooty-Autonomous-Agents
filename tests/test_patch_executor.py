@@ -54,9 +54,9 @@ class PatchExecutionTests(unittest.TestCase):
     def test_rejects_no_op_patch_with_a_distinct_safe_failure(self):
         root = self.checkout()
         patch = (
-            "diff --git a/sample.py b/sample.py\\n"
-            "--- a/sample.py\\n+++ b/sample.py\\n"
-            "@@ -1 +1 @@\\n-VALUE = 1\\n+VALUE = 1\\n"
+            "diff --git a/sample.py b/sample.py\n"
+            "--- a/sample.py\n+++ b/sample.py\n"
+            "@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 1\n"
         )
         import json
         proposal = parse_patch_proposal(json.dumps({
