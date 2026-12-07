@@ -16,6 +16,16 @@ _MAX_CONTEXT_BYTES = 48_000
 _MAX_RECON_CONTEXT_BYTES = 16_000
 _MAX_TASK_TEXT = 4_000
 
+_PATCH_PROPOSAL_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "summary": {"type": "STRING"},
+        "patch": {"type": "STRING"},
+        "tests": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+    "required": ["summary", "patch", "tests"],
+}
+
 
 def build_patch_prompt(
     *,
@@ -76,7 +86,7 @@ def generate_code_patch_proposal(
     acceptance_criteria: Sequence[str],
     allowed_paths: Sequence[str],
     source_files: Mapping[str, str],
-    task: str = "engineering",
+    task: str = "code_patch",
     repository_context: str = "",
 ) -> CodePatchProposal:
     """Generate via quota-aware provider fallback, then validate strict path scope."""
@@ -111,6 +121,7 @@ def generate_code_patch_proposal(
                 response = generate_with_fallback(
                     (provider,), retry_prompt, task=task, max_tokens=8192,
                     response_mime_type="application/json",
+                    response_schema=_PATCH_PROPOSAL_RESPONSE_SCHEMA,
                 )
             except ProviderError as exc:
                 if exc.kind in (FailureKind.REFUSAL, FailureKind.UNKNOWN):
@@ -167,8 +178,8 @@ def generate_code_patch_proposal_for_role(
     if not permits(role_value, Action.PROPOSE_PATCH):
         raise ValueError("This agent seat is not authorized to propose code patches")
     task_by_role = {
-        Role.ENGINEERING: "engineering",
-        Role.TESTING_RECOVERY: "engineering",
+        Role.ENGINEERING: "code_patch",
+        Role.TESTING_RECOVERY: "code_patch",
         Role.DATA_VALIDATION: "classification",
         Role.RESEARCH_DOCS: "research",
     }

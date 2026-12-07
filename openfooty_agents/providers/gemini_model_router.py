@@ -33,6 +33,12 @@ TASK_MODEL_ORDER: dict[str, tuple[str, ...]] = {
         "gemma-4-31b-it", "gemma-4-26b-a4b-it",
         "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
     ),
+    # Code patches require Gemini's constrained structured-output capability.
+    # Keep this route to supported Gemini text models; Gemma and specialized
+    # Gemini models are not patch-generation fallbacks.
+    "code_patch": (
+        "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+    ),
     "complex_reasoning": (
         "gemini-3.8-flash", "gemini-3.6-flash",
         "gemma-4-31b-it", "gemma-4-26b-a4b-it",
@@ -305,6 +311,7 @@ def generate_gemini_with_model_fallback(
     timeout_seconds: int = 45,
     max_tokens: int = 2048,
     response_mime_type: str | None = None,
+    response_schema: dict | None = None,
 ) -> ModelResponse:
     """Generate with free models, using short cooldowns unless RPD is explicit.
 
@@ -336,6 +343,7 @@ def generate_gemini_with_model_fallback(
                 "gemini", prompt, config=config,
                 timeout_seconds=timeout_seconds, max_tokens=max_tokens,
                 response_mime_type=response_mime_type,
+                response_schema=response_schema,
             )
         except ProviderError as exc:
             if exc.kind is FailureKind.QUOTA_EXHAUSTED:
