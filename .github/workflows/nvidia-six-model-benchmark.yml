@@ -13,7 +13,7 @@ concurrency:
 jobs:
   benchmark:
     if: ${{ vars.NVIDIA_BENCHMARK_ENABLED == 'true' && vars.NVIDIA_ZERO_COST_CONFIRMED == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.OPENFOOTY_CI_RUNNER || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 45
     steps:
       - name: Checkout benchmark code
