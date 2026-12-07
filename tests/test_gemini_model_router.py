@@ -61,7 +61,7 @@ class GeminiModelRouterTests(unittest.TestCase):
     def test_code_patch_profile_uses_only_gemini_structured_output_models(self):
         self.assertEqual(
             TASK_MODEL_ORDER["code_patch"],
-            ("gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"),
+            ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"),
         )
         choice = choose_gemini_model(
             "code_patch",
@@ -75,6 +75,27 @@ class GeminiModelRouterTests(unittest.TestCase):
             ledger=type("Cooldown", (), {"unavailable_until": lambda self, model, now=None: True if model == "gemini-3.8-flash" else None})(),
         )
         self.assertEqual(choice.model, "gemini-3.1-flash-lite")
+
+    def test_code_patch_prefers_gemini_35_then_uses_allowlisted_fallbacks(self):
+        order = TASK_MODEL_ORDER["code_patch"]
+        self.assertEqual(
+            order,
+            ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"),
+        )
+        preferred = choose_gemini_model(
+            "code_patch",
+            {"gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"},
+        )
+        self.assertEqual(preferred.model, "gemini-3.5-flash-lite")
+        fallback = choose_gemini_model(
+            "code_patch",
+            {"gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"},
+            ledger=type("Cooldown", (), {
+                "unavailable_until": lambda self, model, now=None:
+                    True if model == "gemini-3.5-flash-lite" else None
+            })(),
+        )
+        self.assertEqual(fallback.model, "gemini-3.1-flash-lite")
 
     def test_gemma4_is_available_as_a_task_specific_fallback(self):
         choice = choose_gemini_model(
