@@ -290,6 +290,17 @@ class DispatchOnceTests(unittest.TestCase):
             "Model proposal did not satisfy the strict patch contract",
         )
 
+    def test_safe_patch_contract_diagnostic_is_preserved(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(),)))
+        message = "Model proposal rejected by patch contract: Model response must be one JSON object"
+        result = dispatch_once(
+            store,
+            lambda task: ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, message),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.status, "queued")
+        self.assertEqual(store.snapshot.tasks[0].last_error, message)
+
     def test_arbitrary_executor_message_is_not_persisted(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
         result = dispatch_once(
