@@ -55,7 +55,7 @@ def _json_array(value: str) -> list[dict]:
     return parsed
 
 
-def parse_issue_task(event: dict):
+def parse_issue_task(event: dict, *, trusted_authors: set[str] | None = None):
     if not isinstance(event, dict) or event.get("action") != "opened":
         raise ValueError("Only newly opened task issues are accepted")
     repository = event.get("repository")
@@ -64,8 +64,12 @@ def parse_issue_task(event: dict):
     issue = event.get("issue")
     if not isinstance(issue, dict):
         raise ValueError("GitHub issue payload is missing")
-    if issue.get("author_association") not in {"OWNER", "MEMBER", "COLLABORATOR"}:
-        raise ValueError("Only repository owners, members and collaborators may queue tasks")
+    association = issue.get("author_association")
+    author = issue.get("user")
+    author_login = author.get("login") if isinstance(author, dict) else None
+    trusted = trusted_authors or set()
+    if association not in {"OWNER", "MEMBER", "COLLABORATOR"} and author_login not in trusted:
+        raise ValueError("Only trusted repository owners, members and collaborators may queue tasks")
     number = issue.get("number")
     title = issue.get("title")
     body = issue.get("body")
@@ -114,7 +118,17 @@ def main() -> int:
         if not event_path:
             raise ValueError("GitHub event path is missing")
         event = json.loads(Path(event_path).read_text(encoding="utf-8"))
-        task = parse_issue_task(event)
+        raw_policy = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "")
+        try:
+            policy = json.loads(raw_policy) if raw_policy else {}
+        except json.JSONDecodeError:
+            policy = {}
+        configured_authors = policy.get("auditor_logins", []) if isinstance(policy, dict) else []
+        trusted_authors = {
+            login for login in configured_authors
+            if isinstance(login, str) and login.strip()
+        } if isinstance(configured_authors, list) else set()
+        task = parse_issue_task(event, trusted_authors=trusted_authors)
         store = GitHubContentsLedgerStore()
         result = enqueue_task(store, task)
     except ValueError as exc:
