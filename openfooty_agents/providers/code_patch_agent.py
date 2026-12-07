@@ -117,7 +117,17 @@ def generate_code_patch_proposal(
                 break
             try:
                 return parse_patch_proposal(response.text, allowed_paths)
-            except PatchProposalError:
+            except PatchProposalError as exc:
+                # The parser's messages are fixed, non-sensitive contract
+                # diagnostics. Feed the exact rejection reason into the one
+                # bounded correction rather than asking the model to guess.
+                if format_attempt == 0:
+                    prompt += (
+                        "\n\nThe previous JSON was rejected for this exact reason: "
+                        + str(exc)
+                        + ". Correct only that contract violation. Return the complete "
+                        "JSON object and a complete unified diff; do not explain."
+                    )
                 continue
 
     raise PatchProposalError(
