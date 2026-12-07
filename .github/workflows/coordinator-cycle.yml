@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   coordinator-cycle:
-    if: ${{ vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED == 'true' }}
+    if: ${{ vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED == 'true' && vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
