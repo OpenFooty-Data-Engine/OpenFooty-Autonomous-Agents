@@ -13,6 +13,7 @@ class AccessPolicyProfileTests(unittest.TestCase):
         self.assertFalse(safe_relative("README.md", SANDBOX_PROFILE))
         self.assertFalse(safe_relative(".github/workflows/ci.yml", SANDBOX_PROFILE))
         self.assertFalse(safe_relative("src/production.py", SANDBOX_PROFILE))
+        self.assertFalse(safe_relative(["tests/test_agent_sandbox.py"], SANDBOX_PROFILE))
 
     def test_common_safe_paths_are_allowed_in_both_projects(self):
         for profile in (APP_PROFILE, ENGINE_PROFILE):
