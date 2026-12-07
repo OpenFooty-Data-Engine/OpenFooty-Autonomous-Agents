@@ -55,6 +55,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         engine = parsed["repositories"]["OpenFooty-Data-Engine/OpenFooty-Data-Engine"]
         self.assertEqual(app["required_checks"], ["Python 3.11 checks"])
         self.assertEqual(engine["required_checks"], ["test"])
+        for repository_policy in (app, engine):
+            self.assertTrue(repository_policy["owner_signoff_required"])
+            self.assertEqual(repository_policy["owner_logins"], ["jacksonader003-ship-it"])
         self.assertEqual(app["trusted_test_commands"][-1], ["python", "deployment_smoke_check.py"])
         self.assertEqual(engine["trusted_test_commands"][-1], ["python", "-m", "ruff", "check", "."])
 
