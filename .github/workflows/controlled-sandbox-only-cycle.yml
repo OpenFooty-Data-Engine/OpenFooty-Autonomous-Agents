@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_sandbox_only:
-        description: I confirm this run may process only one fresh queued repair task for failed issue-75 in OpenFooty-Agent-Sandbox
+        description: I confirm this run may process only one fresh queued sandbox repair task while preserving all prior failed task records
         required: true
         type: boolean
         default: false
@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       gemini_model:
-        description: Gemini model to use for this single repair-task attempt (must be in GEMINI_FREE_MODELS)
+        description: Gemini model to use for this single sandbox repair-task attempt (must be in GEMINI_FREE_MODELS)
         required: true
         type: choice
         options:
@@ -110,17 +110,35 @@ jobs:
           snapshot = GitHubContentsLedgerStore(token=os.environ["GITHUB_TOKEN"]).load().snapshot
           if snapshot.claims:
               raise SystemExit("Refusing run: an unexpected task claim is active")
-          originals = [item for item in snapshot.tasks if item.task_id == "issue-75"]
+          history = [item for item in snapshot.tasks if item.status is TaskStatus.FAILED]
           queued = [item for item in snapshot.tasks if item.status is TaskStatus.QUEUED]
-          if len(originals) != 1 or len(queued) != 1 or len(snapshot.tasks) != 2:
-              raise SystemExit("Refusing run: expected the failed original issue-75 plus exactly one fresh queued repair task")
-          original = originals[0]
-          task = queued[0]
+          history_ids = {item.task_id for item in history}
           if (
-              original.status is not TaskStatus.FAILED
-              or original.attempts != original.max_attempts
-              or original.repository != sandbox
-              or task.task_id == "issue-75"
+              "issue-75" not in history_ids
+              or "issue-80" not in history_ids
+              or not history
+              or len(queued) != 1
+              or len(snapshot.tasks) != len(history) + 1
+          ):
+              raise SystemExit("Refusing run: expected preserved failed sandbox history plus exactly one fresh queued repair task")
+          task = queued[0]
+          approved_path = ("tests/test_agent_sandbox.py",)
+          for prior in history:
+              prior_paths = tuple(path for item in prior.work_items for path in item.paths)
+              if (
+                  not prior.task_id.startswith("issue-")
+                  or prior.repository != sandbox
+                  or prior.role != "engineering"
+                  or prior.attempts != prior.max_attempts
+                  or prior.max_attempts < 1
+                  or prior.max_attempts > 3
+                  or prior.dependencies
+                  or prior_paths != approved_path
+              ):
+                  raise SystemExit("Refusing run: a historical failed task is outside the bounded sandbox retry policy")
+          paths = tuple(path for item in task.work_items for path in item.paths)
+          if (
+              task.task_id in history_ids
               or not task.task_id.startswith("issue-")
               or task.repository != sandbox
               or task.role != "engineering"
@@ -128,12 +146,9 @@ jobs:
               or task.max_attempts < 1
               or task.max_attempts > 3
               or task.dependencies
+              or paths != approved_path
           ):
-              raise SystemExit("Refusing run: repair task does not match the fresh bounded sandbox retry policy")
-          original_paths = tuple(path for item in original.work_items for path in item.paths)
-          paths = tuple(path for item in task.work_items for path in item.paths)
-          if original_paths != ("tests/test_agent_sandbox.py",) or paths != original_paths:
-              raise SystemExit("Refusing run: original and repair task must use only the single approved sandbox test file")
+              raise SystemExit("Refusing run: fresh task does not match the bounded sandbox retry policy")
 
           if task.status is TaskStatus.QUEUED:
               eligible = []
