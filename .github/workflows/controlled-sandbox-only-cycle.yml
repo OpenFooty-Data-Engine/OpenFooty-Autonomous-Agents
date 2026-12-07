@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_sandbox_only:
-        description: I confirm this run may process only the single queued issue-75 task in OpenFooty-Agent-Sandbox
+        description: I confirm this run may process only one fresh queued repair task for failed issue-75 in OpenFooty-Agent-Sandbox
         required: true
         type: boolean
         default: false
@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       gemini_model:
-        description: Gemini model to use for this single task attempt (must be in GEMINI_FREE_MODELS)
+        description: Gemini model to use for this single repair-task attempt (must be in GEMINI_FREE_MODELS)
         required: true
         type: choice
         options:
@@ -108,18 +108,32 @@ jobs:
               raise SystemExit("Refusing run: repository cost policy is not strict $0")
 
           snapshot = GitHubContentsLedgerStore(token=os.environ["GITHUB_TOKEN"]).load().snapshot
-          if len(snapshot.tasks) != 1:
-              raise SystemExit("Refusing run: expected exactly one ledger task")
-          task = snapshot.tasks[0]
-          if task.task_id != "issue-75" or task.repository != sandbox:
-              raise SystemExit("Refusing run: ledger task is not the approved sandbox task")
-          if task.status not in {
-              TaskStatus.QUEUED, TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED,
-          }:
-              raise SystemExit("Refusing run: sandbox task is in an unexpected lifecycle state")
+          if snapshot.claims:
+              raise SystemExit("Refusing run: an unexpected task claim is active")
+          originals = [item for item in snapshot.tasks if item.task_id == "issue-75"]
+          queued = [item for item in snapshot.tasks if item.status is TaskStatus.QUEUED]
+          if len(originals) != 1 or len(queued) != 1 or len(snapshot.tasks) != 2:
+              raise SystemExit("Refusing run: expected the failed original issue-75 plus exactly one fresh queued repair task")
+          original = originals[0]
+          task = queued[0]
+          if (
+              original.status is not TaskStatus.FAILED
+              or original.attempts != original.max_attempts
+              or original.repository != sandbox
+              or task.task_id == "issue-75"
+              or not task.task_id.startswith("issue-")
+              or task.repository != sandbox
+              or task.role != "engineering"
+              or task.attempts != 0
+              or task.max_attempts < 1
+              or task.max_attempts > 3
+              or task.dependencies
+          ):
+              raise SystemExit("Refusing run: repair task does not match the fresh bounded sandbox retry policy")
+          original_paths = tuple(path for item in original.work_items for path in item.paths)
           paths = tuple(path for item in task.work_items for path in item.paths)
-          if paths != ("tests/test_agent_sandbox.py",):
-              raise SystemExit("Refusing run: task path scope is not the single approved test file")
+          if original_paths != ("tests/test_agent_sandbox.py",) or paths != original_paths:
+              raise SystemExit("Refusing run: original and repair task must use only the single approved sandbox test file")
 
           if task.status is TaskStatus.QUEUED:
               eligible = []
