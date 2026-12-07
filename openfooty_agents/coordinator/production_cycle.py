@@ -441,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
         if output_path:
             with open(output_path, "a", encoding="utf-8") as stream:
                 stream.write(f"needs_executor={'true' if needs_executor else 'false'}\n")
-                stream.write(f"ready_count={count}\\n")
+                stream.write(f"ready_count={count}\n")
         return 0
     if arguments:
         print(json.dumps({"ok": False, "error": "unsupported_arguments"}))
