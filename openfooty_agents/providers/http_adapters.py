@@ -167,6 +167,21 @@ def _post(url: str, payload: dict, headers: dict[str, str], timeout: int) -> dic
     return result
 
 
+def _cloudflare_json_schema(schema: dict) -> dict:
+    """Convert Gemini's uppercase schema type names to standard JSON Schema."""
+    def normalize(value):
+        if isinstance(value, dict):
+            return {
+                key: (item.lower() if key == "type" and isinstance(item, str) else normalize(item))
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [normalize(item) for item in value]
+        return value
+
+    return normalize(schema)
+
+
 def _extract_text(provider: str, model: str, payload: dict, *, json_mode: bool = False, schema_passed: bool = False) -> ModelResponse:
     try:
         finish_reason = None
@@ -284,6 +299,18 @@ def generate(
         # required (e.g. health checks and ordinary agent prompts).
         if selected.model == "@cf/zai-org/glm-4.7-flash":
             payload["chat_template_kwargs"] = {"enable_thinking": False}
+        # Workers AI accepts OpenAI-compatible response_format for JSON mode.
+        # Keep the same strict proposal schema across Gemini and Cloudflare;
+        # the patch parser remains the final authority even when a model
+        # advertises structured output.
+        if response_mime_type == "application/json":
+            if response_schema is None:
+                payload["response_format"] = {"type": "json_object"}
+            else:
+                payload["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": _cloudflare_json_schema(response_schema),
+                }
         headers = {"Authorization": f"Bearer {selected.api_key}"}
     else:
         url = (selected.base_url or "").rstrip("/") + "/chat/completions"
@@ -353,8 +380,12 @@ def generate_with_fallback(
             return generate(
                 current, prompt, timeout_seconds=timeout_seconds,
                 max_tokens=max_tokens,
-                response_mime_type=response_mime_type if current == "gemini" else None,
-                response_schema=response_schema if current == "gemini" else None,
+                response_mime_type=(
+                    response_mime_type if current in ("gemini", "cloudflare") else None
+                ),
+                response_schema=(
+                    response_schema if current in ("gemini", "cloudflare") else None
+                ),
             )
         except ProviderError as exc:
             decision = choose_next(
