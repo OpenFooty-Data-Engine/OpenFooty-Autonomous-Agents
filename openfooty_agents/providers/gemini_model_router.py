@@ -305,6 +305,7 @@ def generate_gemini_with_model_fallback(
     timeout_seconds: int = 45,
     max_tokens: int = 2048,
     response_mime_type: str | None = None,
+    response_schema: dict | None = None,
 ) -> ModelResponse:
     """Generate with free models, using short cooldowns unless RPD is explicit.
 
@@ -336,6 +337,7 @@ def generate_gemini_with_model_fallback(
                 "gemini", prompt, config=config,
                 timeout_seconds=timeout_seconds, max_tokens=max_tokens,
                 response_mime_type=response_mime_type,
+                response_schema=response_schema,
             )
         except ProviderError as exc:
             if exc.kind is FailureKind.QUOTA_EXHAUSTED:
