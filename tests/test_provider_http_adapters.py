@@ -214,12 +214,14 @@ class TaskAwareGeminiFallbackIntegrationTests(unittest.TestCase):
             return_value=expected,
         ) as router:
             result = generate_with_fallback(
-                ("gemini", "nvidia"), "bounded prompt", task="engineering"
+                ("gemini", "cloudflare"), "bounded prompt", task="engineering",
+                response_mime_type="application/json"
             )
         self.assertEqual(result, expected)
         ledger_factory.assert_called_once_with()
         self.assertEqual(router.call_args.args[:2], ("engineering", "bounded prompt"))
         self.assertIn("ledger", router.call_args.kwargs)
+        self.assertEqual(router.call_args.kwargs["response_mime_type"], "application/json")
 
 
 
