@@ -1,8 +1,7 @@
-"""Role-specific routing restricted to providers eligible for the $0 policy.
+"""Role-specific routing restricted to the currently approved $0 providers.
 
-Direct Kimi/DeepSeek and unverified Z.ai endpoints are excluded. Groq has been
-removed from the provider roster. Cloudflare Workers AI, Gemini, and NVIDIA
-remain candidates only when the exact account/model free allowance is verified.
+NVIDIA is deliberately dormant until its account endpoint and free entitlement
+are independently verified. Groq and other unapproved providers are excluded.
 """
 from __future__ import annotations
 
@@ -10,22 +9,22 @@ import os
 
 from openfooty_agents.contracts.role_contract import Role
 
-# Preferences are not a guarantee of current free quota. Every account/model
-# must pass runtime readiness and zero-cost checks before a request is sent.
+# The only providers currently eligible for routing are Gemini and Cloudflare.
+# Each exact account/model still must pass its runtime zero-cost checks.
 ROLE_PROVIDER_ORDER: dict[Role, tuple[str, ...]] = {
-    Role.COORDINATOR: ("gemini", "cloudflare", "nvidia"),
-    Role.ENGINEERING: ("nvidia", "cloudflare", "gemini"),
-    Role.EVIDENCE_REVIEW: ("gemini", "cloudflare", "nvidia"),
-    Role.AUDITOR: ("cloudflare", "gemini", "nvidia"),
-    Role.TESTING_RECOVERY: ("cloudflare", "gemini", "nvidia"),
-    Role.E2E_READINESS: ("nvidia", "gemini", "cloudflare"),
-    Role.DATA_VALIDATION: ("cloudflare", "gemini", "nvidia"),
-    Role.RESEARCH_DOCS: ("gemini", "cloudflare", "nvidia"),
+    Role.COORDINATOR: ("gemini", "cloudflare"),
+    Role.ENGINEERING: ("gemini", "cloudflare"),
+    Role.EVIDENCE_REVIEW: ("gemini", "cloudflare"),
+    Role.AUDITOR: ("cloudflare", "gemini"),
+    Role.TESTING_RECOVERY: ("cloudflare", "gemini"),
+    Role.E2E_READINESS: ("gemini", "cloudflare"),
+    Role.DATA_VALIDATION: ("cloudflare", "gemini"),
+    Role.RESEARCH_DOCS: ("gemini", "cloudflare"),
 }
 
 
 def providers_for_role(role: Role | str) -> tuple[str, ...]:
-    """Return the $0-eligible provider preference order; unknown roles fail closed."""
+    """Return an approved provider preference order; unknown roles fail closed."""
     try:
         normalized = Role(role)
     except (TypeError, ValueError):
