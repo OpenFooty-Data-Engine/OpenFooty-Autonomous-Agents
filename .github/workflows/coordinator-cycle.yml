@@ -62,9 +62,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
           CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL || vars.NVIDIA_MODEL }}
-          NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED || vars.NVIDIA_ZERO_COST_CONFIRMED }}
+
+
+
         run: python -m openfooty_agents.coordinator.production_cycle
       - name: Publish task health alerts even after a failed cycle
         if: always()
