@@ -6,7 +6,7 @@ import unittest
 
 from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
-    _build_reconnaissance_context,
+    _build_reconnaissance_context, _summarize_task_outcome,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -129,6 +129,22 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             _build_reconnaissance_context(
                 report, expected_scan_id="different-scan", expected_base_sha="a" * 40,
             )
+
+
+    def test_task_outcome_distinguishes_failed_or_blocked_work_from_green_orchestration(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        def snapshot(status):
+            return SimpleNamespace(tasks=(SimpleNamespace(task_id="issue-1", status=status),))
+
+        self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.FAILED), ["issue-1"]), "failed")
+        self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.BLOCKED), ["issue-1"]), "blocked")
+        self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.QUEUED), ["issue-1"]), "retry_pending")
+        self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.AWAITING_REVIEW), ["issue-1"]), "awaiting_review")
+        self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.COMPLETED), ["issue-1"]), "completed")
+        self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.COMPLETED), []), "idle")
+        self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.COMPLETED), ["missing"]), "unknown")
 
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(
