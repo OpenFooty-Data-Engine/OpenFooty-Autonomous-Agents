@@ -171,6 +171,21 @@ class AuditorRepairLoopTests(unittest.TestCase):
         self.assertEqual(result.blocked_task_ids, ("task-original",))
         self.assertFalse(result.repair_task_ids)
 
+    def test_finding_path_count_is_bounded(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+        findings = tuple(ReviewFinding(
+            finding_id=str(index), reviewer_id="trusted-auditor",
+            reviewed_sha=HEAD, path=f"src/file{index}.py", body="Feedback",
+        ) for index in range(16))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(review_findings=findings)
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertFalse(result.repair_task_ids)
+
     def test_pending_review_does_not_trigger_repair(self):
         store = MemoryStore(LedgerSnapshot((waiting_task(),)))
 
