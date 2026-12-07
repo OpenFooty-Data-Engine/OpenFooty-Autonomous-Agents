@@ -53,6 +53,27 @@ class CodePatchAgentTests(unittest.TestCase):
                 source_files={"src/parser.py": "x"},
             )
 
+    def test_patch_prompt_includes_only_approved_application_repair_feedback(self):
+        from openfooty_agents.providers.code_patch_agent import build_patch_prompt
+
+        prompt = build_patch_prompt(
+            title="Add a JSON round-trip test",
+            acceptance_criteria=["Add one focused test"],
+            allowed_paths=["tests/test_agent_sandbox.py"],
+            source_files={"tests/test_agent_sandbox.py": "import unittest\\n"},
+            repair_feedback="The previous diff did not apply to the exact base revision. Rebuild it using exact source lines and correct unified-diff hunk line numbers.",
+        )
+        self.assertIn("previous_patch_feedback", prompt)
+        self.assertIn("correct unified-diff hunk line numbers", prompt)
+        with self.assertRaisesRegex(ValueError, "not an approved fixed diagnostic"):
+            build_patch_prompt(
+                title="Add a JSON round-trip test",
+                acceptance_criteria=["Add one focused test"],
+                allowed_paths=["tests/test_agent_sandbox.py"],
+                source_files={"tests/test_agent_sandbox.py": "import unittest\\n"},
+                repair_feedback="raw worker output must never be forwarded",
+            )
+
     @patch("openfooty_agents.providers.http_adapters.generate_with_fallback")
     def test_calls_quota_aware_provider_fallback_and_validates_diff(self, generate):
         import json
