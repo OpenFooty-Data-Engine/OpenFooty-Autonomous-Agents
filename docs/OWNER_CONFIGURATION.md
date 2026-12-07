@@ -45,8 +45,8 @@ The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksona
 
 ## Provider status at the time of this guide
 
-- **Cloudflare:** one controlled live smoke request succeeded. This proves API protocol/key connectivity, not that the account cannot incur charges. Keep production use blocked until the free allowance and hard-stop/overage behavior are verified.
-- **Gemini:** model configuration is present, but recent controlled smoke attempts failed with transient connection-level errors. Connectivity is not verified.
+- **Cloudflare:** one controlled live smoke request succeeded. Cloudflare documents 10,000 Neurons/day on the Workers Free plan; usage above that requires upgrading to Workers Paid, where usage above the allowance is billed. To preserve the $0 policy, verify the account is on the Workers Free plan, do not upgrade, and use only Free-plan-eligible models such as GLM-4.7 Flash or Gemma 4 26B. If the account is on Workers Paid, do not activate this provider. [Pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Free-plan model eligibility](https://developers.cloudflare.com/changelog/post/2026-07-28-models-require-workers-paid/)
+- **Gemini:** Google lists Gemini 3.8 Flash as free of charge on the Standard Free Tier. The model configuration is present, but recent controlled smoke attempts failed with transient connection-level errors. Connectivity is not verified. Keep the project on the Free Tier; do not upgrade or enable paid-tier routing. [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing/)
 - **NVIDIA:** hosted endpoint access is blocked by an NVIDIA-side permission/endpoint issue. Keep it inactive pending support resolution.
 - **Groq, direct Kimi, and direct DeepSeek:** not in the approved provider roster.
 
