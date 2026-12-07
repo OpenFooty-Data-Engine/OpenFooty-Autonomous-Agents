@@ -60,10 +60,18 @@ class ProviderAdapterTests(unittest.TestCase):
 
     def test_gemini_request_shape_and_response(self):
         cfg = ProviderConfig("gemini", "secret", "gemini-test", zero_cost_confirmed=True)
+        schema = {
+            "type": "OBJECT",
+            "properties": {"summary": {"type": "STRING"}},
+            "required": ["summary"],
+        }
         with patch.dict(os.environ, {"GEMINI_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
             "candidates": [{"content": {"parts": [{"text": "Hello"}]}}]
         }) as post:
-            result = generate("gemini", "Say hello", config=cfg, response_mime_type="application/json")
+            result = generate(
+                "gemini", "Say hello", config=cfg,
+                response_mime_type="application/json", response_schema=schema,
+            )
         self.assertEqual(result.text, "Hello")
         args = post.call_args.args
         self.assertIn("generateContent", args[0])
@@ -71,6 +79,7 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(args[2]["x-goog-api-key"], "secret")
         self.assertEqual(args[1]["contents"][0]["parts"][0]["text"], "Say hello")
         self.assertEqual(args[1]["generationConfig"]["responseMimeType"], "application/json")
+        self.assertEqual(args[1]["generationConfig"]["responseSchema"], schema)
 
     def test_gemini_json_extraction_ignores_thought_parts(self):
         payload = {
@@ -240,6 +249,7 @@ class TaskAwareGeminiFallbackIntegrationTests(unittest.TestCase):
         from unittest.mock import patch
         from openfooty_agents.providers.http_adapters import generate_with_fallback
         expected = ModelResponse("gemini", "gemini-3.8-flash", "ok")
+        schema = {"type": "OBJECT", "properties": {"summary": {"type": "STRING"}}, "required": ["summary"]}
         with patch(
             "openfooty_agents.providers.gemini_model_router.GitHubQuotaLedger"
         ) as ledger_factory, patch(
@@ -248,13 +258,14 @@ class TaskAwareGeminiFallbackIntegrationTests(unittest.TestCase):
         ) as router:
             result = generate_with_fallback(
                 ("gemini", "cloudflare"), "bounded prompt", task="engineering",
-                response_mime_type="application/json"
+                response_mime_type="application/json", response_schema=schema,
             )
         self.assertEqual(result, expected)
         ledger_factory.assert_called_once_with()
         self.assertEqual(router.call_args.args[:2], ("engineering", "bounded prompt"))
         self.assertIn("ledger", router.call_args.kwargs)
         self.assertEqual(router.call_args.kwargs["response_mime_type"], "application/json")
+        self.assertEqual(router.call_args.kwargs["response_schema"], schema)
 
 
 
