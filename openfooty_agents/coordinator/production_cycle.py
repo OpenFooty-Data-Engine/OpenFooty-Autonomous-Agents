@@ -276,9 +276,11 @@ class ProductionExecutor:
                         source_files=source_files,
                         repository_context=repository_context,
                     )
-                except PatchProposalError:
+                except PatchProposalError as exc:
+                    # Parser diagnostics are fixed safe messages; never include
+                    # raw model output or provider response bodies in the ledger.
                     return ExecutionOutcome(False, FailureKind.INVALID_OUTPUT,
-                        "Model proposal did not satisfy the strict patch contract")
+                        f"Model proposal rejected by patch contract: {exc}")
                 except ValueError:
                     return ExecutionOutcome(False, FailureKind.CONFIGURATION,
                         "The selected agent seat is not configured for code-patch work")
