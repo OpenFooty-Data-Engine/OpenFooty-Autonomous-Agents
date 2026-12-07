@@ -166,6 +166,7 @@ jobs:
           TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
           OPENFOOTY_EXECUTOR_IMAGE: openfooty-agent-executor:runtime
+          OPENFOOTY_ENGINEERING_PROVIDER_ORDER: gemini,cloudflare
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ inputs.gemini_model }}
           GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
