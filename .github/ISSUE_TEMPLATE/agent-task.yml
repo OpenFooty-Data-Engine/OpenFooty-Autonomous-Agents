@@ -6,15 +6,14 @@ body:
     attributes:
       value: |
         Submit one task or a small group of independent work items.
-        Tasks are queued only; this form does not start production agents.
+        Tasks are queued only; this form targets the isolated sandbox, not either paused football repository.
         Do not include API keys, passwords, tokens, or private data.
   - type: dropdown
     id: repository
     attributes:
       label: Target repository
       options:
-        - OpenFooty-Data-Engine/football-prediction-app
-        - OpenFooty-Data-Engine/OpenFooty-Data-Engine
+        - OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox
     validations:
       required: true
   - type: dropdown
