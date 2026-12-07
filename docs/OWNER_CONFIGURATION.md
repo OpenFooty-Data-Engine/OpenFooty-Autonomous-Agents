@@ -36,6 +36,7 @@ Never put credential values in issues, task descriptions, commits, runtime-polic
 Configure these in **Settings → Secrets and variables → Actions → Variables** only after reviewing the scope:
 
 - `OPENFOOTY_RUNTIME_POLICY_JSON`: JSON copied from the reviewed runtime policy, with only explicitly approved target repositories.
+- `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED`: keep unset or `false`; set to `true` only after the complete live acceptance evidence has been reviewed and the owner deliberately approves activation.
 - `GEMINI_ZERO_COST_CONFIRMED`, `CLOUDFLARE_ZERO_COST_CONFIRMED`, and `NVIDIA_ZERO_COST_CONFIRMED`: set to `true` only after independently verifying that the exact account/model cannot incur paid charges.
 - `GEMINI_FREE_MODELS`: exact Gemini models confirmed free for the account/project.
 - `CLOUDFLARE_MODEL`: exact tested Cloudflare model.
@@ -52,7 +53,7 @@ The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksona
 
 ## Activation gate
 
-Keep `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` unset or `false`. Do not activate scheduled dispatch merely because the offline tests or a provider smoke test pass.
+Keep both `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` and `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED` unset or `false`. The coordinator now requires both to be exactly `true`, so an accidentally enabled legacy dispatch variable alone cannot start work. Do not activate scheduled dispatch merely because the offline tests or a provider smoke test pass.
 
 Before activation, complete all of the following:
 1. Add the separate read and bot/App publisher credentials.
