@@ -42,7 +42,7 @@ Configure these in **Settings → Secrets and variables → Actions → Variable
 - `CLOUDFLARE_MODEL`: exact tested Cloudflare model.
 - `NVIDIA_MODEL`: keep unset until NVIDIA access is fixed.
 
-The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksonader003-ship-it`, and requires owner sign-off for every target task. It lists the two football repositories as policy examples only. Do not copy that example into the live Actions variable or submit tasks against those repositories while they remain paused. A disposable test repository must first be created, explicitly allowlisted in the runtime, and assigned its own trusted checks.
+The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksonader003-ship-it`, and requires owner sign-off for every target task. It lists only `OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox`, which is the sole approved target for the controlled pilot. The runtime rejects other targets. The sandbox repository must be created before live acceptance; do not add either paused football repository.
 
 ## Provider status at the time of this guide
 
@@ -67,7 +67,7 @@ Keep both `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` and `OPENFOOTY_PRODUCTION_DISP
 
 Before activation, complete all of the following:
 1. Create a dedicated bot GitHub user, then add separate read-only and publisher fine-grained PATs restricted to the disposable test repository. The publisher identity must differ from the auditor.
-2. Create a private disposable test repository under the organisation, add its trusted CI checks, and explicitly allowlist it in the runtime. Publish a policy containing only that target; do not use either paused football repository.
+2. Create the private `OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox` repository under the organisation and add the `sandbox-tests` check. The central runtime is now preconfigured to allow only this repository and only `tests/test_agent_sandbox.py`.
 3. Verify zero-cost entitlements and hard-stop controls for every enabled provider; otherwise use the deterministic offline executor for infrastructure-only testing.
 4. Complete a live end-to-end acceptance run: task intake, fresh reconnaissance bound to base SHA, scoped patch, isolated worker, trusted tests, attestation, PR publication, exact-head checks, owner/auditor approval, and ledger settlement.
 5. Demonstrate bounded failure recovery, no recursive repair, no paid fallback/overage, and no secret leakage.
