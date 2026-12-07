@@ -29,6 +29,16 @@ class IndependentReview:
 
 
 @dataclass(frozen=True)
+class ReviewFinding:
+    """One actionable inline finding tied to its exact reviewed commit."""
+    finding_id: str
+    reviewer_id: str
+    reviewed_sha: str
+    path: str
+    body: str
+
+
+@dataclass(frozen=True)
 class CompletionEvidence:
     repository: str
     pull_request: int
@@ -45,6 +55,10 @@ class CompletionEvidence:
     independent_review: IndependentReview
     owner_signoff_required: bool = False
     owner_signed_off: bool = False
+    review_decision: str = ""
+    review_reviewer_id: str = ""
+    review_reviewed_sha: str = ""
+    review_findings: tuple[ReviewFinding, ...] = ()
 
 
 def completion_evidence_errors(evidence: CompletionEvidence | None) -> tuple[str, ...]:

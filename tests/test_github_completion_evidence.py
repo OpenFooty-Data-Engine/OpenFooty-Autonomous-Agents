@@ -1,0 +1,92 @@
+import unittest
+from unittest.mock import patch
+
+from openfooty_agents.integrations.github_completion import GitHubCompletionEvidenceReader
+
+
+REPOSITORY = "OpenFooty-Data-Engine/football-prediction-app"
+HEAD = "d" * 40
+BASE = "b" * 40
+TREE = "c" * 40
+
+
+def response_payloads(*, reviewer="trusted-auditor", review_head=HEAD):
+    return [
+        {
+            "head": {"sha": HEAD}, "user": {"login": "engineering-agent"},
+            "state": "open", "draft": False, "merged": False,
+        },
+        {"tree": {"sha": TREE}, "parents": [{"sha": BASE}]},
+        {
+            "total_count": 1,
+            "check_runs": [{
+                "name": "unit-tests", "head_sha": HEAD,
+                "status": "completed", "conclusion": "success",
+            }],
+        },
+        [{
+            "id": 99, "user": {"login": reviewer},
+            "state": "CHANGES_REQUESTED", "commit_id": review_head,
+            "submitted_at": "2026-12-07T10:00:00Z",
+        }],
+        [
+            {
+                "id": 123, "pull_request_review_id": 99,
+                "user": {"login": reviewer}, "commit_id": HEAD,
+                "path": "src/feature.py",
+                "body": "Handle the missing-value case.",
+            },
+            {
+                "id": 124, "pull_request_review_id": 99,
+                "user": {"login": reviewer}, "commit_id": "e" * 40,
+                "path": "src/feature.py",
+                "body": "Stale comment must be ignored.",
+            },
+        ],
+    ]
+
+
+class GitHubCompletionEvidenceRepairTests(unittest.TestCase):
+    def test_reads_trusted_exact_head_changes_requested_and_inline_findings(self):
+        reader = GitHubCompletionEvidenceReader("read-only-token")
+        with patch.object(reader, "_request", side_effect=response_payloads()):
+            evidence = reader.read(
+                repository=REPOSITORY, pull_request=42,
+                tested_base_sha=BASE, tested_tree_sha=TREE,
+                required_checks=("unit-tests",),
+                auditor_logins=("trusted-auditor",),
+            )
+        self.assertEqual(evidence.review_decision, "changes_requested")
+        self.assertEqual(evidence.review_reviewer_id, "trusted-auditor")
+        self.assertEqual(evidence.review_reviewed_sha, HEAD)
+        self.assertEqual(len(evidence.review_findings), 1)
+        self.assertEqual(evidence.review_findings[0].finding_id, "123")
+        self.assertEqual(evidence.review_findings[0].path, "src/feature.py")
+
+    def test_untrusted_reviewer_cannot_supply_repair_findings(self):
+        reader = GitHubCompletionEvidenceReader("read-only-token")
+        with patch.object(reader, "_request", side_effect=response_payloads(reviewer="outsider")):
+            evidence = reader.read(
+                repository=REPOSITORY, pull_request=42,
+                tested_base_sha=BASE, tested_tree_sha=TREE,
+                required_checks=("unit-tests",),
+                auditor_logins=("trusted-auditor",),
+            )
+        self.assertEqual(evidence.review_decision, "")
+        self.assertEqual(evidence.review_findings, ())
+
+    def test_stale_review_commit_is_not_actionable(self):
+        reader = GitHubCompletionEvidenceReader("read-only-token")
+        with patch.object(reader, "_request", side_effect=response_payloads(review_head="e" * 40)):
+            evidence = reader.read(
+                repository=REPOSITORY, pull_request=42,
+                tested_base_sha=BASE, tested_tree_sha=TREE,
+                required_checks=("unit-tests",),
+                auditor_logins=("trusted-auditor",),
+            )
+        self.assertEqual(evidence.review_decision, "")
+        self.assertEqual(evidence.review_findings, ())
+
+
+if __name__ == "__main__":
+    unittest.main()

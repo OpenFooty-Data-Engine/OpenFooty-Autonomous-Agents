@@ -1,16 +1,28 @@
-"""Durable checkpoint and reconciliation for asynchronously reviewed PRs."""
+"""Durable checkpoint and exact-head auditor-feedback repair reconciliation."""
 from __future__ import annotations
 from dataclasses import dataclass, replace
+import hashlib
 import json
 import re
 from typing import Protocol
-from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+
+from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, Role
 from openfooty_agents.coordinator.completion import completion_evidence_errors
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, validate_snapshot
-from openfooty_agents.coordinator.scheduler import TaskStatus
+from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, validate_task
+from openfooty_agents.policies.access_policy import (
+    APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
+)
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _LOGIN = re.compile(r"^[A-Za-z0-9-]{1,39}$")
+_PROFILES = {
+    APP_PROFILE.repository: APP_PROFILE,
+    ENGINE_PROFILE.repository: ENGINE_PROFILE,
+    SANDBOX_PROFILE.repository: SANDBOX_PROFILE,
+}
+_MAX_REPAIR_TASKS_PER_ORIGINAL = 3
+
 
 @dataclass(frozen=True)
 class ReviewCheckpoint:
@@ -23,14 +35,18 @@ class ReviewCheckpoint:
     owner_signoff_required: bool = False
     owner_logins: tuple[str, ...] = ()
 
+
 @dataclass(frozen=True)
 class ReviewReconcileResult:
     completed_task_ids: tuple[str, ...]
     pending_task_ids: tuple[str, ...]
     blocked_task_ids: tuple[str, ...]
+    repair_task_ids: tuple[str, ...] = ()
+
 
 class EvidenceReader(Protocol):
     def read(self, **kwargs): ...
+
 
 def validate_review_checkpoint(checkpoint: ReviewCheckpoint) -> None:
     if not isinstance(checkpoint, ReviewCheckpoint):
@@ -59,6 +75,7 @@ def validate_review_checkpoint(checkpoint: ReviewCheckpoint) -> None:
     if checkpoint.owner_signoff_required and not checkpoint.owner_logins:
         raise ValueError("Required owner sign-off needs at least one trusted owner login")
 
+
 def encode_review_checkpoint(checkpoint: ReviewCheckpoint) -> str:
     validate_review_checkpoint(checkpoint)
     payload = {
@@ -75,6 +92,7 @@ def encode_review_checkpoint(checkpoint: ReviewCheckpoint) -> str:
     if len(raw) > 1000:
         raise ValueError("Review checkpoint exceeds the ledger size limit")
     return raw
+
 
 def decode_review_checkpoint(raw: str) -> ReviewCheckpoint:
     try:
@@ -96,6 +114,7 @@ def decode_review_checkpoint(raw: str) -> ReviewCheckpoint:
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
         raise ValueError("Stored review checkpoint is invalid") from None
 
+
 def _evidence_matches_checkpoint(evidence, checkpoint: ReviewCheckpoint) -> bool:
     """Bind the returned packet to the exact checkpoint and trusted reviewer."""
     if getattr(evidence, "repository", None) != checkpoint.repository:
@@ -106,21 +125,138 @@ def _evidence_matches_checkpoint(evidence, checkpoint: ReviewCheckpoint) -> bool
         return False
     if getattr(evidence, "tested_tree_sha", None) != checkpoint.tested_tree_sha:
         return False
+    head = getattr(evidence, "pr_head_sha", None)
+    if not isinstance(head, str) or not _SHA.fullmatch(head):
+        return False
+    if (
+        getattr(evidence, "pr_state", None) != "open"
+        or getattr(evidence, "is_draft", True)
+        or getattr(evidence, "merged", True)
+        or getattr(evidence, "published_tree_sha", None) != checkpoint.tested_tree_sha
+    ):
+        return False
     required = getattr(evidence, "required_checks", None)
     if not isinstance(required, tuple) or set(required) != set(checkpoint.required_checks):
         return False
     review = getattr(evidence, "independent_review", None)
-    if getattr(review, "reviewer_id", None) not in checkpoint.auditor_logins:
+    if getattr(review, "reviewer_id", None) and getattr(review, "reviewer_id", None) not in checkpoint.auditor_logins:
+        return False
+    reviewer = getattr(evidence, "review_reviewer_id", "")
+    reviewed_sha = getattr(evidence, "review_reviewed_sha", "")
+    if reviewer and (reviewer not in checkpoint.auditor_logins or reviewed_sha != head):
         return False
     return True
 
 
+def _root_task_id(task: Task, tasks: dict[str, Task]) -> str:
+    current = task
+    seen = set()
+    while current.repair_of and current.repair_of in tasks and current.task_id not in seen:
+        seen.add(current.task_id)
+        current = tasks[current.repair_of]
+    return current.task_id
+
+
+def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks: dict[str, Task]) -> Task:
+    reviewer = getattr(evidence, "review_reviewer_id", "")
+    reviewed_sha = getattr(evidence, "review_reviewed_sha", "")
+    findings = getattr(evidence, "review_findings", ())
+    if (
+        getattr(evidence, "review_decision", "") != "changes_requested"
+        or reviewer not in checkpoint.auditor_logins
+        or reviewer == getattr(evidence, "author_id", None)
+        or reviewed_sha != getattr(evidence, "pr_head_sha", None)
+        or not findings
+        or len(findings) > 50
+    ):
+        raise ValueError("No trusted actionable exact-head auditor findings are available")
+    if sum(len(getattr(item, "body", "")) for item in findings if isinstance(getattr(item, "body", ""), str)) > 12_000:
+        raise ValueError("Auditor feedback exceeds the bounded repair instruction limit")
+    profile = _PROFILES.get(task.repository)
+    if profile is None:
+        raise ValueError("No repair access profile exists for the target repository")
+
+    grouped: dict[str, list[str]] = {}
+    finding_ids = []
+    for finding in findings:
+        finding_id = getattr(finding, "finding_id", "")
+        path = getattr(finding, "path", "")
+        body = getattr(finding, "body", "")
+        if (
+            getattr(finding, "reviewer_id", None) != reviewer
+            or getattr(finding, "reviewed_sha", None) != reviewed_sha
+            or not isinstance(finding_id, str) or not finding_id.strip()
+            or not isinstance(body, str) or not body.strip()
+            or not isinstance(path, str) or not safe_relative(path, profile)
+        ):
+            raise ValueError("Auditor findings contain an invalid identity, SHA, path or instruction")
+        finding_ids.append(finding_id)
+        grouped.setdefault(path, []).append(
+            f"Auditor finding {finding_id} (reviewed SHA {reviewed_sha}): {body[:1500]}"
+        )
+    if len(finding_ids) != len(set(finding_ids)):
+        raise ValueError("Auditor finding identifiers must be unique")
+    if len(grouped) > MAX_TARGETS:
+        raise ValueError("Auditor findings exceed the bounded repair path limit")
+
+    root_id = _root_task_id(task, tasks)
+    previous_repairs = [
+        item for item in tasks.values()
+        if item.repair_of and _root_task_id(item, tasks) == root_id
+    ]
+    if len(previous_repairs) >= _MAX_REPAIR_TASKS_PER_ORIGINAL:
+        raise ValueError("Bounded auditor repair attempts are exhausted")
+
+    identity = "|".join((
+        task.task_id, str(checkpoint.pull_request), reviewed_sha,
+        reviewer, ",".join(sorted(finding_ids)),
+    ))
+    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
+    repair_id = f"repair-{digest}"
+    work_items = tuple(
+        WorkItem(
+            item_id=f"finding-{hashlib.sha256(path.encode('utf-8')).hexdigest()[:12]}",
+            title=f"Address auditor findings in {path}",
+            paths=(path,),
+            acceptance_criteria=tuple(grouped[path]),
+        )
+        for path in sorted(grouped)
+    )
+    criteria = tuple(task.acceptance_criteria) + (
+        f"Repair of task {task.task_id}; original PR #{checkpoint.pull_request}.",
+        f"All feedback is bound to reviewed PR head SHA {reviewed_sha}.",
+        f"Trusted auditor: {reviewer}. Finding IDs: {', '.join(sorted(finding_ids))}.",
+        "Address every listed finding, preserve the original task acceptance criteria, and rerun the trusted checks.",
+    )
+    repair = Task(
+        task_id=repair_id,
+        repository=task.repository,
+        title=f"Repair PR #{checkpoint.pull_request} auditor feedback ({reviewed_sha[:12]})",
+        priority=task.priority,
+        work_items=work_items,
+        acceptance_criteria=criteria,
+        max_attempts=3,
+        repair_of=task.task_id,
+        role=Role.ENGINEERING.value,
+    )
+    validate_task(repair)
+    return repair
+
+
+def _same_repair_definition(existing: Task, proposed: Task) -> bool:
+    """Compare immutable repair instructions while allowing lifecycle progress."""
+    return all(getattr(existing, field) == getattr(proposed, field) for field in (
+        "task_id", "repository", "title", "priority", "work_items",
+        "acceptance_criteria", "dependencies", "max_attempts", "repair_of", "role",
+    ))
+
+
 def reconcile_review_once(store, evidence_reader: EvidenceReader) -> ReviewReconcileResult:
-    """Complete only tasks whose current GitHub evidence passes the exact-head gate."""
+    """Complete approved tasks or enqueue idempotent, bounded auditor repair work."""
     version = store.load()
     snapshot = version.snapshot
     tasks = {task.task_id: task for task in snapshot.tasks}
-    completed, pending, blocked = [], [], []
+    completed, pending, blocked, repairs = [], [], [], []
     changed = False
     for task in snapshot.tasks:
         if task.status is not TaskStatus.AWAITING_REVIEW:
@@ -151,6 +287,26 @@ def reconcile_review_once(store, evidence_reader: EvidenceReader) -> ReviewRecon
         if not _evidence_matches_checkpoint(evidence, checkpoint):
             pending.append(task.task_id)
             continue
+
+        if getattr(evidence, "review_decision", "") == "changes_requested":
+            try:
+                repair = _build_repair_task(task, checkpoint, evidence, tasks)
+                existing = tasks.get(repair.task_id)
+                if existing is not None and not _same_repair_definition(existing, repair):
+                    raise ValueError("Repair task identity conflicts with existing ledger history")
+                if existing is None:
+                    tasks[repair.task_id] = repair
+                    changed = True
+                repairs.append(repair.task_id)
+            except ValueError as exc:
+                tasks[task.task_id] = replace(
+                    task, status=TaskStatus.BLOCKED, owner=None,
+                    last_error=str(exc)[:1000],
+                )
+                blocked.append(task.task_id)
+                changed = True
+            continue
+
         if completion_evidence_errors(evidence):
             pending.append(task.task_id)
             continue
@@ -161,8 +317,12 @@ def reconcile_review_once(store, evidence_reader: EvidenceReader) -> ReviewRecon
         changed = True
     if changed:
         updated = LedgerSnapshot(
-            tuple(tasks[item.task_id] for item in snapshot.tasks), snapshot.claims,
+            tuple(tasks[item.task_id] for item in snapshot.tasks) +
+            tuple(tasks[key] for key in tasks if key not in {item.task_id for item in snapshot.tasks}),
+            snapshot.claims,
         )
         validate_snapshot(updated)
         store.save(updated, expected_blob_sha=version.blob_sha)
-    return ReviewReconcileResult(tuple(completed), tuple(pending), tuple(blocked))
+    return ReviewReconcileResult(
+        tuple(completed), tuple(pending), tuple(blocked), tuple(repairs),
+    )

@@ -1,4 +1,4 @@
-"""Read-only GitHub evidence collector for the exact-PR completion gate."""
+"""Read-only GitHub evidence collector for exact-PR completion and repair gates."""
 from __future__ import annotations
 
 import json
@@ -12,6 +12,7 @@ from openfooty_agents.coordinator.completion import (
     CheckEvidence,
     CompletionEvidence,
     IndependentReview,
+    ReviewFinding,
 )
 
 _API_ROOT = "https://api.github.com"
@@ -23,7 +24,7 @@ class CompletionReadError(RuntimeError):
 
 
 class GitHubCompletionEvidenceReader:
-    """Collect PR, tree, check-run and review evidence using read-only API access."""
+    """Collect PR, tree, check-run, review and inline-finding evidence read-only."""
 
     def __init__(self, token: str, *, timeout_seconds: int = 20) -> None:
         if not isinstance(token, str) or not token.strip():
@@ -53,6 +54,17 @@ class GitHubCompletionEvidenceReader:
             raise CompletionReadError(f"GitHub evidence request failed ({type(exc).__name__})") from None
         return result
 
+    def _paginated_list(self, path: str, *, label: str) -> list[dict]:
+        results = []
+        for page in range(1, 11):
+            payload = self._request(f"{path}?per_page=100&page={page}")
+            if not isinstance(payload, list):
+                raise CompletionReadError(f"GitHub returned malformed {label} evidence")
+            results.extend(item for item in payload if isinstance(item, dict))
+            if len(payload) < 100:
+                return results
+        raise CompletionReadError(f"{label.capitalize()} evidence exceeds the bounded pagination limit")
+
     def read(
         self,
         *,
@@ -65,7 +77,7 @@ class GitHubCompletionEvidenceReader:
         owner_signoff_required: bool = False,
         owner_logins: tuple[str, ...] = (),
     ) -> CompletionEvidence:
-        """Fetch current evidence; all review/check decisions bind to PR head SHA."""
+        """Fetch current evidence; decisions and findings bind to the exact PR head."""
         if repository not in ALLOWED_REPOSITORIES:
             raise ValueError("Repository is outside the approved project scope")
         if isinstance(pull_request, bool) or not isinstance(pull_request, int) or pull_request < 1:
@@ -96,9 +108,7 @@ class GitHubCompletionEvidenceReader:
         if parent_shas != [tested_base_sha]:
             raise CompletionReadError("PR commit parent does not match the tested base commit")
 
-        checks_payload = self._request(
-            f"{prefix}/commits/{head}/check-runs?per_page=100"
-        )
+        checks_payload = self._request(f"{prefix}/commits/{head}/check-runs?per_page=100")
         if not isinstance(checks_payload, dict) or not isinstance(checks_payload.get("check_runs"), list):
             raise CompletionReadError("GitHub returned malformed check-run evidence")
         if checks_payload.get("total_count", 0) > len(checks_payload["check_runs"]):
@@ -114,42 +124,60 @@ class GitHubCompletionEvidenceReader:
             if isinstance(item, dict)
         )
 
-        reviews = []
-        page = 1
-        while page <= 10:
-            payload = self._request(
-                f"{prefix}/pulls/{pull_request}/reviews?per_page=100&page={page}"
-            )
-            if not isinstance(payload, list):
-                raise CompletionReadError("GitHub returned malformed pull-request review evidence")
-            reviews.extend(item for item in payload if isinstance(item, dict))
-            if len(payload) < 100:
-                break
-            page += 1
-        if page > 10 and len(payload) == 100:
-            raise CompletionReadError("Review evidence exceeds the bounded pagination limit")
-
+        reviews = self._paginated_list(
+            f"{prefix}/pulls/{pull_request}/reviews", label="review",
+        )
         latest_by_user = {}
-        for review in reviews:
-            user = (review.get("user") or {}).get("login")
-            submitted = review.get("submitted_at") or ""
-            if not isinstance(user, str) or not user or review.get("commit_id") != head:
+        for item in reviews:
+            user = (item.get("user") or {}).get("login")
+            submitted = item.get("submitted_at") or ""
+            if not isinstance(user, str) or not user or item.get("commit_id") != head:
                 continue
             previous = latest_by_user.get(user)
             if previous is None or submitted >= (previous.get("submitted_at") or ""):
-                latest_by_user[user] = review
+                latest_by_user[user] = item
 
-        auditor_review = next((
-            review for login, review in latest_by_user.items()
-            if login in auditor_logins
-            and login != author
-            and review.get("state") == "APPROVED"
-        ), None)
-        if auditor_review:
-            review_user = (auditor_review.get("user") or {}).get("login", "")
-            review = IndependentReview(review_user, "auditor", head, "approved")
-        else:
-            review = IndependentReview("", "", "", "")
+        trusted_reviews = [
+            item for login, item in latest_by_user.items()
+            if login in auditor_logins and login != author
+            and item.get("state") in {"APPROVED", "CHANGES_REQUESTED"}
+            and item.get("commit_id") == head
+        ]
+        selected_review = max(
+            trusted_reviews, key=lambda item: item.get("submitted_at") or "",
+            default=None,
+        )
+        review = IndependentReview("", "", "", "")
+        review_decision = review_reviewer = review_sha = ""
+        findings: tuple[ReviewFinding, ...] = ()
+        if selected_review:
+            review_reviewer = (selected_review.get("user") or {}).get("login", "")
+            review_sha = str(selected_review.get("commit_id") or "")
+            state = selected_review.get("state")
+            review_decision = "changes_requested" if state == "CHANGES_REQUESTED" else "approved"
+            if state == "APPROVED":
+                review = IndependentReview(review_reviewer, "auditor", review_sha, "approved")
+            else:
+                review_comments = self._paginated_list(
+                    f"{prefix}/pulls/{pull_request}/comments", label="inline review comment",
+                )
+                findings = tuple(
+                    ReviewFinding(
+                        finding_id=str(comment.get("id")),
+                        reviewer_id=review_reviewer,
+                        reviewed_sha=head,
+                        path=str(comment.get("path") or ""),
+                        body=str(comment.get("body") or "").strip()[:2000],
+                    )
+                    for comment in review_comments
+                    if comment.get("pull_request_review_id") == selected_review.get("id")
+                    and comment.get("user", {}).get("login") == review_reviewer
+                    and comment.get("commit_id") == head
+                    and isinstance(comment.get("id"), int)
+                    and isinstance(comment.get("path"), str)
+                    and isinstance(comment.get("body"), str)
+                    and comment.get("body", "").strip()
+                )
 
         owner_signed_off = False
         if owner_signoff_required:
@@ -176,4 +204,8 @@ class GitHubCompletionEvidenceReader:
             independent_review=review,
             owner_signoff_required=owner_signoff_required,
             owner_signed_off=owner_signed_off,
+            review_decision=review_decision,
+            review_reviewer_id=review_reviewer,
+            review_reviewed_sha=review_sha,
+            review_findings=findings,
         )

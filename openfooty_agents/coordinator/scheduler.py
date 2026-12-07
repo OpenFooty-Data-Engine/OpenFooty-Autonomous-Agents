@@ -49,6 +49,7 @@ class Task:
     reconnaissance_base_sha: str = ""
     repair_of: str | None = None
     role: str = Role.ENGINEERING.value
+    attempt_history: tuple[str, ...] = ()
 
 
 def validate_task(task: Task) -> None:
@@ -89,6 +90,12 @@ def validate_task(task: Task) -> None:
         raise ValueError("Task owner must be non-empty when assigned")
     if task.repair_of is not None and (not isinstance(task.repair_of, str) or not task.repair_of.strip() or task.repair_of == task.task_id):
         raise ValueError("Repair task must reference a different, non-empty original task ID")
+    if (
+        not isinstance(task.attempt_history, tuple)
+        or len(task.attempt_history) > 20
+        or any(not isinstance(item, str) or not item.strip() or len(item) > 120 for item in task.attempt_history)
+    ):
+        raise ValueError("Task attempt history is invalid or exceeds its retention bound")
     item_ids = [item.item_id for item in task.work_items]
     if len(item_ids) != len(set(item_ids)) or any(not item_id.strip() for item_id in item_ids):
         raise ValueError("Work item IDs must be non-empty and unique")
@@ -133,6 +140,7 @@ def split_task(task: Task, max_items: int = 2) -> tuple[Task, ...]:
             attempts=0,
             checkpoint="",
             last_error="",
+            attempt_history=(),
         ))
     return tuple(chunks)
 
@@ -185,11 +193,18 @@ def apply_failure(task: Task, failure: FailureKind | str, reason: str = "") -> T
         return replace(
             task, status=status, attempts=attempts,
             last_error=reason[:1000] or kind.value,
+            attempt_history=task.attempt_history + (f"attempt={attempts};failure={kind.value}",),
         )
     if kind in (FailureKind.QUOTA_EXHAUSTED, FailureKind.CONFIGURATION,
                 FailureKind.PERMISSION, FailureKind.UNKNOWN):
-        return replace(task, status=TaskStatus.BLOCKED, last_error=reason[:1000] or kind.value)
-    return replace(task, status=TaskStatus.FAILED, last_error=reason[:1000] or kind.value)
+        return replace(
+            task, status=TaskStatus.BLOCKED, last_error=reason[:1000] or kind.value,
+            attempt_history=task.attempt_history + (f"attempt={task.attempts};failure={kind.value}",),
+        )
+    return replace(
+        task, status=TaskStatus.FAILED, last_error=reason[:1000] or kind.value,
+        attempt_history=task.attempt_history + (f"attempt={task.attempts};failure={kind.value}",),
+    )
 
 
 def checkpoint_task(task: Task, checkpoint: str, owner: str | None = None) -> Task:
