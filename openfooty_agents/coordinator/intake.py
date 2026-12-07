@@ -9,6 +9,7 @@ from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, s
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE,
     ENGINE_PROFILE,
+    SANDBOX_PROFILE,
     MAX_TARGETS,
     safe_relative,
 )
@@ -17,6 +18,7 @@ from openfooty_agents.policies.access_policy import (
 _PROFILES = {
     APP_PROFILE.repository: APP_PROFILE,
     ENGINE_PROFILE.repository: ENGINE_PROFILE,
+    SANDBOX_PROFILE.repository: SANDBOX_PROFILE,
 }
 
 
