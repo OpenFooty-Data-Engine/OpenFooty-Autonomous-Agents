@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Iterable
 from zoneinfo import ZoneInfo
 import json
+import logging
 import os
 import tempfile
 
@@ -21,6 +22,7 @@ from openfooty_agents.providers.http_adapters import (
 from openfooty_agents.providers.routing import FailureKind
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
+_LOGGER = logging.getLogger(__name__)
 
 # Ordered preference by task. Live/audio models are deliberately separated
 # from normal text generation; do not send Live model IDs to generateContent.
@@ -346,6 +348,26 @@ def generate_gemini_with_model_fallback(
                 response_schema=response_schema,
             )
         except ProviderError as exc:
+            # Keep provider failures observable without recording prompts,
+            # response bodies, request URLs, headers, or credentials. This is
+            # especially important when the outer coordinator falls back to a
+            # second provider and would otherwise hide the Gemini failure.
+            failure_event = {
+                "event": "gemini_model_request_failed",
+                "provider": "gemini",
+                "model": choice.model,
+                "task_profile": task,
+                "failure_kind": exc.kind.value,
+                "status_code": exc.status_code,
+                "json_mode": response_mime_type == "application/json",
+                "schema_requested": response_schema is not None,
+                "daily_quota_exhausted": bool(exc.daily_quota_exhausted),
+                "retry_after_present": exc.retry_after_seconds is not None,
+            }
+            _LOGGER.info(
+                "OPENFOOTY_GEMINI_MODEL_DIAGNOSTIC %s",
+                json.dumps(failure_event, sort_keys=True),
+            )
             if exc.kind is FailureKind.QUOTA_EXHAUSTED:
                 if exc.daily_quota_exhausted:
                     ledger.mark_daily_exhausted(choice.model)
