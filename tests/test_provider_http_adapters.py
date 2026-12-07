@@ -135,6 +135,64 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
         self.assertEqual(post.call_args.args[1]["messages"][0]["content"], "Say hello")
 
+    def test_cloudflare_json_schema_request_shape_and_diagnostics(self):
+        cfg = ProviderConfig("cloudflare", "secret", "@cf/zai-org/glm-4.7-flash", account_id="account", zero_cost_confirmed=True)
+        schema = {
+            "type": "OBJECT",
+            "properties": {
+                "summary": {"type": "STRING"},
+                "tests": {"type": "ARRAY", "items": {"type": "STRING"}},
+            },
+            "required": ["summary", "tests"],
+        }
+        response_text = '{"summary":"Safe proposal","tests":["round trip"]}'
+        with patch.dict(os.environ, {"CLOUDFLARE_ZERO_COST_CONFIRMED": "true"}), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"result": {"choices": [{"message": {"content": response_text}}]}},
+        ) as post:
+            result = generate(
+                "cloudflare", "Return a JSON object", config=cfg,
+                response_mime_type="application/json", response_schema=schema,
+            )
+        self.assertEqual(result.text, response_text)
+        self.assertTrue(result.json_mode)
+        self.assertTrue(result.schema_passed)
+        self.assertEqual(
+            post.call_args.args[1]["response_format"],
+            {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "openfooty_code_patch_proposal",
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "summary": {"type": "string"},
+                            "tests": {"type": "array", "items": {"type": "string"}},
+                        },
+                        "required": ["summary", "tests"],
+                    },
+                    "strict": True,
+                },
+            },
+        )
+
+    def test_cloudflare_json_mode_without_schema_requests_json_object(self):
+        cfg = ProviderConfig("cloudflare", "secret", "@cf/model", account_id="account", zero_cost_confirmed=True)
+        with patch.dict(os.environ, {"CLOUDFLARE_ZERO_COST_CONFIRMED": "true"}), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"result": {"response": '{"ok":true}'}},
+        ) as post:
+            result = generate(
+                "cloudflare", "Return JSON", config=cfg,
+                response_mime_type="application/json",
+            )
+        self.assertTrue(result.json_mode)
+        self.assertFalse(result.schema_passed)
+        self.assertEqual(
+            post.call_args.args[1]["response_format"],
+            {"type": "json_object"},
+        )
+
     def test_cloudflare_glm_disables_reasoning_for_bounded_text_calls(self):
         cfg = ProviderConfig("cloudflare", "secret", "@cf/zai-org/glm-4.7-flash", account_id="account", zero_cost_confirmed=True)
         with patch.dict(os.environ, {"CLOUDFLARE_ZERO_COST_CONFIRMED": "true"}), patch(
@@ -252,6 +310,30 @@ class ProviderAdapterTests(unittest.TestCase):
             result = generate_with_fallback(("nvidia", "gemini"), "prompt")
         self.assertEqual(result.provider, "gemini")
         self.assertEqual(calls, ["nvidia", "nvidia", "gemini"])
+
+
+class CloudflareStructuredFallbackIntegrationTests(unittest.TestCase):
+    def test_provider_fallback_preserves_json_schema_for_cloudflare(self):
+        schema = {
+            "type": "OBJECT",
+            "properties": {"summary": {"type": "STRING"}},
+            "required": ["summary"],
+        }
+        expected = ModelResponse(
+            "cloudflare", "@cf/zai-org/glm-4.7-flash", '{"summary":"ok"}',
+            json_mode=True, schema_passed=True,
+        )
+        with patch(
+            "openfooty_agents.providers.http_adapters.generate",
+            return_value=expected,
+        ) as adapter:
+            result = generate_with_fallback(
+                ("cloudflare",), "bounded prompt",
+                response_mime_type="application/json", response_schema=schema,
+            )
+        self.assertEqual(result, expected)
+        self.assertEqual(adapter.call_args.kwargs["response_mime_type"], "application/json")
+        self.assertEqual(adapter.call_args.kwargs["response_schema"], schema)
 
 
 class TaskAwareGeminiFallbackIntegrationTests(unittest.TestCase):
