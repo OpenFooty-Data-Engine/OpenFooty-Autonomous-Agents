@@ -276,13 +276,18 @@ def choose_gemini_model(
     free_models: Iterable[str],
     ledger: QuotaLedger | None = None,
     now: datetime | None = None,
+    preferred_model: str | None = None,
 ) -> ModelChoice:
-    """Choose the highest-ranked eligible model for a task; fail closed."""
+    """Choose the requested eligible model first, then task-ranked free fallbacks."""
     order = TASK_MODEL_ORDER.get(task)
     if order is None:
         raise ValueError("Unknown Gemini task")
     allowed = set(free_models)
-    for rank, model in enumerate(order):
+    ordered = list(order)
+    if preferred_model and preferred_model in order:
+        ordered.remove(preferred_model)
+        ordered.insert(0, preferred_model)
+    for rank, model in enumerate(ordered):
         if model not in allowed:
             continue
         if ledger is not None and ledger.unavailable_until(model, now):
@@ -309,17 +314,20 @@ def generate_gemini_with_model_fallback(
     if task == "live_audio":
         raise ValueError("Live audio models require the dedicated Gemini Live API adapter")
     candidates = tuple(free_models if free_models is not None else configured_free_models())
-    # The router chooses the model; GEMINI_MODEL is retained only as a legacy
-    # adapter requirement and is seeded from the verified allowlist here.
+    # Honour the model explicitly selected for this run when it is supported
+    # and allowlisted; only then use task-ranked free fallbacks.
+    preferred_model = os.environ.get("GEMINI_MODEL", "").strip()
     if not candidates:
         raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
     config_env = dict(os.environ)
-    config_env["GEMINI_MODEL"] = candidates[0]
+    config_env["GEMINI_MODEL"] = preferred_model if preferred_model in candidates else candidates[0]
     base = load_provider_config("gemini", config_env)
     attempted: set[str] = set()
     while True:
         remaining = tuple(model for model in candidates if model not in attempted)
-        choice = choose_gemini_model(task, remaining, ledger)
+        choice = choose_gemini_model(
+            task, remaining, ledger, preferred_model=preferred_model,
+        )
         attempted.add(choice.model)
         config = replace(base, model=choice.model)
         try:
