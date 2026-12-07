@@ -227,7 +227,7 @@ def generate(
 
     if name == "gemini":
         url = "https://generativelanguage.googleapis.com/v1beta/models/" + quote(selected.model, safe="") + ":generateContent"
-        payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"maxOutputTokens": max_tokens}}
+        payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"maxOutputTokens": max_tokens, "thinkingConfig": {"thinkingLevel": "LOW"}}}
         headers = {"x-goog-api-key": selected.api_key}
     elif name == "cloudflare":
         url = (
