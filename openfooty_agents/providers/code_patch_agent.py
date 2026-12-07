@@ -89,13 +89,40 @@ def generate_code_patch_proposal(
         source_files=source_files,
         repository_context=repository_context,
     )
-    from openfooty_agents.providers.http_adapters import generate_with_fallback
+    from openfooty_agents.providers.http_adapters import ProviderError, generate_with_fallback
+    from openfooty_agents.providers.routing import FailureKind
 
-    response = generate_with_fallback(tuple(providers), prompt, task=task)
-    try:
-        return parse_patch_proposal(response.text, allowed_paths)
-    except PatchProposalError:
-        raise PatchProposalError("Provider returned a proposal that failed scope validation") from None
+    ordered = tuple(dict.fromkeys(name.strip().lower() for name in providers))
+    for provider in ordered:
+        # A syntactically valid HTTP response is not necessarily a valid patch.
+        # Validate before considering the provider successful, then give it one
+        # bounded formatting correction before moving to the next $0 provider.
+        for format_attempt in range(2):
+            retry_prompt = prompt
+            if format_attempt:
+                retry_prompt += (
+                    "\\n\\nYour previous response failed the strict proposal contract. "
+                    "Return one valid JSON object with exactly summary, patch, tests. "
+                    "The patch must contain a complete standard unified diff with "
+                    "matching diff --git, ---, and +++ paths. Do not use Markdown fences."
+                )
+            try:
+                response = generate_with_fallback((provider,), retry_prompt, task=task)
+            except ProviderError as exc:
+                if exc.kind in (FailureKind.REFUSAL, FailureKind.UNKNOWN):
+                    raise
+                # Configuration, quota, transient and invalid-output failures may
+                # move to the next explicitly configured provider, never to an
+                # unlisted or paid provider.
+                break
+            try:
+                return parse_patch_proposal(response.text, allowed_paths)
+            except PatchProposalError:
+                continue
+
+    raise PatchProposalError(
+        "No configured provider returned a proposal satisfying the strict patch contract"
+    ) from None
 
 
 def generate_code_patch_proposal_for_role(
