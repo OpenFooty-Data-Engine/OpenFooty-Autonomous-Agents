@@ -368,10 +368,16 @@ def generate_gemini_with_model_fallback(
                 "OPENFOOTY_GEMINI_MODEL_DIAGNOSTIC %s",
                 json.dumps(failure_event, sort_keys=True),
             )
-            if exc.kind is FailureKind.QUOTA_EXHAUSTED:
-                if exc.daily_quota_exhausted:
+            if exc.kind in (FailureKind.QUOTA_EXHAUSTED, FailureKind.TRANSIENT):
+                if exc.kind is FailureKind.QUOTA_EXHAUSTED and exc.daily_quota_exhausted:
                     ledger.mark_daily_exhausted(choice.model)
                 else:
+                    # A transient 5xx/timeout should not immediately push a
+                    # structured code-patch task to a provider that cannot
+                    # enforce Gemini's response schema. Cool down this model
+                    # briefly and try the next allowlisted Gemini text model.
+                    # The failed and successful model IDs remain visible in
+                    # the secret-safe diagnostics.
                     ledger.mark_temporarily_unavailable(
                         choice.model, exc.retry_after_seconds or 60,
                     )

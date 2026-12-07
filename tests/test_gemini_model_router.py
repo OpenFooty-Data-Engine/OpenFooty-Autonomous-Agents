@@ -193,6 +193,48 @@ class GeminiModelRouterTests(unittest.TestCase):
             self.assertEqual(calls, ["gemini-3.6-flash", "gemini-3.8-flash"])
 
 
+    def test_transient_failure_cools_selected_model_and_uses_next_code_patch_model(self):
+        from openfooty_agents.providers.http_adapters import ProviderConfig
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            "os.environ", {"GEMINI_MODEL": "gemini-3.1-flash-lite"}
+        ), patch(
+            "openfooty_agents.providers.gemini_model_router.load_provider_config",
+            return_value=ProviderConfig(
+                "gemini", "test-secret", "gemini-3.1-flash-lite",
+                zero_cost_confirmed=True,
+            ),
+        ):
+            ledger = QuotaLedger(Path(directory) / "quota.json")
+            calls = []
+
+            def fake_generate(provider, prompt, **kwargs):
+                model = kwargs["config"].model
+                calls.append(model)
+                if model == "gemini-3.1-flash-lite":
+                    raise ProviderError(
+                        "gemini", FailureKind.TRANSIENT, 503,
+                    )
+                return ModelResponse("gemini", model, '{"summary":"ok"}')
+
+            with patch(
+                "openfooty_agents.providers.gemini_model_router.generate",
+                side_effect=fake_generate,
+            ):
+                result = generate_gemini_with_model_fallback(
+                    "code_patch",
+                    "private prompt",
+                    ledger=ledger,
+                    free_models=("gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+                    response_mime_type="application/json",
+                    response_schema={"type": "OBJECT"},
+                )
+            cooldown = ledger.unavailable_until("gemini-3.1-flash-lite")
+
+        self.assertEqual(calls, ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite"])
+        self.assertEqual(result.model, "gemini-2.5-flash-lite")
+        self.assertIsNotNone(cooldown)
+
     def test_gemini_model_failure_logs_safe_structured_output_diagnostics(self):
         import json
         from openfooty_agents.providers.http_adapters import ProviderConfig
