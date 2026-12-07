@@ -179,10 +179,12 @@ def apply_failure(task: Task, failure: FailureKind | str, reason: str = "") -> T
     except (TypeError, ValueError):
         kind = FailureKind.UNKNOWN
 
-    if kind in (FailureKind.TRANSIENT, FailureKind.INVALID_OUTPUT) and task.attempts < task.max_attempts:
+    if kind in (FailureKind.TRANSIENT, FailureKind.INVALID_OUTPUT):
+        attempts = task.attempts + 1
+        status = TaskStatus.FAILED if attempts >= task.max_attempts else TaskStatus.QUEUED
         return replace(
-            task, status=TaskStatus.QUEUED, attempts=task.attempts + 1,
-            last_error=reason[:1000],
+            task, status=status, attempts=attempts,
+            last_error=reason[:1000] or kind.value,
         )
     if kind in (FailureKind.QUOTA_EXHAUSTED, FailureKind.CONFIGURATION,
                 FailureKind.PERMISSION, FailureKind.UNKNOWN):

@@ -382,6 +382,34 @@ class ProductionExecutor:
             )
 
 
+
+def _summarize_task_outcome(snapshot, attempted_task_ids: list[str]) -> str:
+    """Return the durable task state, not merely whether orchestration exited."""
+    if not attempted_task_ids:
+        return "idle"
+    statuses = {
+        task.task_id: task.status
+        for task in snapshot.tasks
+        if task.task_id in set(attempted_task_ids)
+    }
+    if len(statuses) != len(set(attempted_task_ids)):
+        return "unknown"
+    values = set(statuses.values())
+    if TaskStatus.FAILED in values:
+        return "failed"
+    if TaskStatus.BLOCKED in values:
+        return "blocked"
+    if TaskStatus.RUNNING in values:
+        return "running"
+    if TaskStatus.QUEUED in values:
+        return "retry_pending"
+    if TaskStatus.AWAITING_REVIEW in values:
+        return "awaiting_review"
+    if values == {TaskStatus.COMPLETED}:
+        return "completed"
+    return "unknown"
+
+
 def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments == ["--check-queued"]:
@@ -413,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
         if output_path:
             with open(output_path, "a", encoding="utf-8") as stream:
                 stream.write(f"needs_executor={'true' if needs_executor else 'false'}\n")
-                stream.write(f"ready_count={count}\\n")
+                stream.write(f"ready_count={count}\n")
         return 0
     if arguments:
         print(json.dumps({"ok": False, "error": "unsupported_arguments"}))
@@ -482,15 +510,32 @@ def main(argv: list[str] | None = None) -> int:
             "ok": False, "error": f"coordinator_cycle_failed_{type(exc).__name__}",
         }, sort_keys=True))
         return 1
+    attempted_task_ids = list(dict.fromkeys(
+        item["dispatch_task"] for item in cycles if item["dispatch_task"]
+    ))
+    try:
+        final_snapshot = store.load().snapshot
+        task_outcome = _summarize_task_outcome(final_snapshot, attempted_task_ids)
+    except Exception as exc:  # noqa: BLE001 - report only the safe exception class
+        print(json.dumps({
+            "ok": False, "task_outcome": "ledger_read_failed",
+            "error": f"final_ledger_read_failed_{type(exc).__name__}",
+            "cycles_run": len(cycles), "cycles": cycles,
+            "tasks_published_or_attempted": attempted_task_ids,
+        }, sort_keys=True))
+        return 1
+
+    successful_cycle = task_outcome in {"idle", "awaiting_review", "completed"}
     print(json.dumps({
-        "ok": True,
+        "ok": successful_cycle,
+        "orchestration_completed": True,
+        "task_outcome": task_outcome,
+        "task_completed": task_outcome == "completed",
         "cycles_run": len(cycles),
         "cycles": cycles,
-        "tasks_published_or_attempted": [
-            item["dispatch_task"] for item in cycles if item["dispatch_task"]
-        ],
+        "tasks_published_or_attempted": attempted_task_ids,
     }, sort_keys=True))
-    return 0
+    return 0 if successful_cycle else 1
 
 
 if __name__ == "__main__":

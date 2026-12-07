@@ -203,6 +203,7 @@ def generate(
     config: ProviderConfig | None = None,
     timeout_seconds: int = 45,
     max_tokens: int = 2048,
+    response_mime_type: str | None = None,
 ) -> ModelResponse:
     """Generate one response; no hidden retries and no fallback around refusals."""
     name = provider.strip().lower()
@@ -222,12 +223,17 @@ def generate(
         raise ProviderError(name, FailureKind.CONFIGURATION)
     if not isinstance(prompt, str) or not prompt.strip():
         raise ProviderError(name, FailureKind.INVALID_OUTPUT)
+    if response_mime_type not in (None, "application/json"):
+        raise ValueError("Only JSON response mode is supported")
     if isinstance(timeout_seconds, bool) or timeout_seconds < 1 or isinstance(max_tokens, bool) or max_tokens < 1:
         raise ValueError("Timeout and token limit must be positive integers")
 
     if name == "gemini":
         url = "https://generativelanguage.googleapis.com/v1beta/models/" + quote(selected.model, safe="") + ":generateContent"
-        payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"maxOutputTokens": max_tokens, "thinkingConfig": {"thinkingLevel": "LOW"}}}
+        generation_config = {"maxOutputTokens": max_tokens, "thinkingConfig": {"thinkingLevel": "LOW"}}
+        if response_mime_type:
+            generation_config["responseMimeType"] = response_mime_type
+        payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": generation_config}
         headers = {"x-goog-api-key": selected.api_key}
     elif name == "cloudflare":
         url = (
@@ -274,6 +280,7 @@ def generate_with_fallback(
     timeout_seconds: int = 45,
     max_tokens: int = 2048,
     task: str | None = None,
+    response_mime_type: str | None = None,
 ) -> ModelResponse:
     """Try configured providers in order with bounded retries and safe fallback.
 
@@ -304,10 +311,12 @@ def generate_with_fallback(
                     ledger=GitHubQuotaLedger(),
                     timeout_seconds=timeout_seconds,
                     max_tokens=max_tokens,
+                    response_mime_type=response_mime_type,
                 )
             return generate(
                 current, prompt, timeout_seconds=timeout_seconds,
                 max_tokens=max_tokens,
+                response_mime_type=response_mime_type if current == "gemini" else None,
             )
         except ProviderError as exc:
             decision = choose_next(

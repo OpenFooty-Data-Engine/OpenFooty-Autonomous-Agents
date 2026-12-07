@@ -7,7 +7,7 @@ from openfooty_agents.providers.role_routing import providers_for_role
 class RoleProviderRoutingTests(unittest.TestCase):
     def test_engineering_uses_only_free_policy_provider_routes(self):
         providers = providers_for_role(Role.ENGINEERING)
-        self.assertEqual(providers[:2], ("nvidia", "cloudflare"))
+        self.assertEqual(providers[:2], ("gemini", "cloudflare"))
         self.assertNotIn("groq", providers)
         self.assertNotIn("kimi", providers)
         self.assertNotIn("deepseek", providers)
@@ -26,11 +26,11 @@ class RoleProviderRoutingTests(unittest.TestCase):
     def test_all_agent_seats_have_explicit_free_provider_order(self):
         expected = {
             Role.COORDINATOR: ("gemini", "cloudflare"),
-            Role.ENGINEERING: ("nvidia", "cloudflare"),
+            Role.ENGINEERING: ("gemini", "cloudflare"),
             Role.EVIDENCE_REVIEW: ("gemini", "cloudflare"),
             Role.AUDITOR: ("cloudflare", "gemini"),
             Role.TESTING_RECOVERY: ("cloudflare", "gemini"),
-            Role.E2E_READINESS: ("nvidia", "gemini"),
+            Role.E2E_READINESS: ("gemini", "cloudflare"),
             Role.DATA_VALIDATION: ("cloudflare", "gemini"),
             Role.RESEARCH_DOCS: ("gemini", "cloudflare"),
         }
@@ -39,6 +39,7 @@ class RoleProviderRoutingTests(unittest.TestCase):
             self.assertEqual(providers[:2], first_choices)
             self.assertEqual(len(providers), len(set(providers)))
             self.assertNotIn("groq", providers)
+            self.assertNotIn("nvidia", providers)
             for disabled in ("kimi", "deepseek", "zai"):
                 self.assertNotIn(disabled, providers)
 

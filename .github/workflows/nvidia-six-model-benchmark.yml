@@ -1,4 +1,4 @@
-name: NVIDIA six-model benchmark
+name: NVIDIA six-model benchmark (dormant)
 
 on:
   workflow_dispatch:
@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   benchmark:
+    if: ${{ vars.NVIDIA_BENCHMARK_ENABLED == 'true' && vars.NVIDIA_ZERO_COST_CONFIRMED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

@@ -30,13 +30,15 @@ class AgentRosterConfigTests(unittest.TestCase):
 
 
     def test_assigned_routes_use_runtime_adapter_ids_and_no_disabled_provider(self):
-        allowed = {"gemini", "cloudflare", "nvidia"}
+        allowed = {"gemini", "cloudflare"}
         for agent in self.data["agents"]:
             self.assertIn(agent["primary"]["provider"], allowed)
             for fallback in agent["fallbacks"]:
                 self.assertIn(fallback["provider"], allowed)
         self.assertNotIn("groq", self.data["providers"])
         self.assertFalse(self.data["providers"]["zai"]["enabled"])
+        self.assertFalse(self.data["providers"]["nvidia"]["enabled"])
+        self.assertFalse(self.data["providers"]["nvidia"]["free_tier_candidate"])
         cloudflare = self.data["providers"]["cloudflare"]
         model_ids = {model["model_id"] for model in cloudflare["free_models"]}
         self.assertIn("@cf/zai-org/glm-4.7-flash", model_ids)
