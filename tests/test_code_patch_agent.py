@@ -140,5 +140,27 @@ class CodePatchAgentTests(unittest.TestCase):
         with self.assertRaises(PatchProposalError):
             generate_code_patch_proposal(**self.inputs())
 
+
+    @patch("openfooty_agents.providers.http_adapters.generate_with_fallback")
+    def test_final_safe_parser_rejection_survives_all_provider_attempts(self, generate):
+        # Both configured zero-cost providers return invalid JSON twice. The
+        # final exception must retain only the parser-authored reason, never
+        # arbitrary model response text.
+        generate.side_effect = [
+            ModelResponse("gemini", "gemini-3.8-flash", "not json; secret-looking payload"),
+            ModelResponse("gemini", "gemini-3.8-flash", "still not json"),
+            ModelResponse("cloudflare", "free-model", "also not json"),
+            ModelResponse("cloudflare", "free-model", "final invalid response"),
+        ]
+        with self.assertRaisesRegex(
+            PatchProposalError, "^Model response must be one JSON object$"
+        ):
+            generate_code_patch_proposal(**self.inputs())
+        self.assertEqual(len(generate.call_args_list), 4)
+        self.assertEqual(
+            [call.args[0] for call in generate.call_args_list],
+            [("gemini",), ("gemini",), ("cloudflare",), ("cloudflare",)],
+        )
+
 if __name__ == "__main__":
     unittest.main()
