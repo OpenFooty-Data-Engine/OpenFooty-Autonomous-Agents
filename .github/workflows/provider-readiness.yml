@@ -9,7 +9,7 @@ permissions:
 jobs:
   provider-readiness:
     name: Check zero-cost provider configuration (no API calls)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.OPENFOOTY_CI_RUNNER || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 3
     permissions:
       contents: read
