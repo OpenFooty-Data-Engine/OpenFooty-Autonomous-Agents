@@ -171,8 +171,8 @@ class GeminiModelRouterTests(unittest.TestCase):
                     "engineering", "prompt", ledger=ledger,
                     free_models=("gemini-3.8-flash", "gemini-3.6-flash"),
                 )
-            self.assertEqual(result.model, "gemini-3.6-flash")
-            self.assertEqual(calls, ["gemini-3.6-flash"])
+            self.assertEqual(result.model, "gemini-3.8-flash")
+            self.assertEqual(calls, ["gemini-3.6-flash", "gemini-3.8-flash"])
 
 
 if __name__ == "__main__":
