@@ -307,9 +307,21 @@ def generate(
             if response_schema is None:
                 payload["response_format"] = {"type": "json_object"}
             else:
+                normalized_schema = _cloudflare_json_schema(response_schema)
+                if selected.model == "@cf/zai-org/glm-4.7-flash":
+                    # GLM-4.7's model-specific schema requires a named
+                    # json_schema wrapper (name/schema/strict), unlike the
+                    # generic Workers AI JSON Mode shape.
+                    json_schema = {
+                        "name": "openfooty_code_patch_proposal",
+                        "schema": normalized_schema,
+                        "strict": True,
+                    }
+                else:
+                    json_schema = normalized_schema
                 payload["response_format"] = {
                     "type": "json_schema",
-                    "json_schema": _cloudflare_json_schema(response_schema),
+                    "json_schema": json_schema,
                 }
         headers = {"Authorization": f"Bearer {selected.api_key}"}
     else:
