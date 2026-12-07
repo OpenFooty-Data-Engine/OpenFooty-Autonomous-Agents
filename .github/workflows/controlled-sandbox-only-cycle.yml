@@ -187,7 +187,6 @@ jobs:
           tags: openfooty-agent-executor:runtime
           load: true
           cache-from: type=gha
-          cache-to: type=gha,mode=max
       - name: Execute or reconcile the single sandbox task
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
