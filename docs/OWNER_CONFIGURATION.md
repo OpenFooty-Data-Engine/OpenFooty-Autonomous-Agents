@@ -51,12 +51,19 @@ The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksona
 - **NVIDIA:** hosted endpoint access is blocked by an NVIDIA-side permission/endpoint issue. Keep it inactive pending support resolution.
 - **Groq, direct Kimi, and direct DeepSeek:** not in the approved provider roster.
 
+
+## Immediate dispatch safety action
+
+A scheduled coordinator run on 2026-12-07 entered the coordinator job under the legacy `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` gate. Its queue precheck reported zero ready tasks, skipped Docker executor setup, and recorded no tasks published or attempted. No target repository work occurred in that run. This indicates the legacy dispatch variable is currently enabled.
+
+Manually set `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` to `false` (or delete it) in [Actions variables settings](https://github.com/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/settings/variables/actions). Leave the new `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED` variable absent or `false`. The coordinator now requires both variables to be exactly `true`, providing a second fail-closed gate, but the legacy variable should still be corrected for clarity and defense in depth.
+
 ## Activation gate
 
 Keep both `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` and `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED` unset or `false`. The coordinator now requires both to be exactly `true`, so an accidentally enabled legacy dispatch variable alone cannot start work. Do not activate scheduled dispatch merely because the offline tests or a provider smoke test pass.
 
 Before activation, complete all of the following:
-1. Add the separate read and bot/App publisher credentials.
+1. Add the separate read and dedicated bot-user publisher credentials.
 2. Review and publish a runtime policy containing only an explicitly approved disposable test target; do not use either paused football repository.
 3. Verify zero-cost entitlements and hard-stop controls for every enabled provider; otherwise use the deterministic offline executor for infrastructure-only testing.
 4. Complete a live end-to-end acceptance run: task intake, fresh reconnaissance bound to base SHA, scoped patch, isolated worker, trusted tests, attestation, PR publication, exact-head checks, owner/auditor approval, and ledger settlement.
