@@ -16,7 +16,7 @@ concurrency:
 jobs:
   coordinator-cycle:
     if: ${{ vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED == 'true' && vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.OPENFOOTY_CI_RUNNER || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 240
     permissions:
       contents: write
