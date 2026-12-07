@@ -7,6 +7,7 @@ tasks; it only asks a configured model for a proposal and validates the result.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Mapping, Sequence
 
 from openfooty_agents.providers.code_patch import CodePatchProposal, PatchProposalError, parse_patch_proposal
@@ -15,6 +16,48 @@ from openfooty_agents.contracts.role_contract import Action, Role, permits
 _MAX_CONTEXT_BYTES = 48_000
 _MAX_RECON_CONTEXT_BYTES = 16_000
 _MAX_TASK_TEXT = 4_000
+_LOGGER = logging.getLogger(__name__)
+_PARSER_REJECTION_CATEGORIES = {
+    "Model response is empty": "empty_response",
+    "Model response must be one JSON object": "invalid_json_object",
+    "Proposal must contain exactly summary, patch and tests": "invalid_object_keys",
+    "Proposal summary is invalid": "invalid_summary",
+    "A unified diff is required": "missing_unified_diff",
+    "Patch exceeds the size limit": "patch_size_limit",
+    "Binary and symlink changes are not accepted": "binary_or_symlink",
+    "Tests must be a list of non-empty descriptions": "invalid_test_descriptions",
+    "Task path allowlist is invalid": "invalid_path_allowlist",
+    "Patch contains no standard unified diff file headers": "missing_diff_headers",
+    "Every file diff must have exactly one old/new path marker pair": "invalid_diff_markers",
+    "File deletion proposals are not accepted": "file_deletion",
+    "Diff path markers do not match the declared file path": "diff_path_mismatch",
+    "Renames and cross-path changes are not accepted": "rename_or_cross_path",
+    "Patch touches a path outside the task allowlist": "path_outside_allowlist",
+    "Duplicate or ambiguous file headers are not accepted": "duplicate_or_ambiguous_headers",
+}
+
+
+def _emit_provider_diagnostic(response, task: str, provider_attempt: int, format_correction: int, rejection: str | None = None) -> None:
+    """Log only fixed, non-content metadata; never log prompts or model output."""
+    event = {
+        "event": "code_patch_provider_response",
+        "provider": response.provider,
+        "model": response.model,
+        "task_profile": task,
+        "provider_attempt": provider_attempt,
+        "format_correction": format_correction,
+        "json_mode": bool(response.json_mode),
+        "schema_passed": bool(response.schema_passed),
+        "finish_reason": response.finish_reason,
+        "candidate_count": response.candidate_count,
+        "text_part_count": response.text_part_count,
+        "thought_part_count": response.thought_part_count,
+        "parser_rejection_category": (
+            _PARSER_REJECTION_CATEGORIES.get(rejection, "other_contract_rejection")
+            if rejection is not None else None
+        ),
+    }
+    _LOGGER.info("OPENFOOTY_CODE_PATCH_DIAGNOSTIC %s", json.dumps(event, sort_keys=True))
 
 _PATCH_PROPOSAL_RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -104,7 +147,7 @@ def generate_code_patch_proposal(
 
     ordered = tuple(dict.fromkeys(name.strip().lower() for name in providers))
     last_contract_error: PatchProposalError | None = None
-    for provider in ordered:
+    for provider_index, provider in enumerate(ordered, start=1):
         # A syntactically valid HTTP response is not necessarily a valid patch.
         # Validate before considering the provider successful, then give it one
         # bounded formatting correction before moving to the next $0 provider.
@@ -131,8 +174,11 @@ def generate_code_patch_proposal(
                 # unlisted or paid provider.
                 break
             try:
-                return parse_patch_proposal(response.text, allowed_paths)
+                proposal = parse_patch_proposal(response.text, allowed_paths)
+                _emit_provider_diagnostic(response, task, provider_index, format_attempt)
+                return proposal
             except PatchProposalError as exc:
+                _emit_provider_diagnostic(response, task, provider_index, format_attempt, str(exc))
                 # Keep the latest fixed parser rejection for the coordinator's
                 # safe diagnostic allowlist after every configured provider has
                 # had its bounded correction opportunity.

@@ -73,6 +73,11 @@ class ProviderAdapterTests(unittest.TestCase):
                 response_mime_type="application/json", response_schema=schema,
             )
         self.assertEqual(result.text, "Hello")
+        self.assertTrue(result.json_mode)
+        self.assertTrue(result.schema_passed)
+        self.assertEqual(result.candidate_count, 1)
+        self.assertEqual(result.text_part_count, 1)
+        self.assertEqual(result.thought_part_count, 0)
         args = post.call_args.args
         self.assertIn("generateContent", args[0])
         self.assertNotIn("secret", args[0])
@@ -84,6 +89,7 @@ class ProviderAdapterTests(unittest.TestCase):
     def test_gemini_json_extraction_ignores_thought_parts(self):
         payload = {
             "candidates": [{
+                "finishReason": "STOP",
                 "content": {
                     "parts": [
                         {"text": "I should inspect the requested change first.", "thought": True},
@@ -93,6 +99,10 @@ class ProviderAdapterTests(unittest.TestCase):
             }]
         }
         result = _extract_text("gemini", "gemini-3.8-flash", payload)
+        self.assertEqual(result.finish_reason, "STOP")
+        self.assertEqual(result.candidate_count, 1)
+        self.assertEqual(result.text_part_count, 1)
+        self.assertEqual(result.thought_part_count, 1)
         self.assertEqual(
             json.loads(result.text),
             {

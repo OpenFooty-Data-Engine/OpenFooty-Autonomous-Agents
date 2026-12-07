@@ -21,6 +21,12 @@ class ModelResponse:
     provider: str
     model: str
     text: str
+    finish_reason: str | None = None
+    candidate_count: int | None = None
+    text_part_count: int | None = None
+    thought_part_count: int | None = None
+    json_mode: bool = False
+    schema_passed: bool = False
 
 
 class ProviderError(RuntimeError):
@@ -161,10 +167,20 @@ def _post(url: str, payload: dict, headers: dict[str, str], timeout: int) -> dic
     return result
 
 
-def _extract_text(provider: str, model: str, payload: dict) -> ModelResponse:
+def _extract_text(provider: str, model: str, payload: dict, *, json_mode: bool = False, schema_passed: bool = False) -> ModelResponse:
     try:
+        finish_reason = None
+        candidate_count = None
+        text_part_count = None
+        thought_part_count = None
         if provider == "gemini":
-            parts = payload["candidates"][0]["content"]["parts"]
+            candidates = payload["candidates"]
+            candidate_count = len(candidates) if isinstance(candidates, list) else None
+            candidate = candidates[0]
+            finish_reason = candidate.get("finishReason") if isinstance(candidate, dict) else None
+            parts = candidate["content"]["parts"]
+            text_part_count = sum(1 for part in parts if isinstance(part, dict) and isinstance(part.get("text"), str) and part.get("thought") is not True)
+            thought_part_count = sum(1 for part in parts if isinstance(part, dict) and part.get("thought") is True)
             # Gemini thinking-capable models may return internal reasoning as
             # separate Part objects marked thought=true. Those parts are not
             # the user-facing answer and must never be concatenated into a
@@ -203,7 +219,7 @@ def _extract_text(provider: str, model: str, payload: dict) -> ModelResponse:
             value = payload["choices"][0]["message"]["content"]
         if not isinstance(value, str) or not value.strip():
             raise ValueError("empty model response")
-        return ModelResponse(provider, model, value.strip())
+        return ModelResponse(provider, model, value.strip(), finish_reason, candidate_count, text_part_count, thought_part_count, json_mode, schema_passed)
     except (KeyError, IndexError, TypeError, ValueError):
         raise ProviderError(provider, FailureKind.INVALID_OUTPUT) from None
 
@@ -288,7 +304,7 @@ def generate(
                 daily_quota_exhausted=exc.daily_quota_exhausted,
             ) from None
         raise
-    return _extract_text(name, selected.model, response)
+    return _extract_text(name, selected.model, response, json_mode=response_mime_type == "application/json", schema_passed=response_schema is not None)
 
 
 

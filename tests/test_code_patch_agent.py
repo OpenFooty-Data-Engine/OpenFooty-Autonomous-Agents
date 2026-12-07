@@ -1,4 +1,5 @@
 import unittest
+import json
 from unittest.mock import patch
 from openfooty_agents.providers.code_patch_agent import (
     build_patch_prompt,
@@ -164,6 +165,38 @@ class CodePatchAgentTests(unittest.TestCase):
             [call.args[0] for call in generate.call_args_list],
             [("gemini",), ("gemini",), ("cloudflare",), ("cloudflare",)],
         )
+
+
+    @patch("openfooty_agents.providers.http_adapters.generate_with_fallback")
+    def test_structured_diagnostics_are_secret_safe_and_categorize_parser_rejection(self, generate):
+        generate.return_value = ModelResponse(
+            "gemini", "gemini-3.1-flash-lite", "not json SECRET_MODEL_OUTPUT",
+            finish_reason="STOP", candidate_count=1, text_part_count=1,
+            thought_part_count=0, json_mode=True, schema_passed=True,
+        )
+        with self.assertLogs("openfooty_agents.providers.code_patch_agent", level="INFO") as captured:
+            with self.assertRaises(PatchProposalError):
+                generate_code_patch_proposal(**self.inputs())
+        lines = [line for line in captured.output if "OPENFOOTY_CODE_PATCH_DIAGNOSTIC " in line]
+        self.assertEqual(len(lines), 4)
+        first = json.loads(lines[0].split("OPENFOOTY_CODE_PATCH_DIAGNOSTIC ", 1)[1])
+        last = json.loads(lines[-1].split("OPENFOOTY_CODE_PATCH_DIAGNOSTIC ", 1)[1])
+        self.assertEqual(first["provider"], "gemini")
+        self.assertEqual(first["model"], "gemini-3.1-flash-lite")
+        self.assertEqual(first["task_profile"], "code_patch")
+        self.assertEqual(first["provider_attempt"], 1)
+        self.assertEqual(first["format_correction"], 0)
+        self.assertTrue(first["json_mode"])
+        self.assertTrue(first["schema_passed"])
+        self.assertEqual(first["finish_reason"], "STOP")
+        self.assertEqual(first["candidate_count"], 1)
+        self.assertEqual(first["text_part_count"], 1)
+        self.assertEqual(first["thought_part_count"], 0)
+        self.assertEqual(last["parser_rejection_category"], "invalid_json_object")
+        combined = "\\n".join(captured.output)
+        self.assertNotIn("SECRET_MODEL_OUTPUT", combined)
+        self.assertNotIn("not json", combined)
+        self.assertNotIn("responseSchema", combined)
 
 if __name__ == "__main__":
     unittest.main()
