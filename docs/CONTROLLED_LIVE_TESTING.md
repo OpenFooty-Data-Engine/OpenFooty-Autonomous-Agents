@@ -20,8 +20,6 @@ response cap. The response body is not printed.
    Actions secrets in this central repository:
    - Gemini: `GEMINI_API_KEY`, `GEMINI_MODEL`,
      `GEMINI_ZERO_COST_CONFIRMED=true`
-   - Groq: `GROQ_API_KEY`, `GROQ_MODEL`,
-     `GROQ_ZERO_COST_CONFIRMED=true`
    - NVIDIA: `NVIDIA_API_KEY`, `NVIDIA_MODEL`,
      `NVIDIA_ZERO_COST_CONFIRMED=true`
    - Cloudflare: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
