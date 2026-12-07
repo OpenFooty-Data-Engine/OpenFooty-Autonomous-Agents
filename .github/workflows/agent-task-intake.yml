@@ -15,7 +15,7 @@ concurrency:
 jobs:
   enqueue:
     if: startsWith(github.event.issue.title, '[Agent Task] ')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.OPENFOOTY_CI_RUNNER || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 5
     permissions:
       contents: write
