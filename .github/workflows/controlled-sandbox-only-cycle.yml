@@ -1,0 +1,183 @@
+name: Controlled sandbox-only agent cycle
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_sandbox_only:
+        description: I confirm this run may process only the single queued issue-75 task in OpenFooty-Agent-Sandbox
+        required: true
+        type: boolean
+        default: false
+      confirm_zero_cost_provider:
+        description: I verified at least one configured Gemini or Cloudflare model is free for this exact account and cannot incur paid overages
+        required: true
+        type: boolean
+        default: false
+      gemini_model:
+        description: Gemini model to use for this single task attempt (must be in GEMINI_FREE_MODELS)
+        required: true
+        type: choice
+        options:
+          - gemini-3.8-flash
+          - gemini-3.6-flash
+          - gemini-3.1-flash-lite
+          - gemini-2.5-flash-lite
+          - gemini-4-hydrogen
+          - gemma-4-26b-a4b-it
+        default: gemini-3.1-flash-lite
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: openfooty-central-task-ledger
+  cancel-in-progress: false
+
+jobs:
+  sandbox-cycle:
+    if: ${{ inputs.confirm_sandbox_only == true && inputs.confirm_zero_cost_provider == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Checkout central control plane without persisting credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate the one-task sandbox boundary and $0 provider
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ inputs.gemini_model }}
+          GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
+          GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
+          CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          from openfooty_agents.coordinator.production_cycle import load_runtime_policy
+          from openfooty_agents.coordinator.scheduler import TaskStatus
+          from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
+          from openfooty_agents.providers.http_adapters import ProviderError, load_provider_config
+
+          gemini_model = os.environ.get("GEMINI_MODEL", "").strip()
+          free_models = {
+              item.strip() for item in os.environ.get("GEMINI_FREE_MODELS", "").split(",")
+              if item.strip()
+          }
+          if os.environ.get("GEMINI_ZERO_COST_CONFIRMED", "").strip().lower() == "true":
+              if not gemini_model or gemini_model not in free_models:
+                  raise SystemExit("Refusing run: selected Gemini model is not in the owner-maintained free-model allowlist")
+
+          sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+          owner = "jacksonader003-ship-it"
+          raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
+          if not raw:
+              raw = Path("config/runtime_policy.json").read_text(encoding="utf-8")
+          policy = load_runtime_policy(raw)
+          if set(policy["repositories"]) != {sandbox}:
+              raise SystemExit("Refusing run: runtime policy is not sandbox-only")
+          target_policy = policy["repositories"][sandbox]
+          if not target_policy.get("owner_signoff_required") or owner not in target_policy.get("owner_logins", []):
+              raise SystemExit("Refusing run: sandbox owner sign-off is not configured")
+          if owner not in policy["auditor_logins"]:
+              raise SystemExit("Refusing run: trusted owner/auditor is not configured")
+
+          roster = json.loads(Path("config/agent_roster.json").read_text(encoding="utf-8"))
+          costs = roster.get("cost_policy", {})
+          if (
+              costs.get("maximum_spend") != 0
+              or costs.get("paid_calls_allowed") is not False
+              or costs.get("paid_overages_allowed") is not False
+              or costs.get("automatic_upgrades_allowed") is not False
+          ):
+              raise SystemExit("Refusing run: repository cost policy is not strict $0")
+
+          snapshot = GitHubContentsLedgerStore(token=os.environ["GITHUB_TOKEN"]).load().snapshot
+          if len(snapshot.tasks) != 1:
+              raise SystemExit("Refusing run: expected exactly one ledger task")
+          task = snapshot.tasks[0]
+          if task.task_id != "issue-75" or task.repository != sandbox:
+              raise SystemExit("Refusing run: ledger task is not the approved sandbox task")
+          if task.status not in {
+              TaskStatus.QUEUED, TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED,
+          }:
+              raise SystemExit("Refusing run: sandbox task is in an unexpected lifecycle state")
+          paths = tuple(path for item in task.work_items for path in item.paths)
+          if paths != ("tests/test_agent_sandbox.py",):
+              raise SystemExit("Refusing run: task path scope is not the single approved test file")
+
+          if task.status is TaskStatus.QUEUED:
+              eligible = []
+              for provider in ("cloudflare", "gemini"):
+                  try:
+                      load_provider_config(provider)
+                  except ProviderError:
+                      continue
+                  eligible.append(provider)
+              if not eligible:
+                  raise SystemExit("Refusing run: no configured Gemini or Cloudflare provider is explicitly confirmed at $0")
+          print(json.dumps({
+              "status": "sandbox_preflight_passed",
+              "task_id": task.task_id,
+              "task_status": task.status.value,
+              "repository": sandbox,
+              "allowed_paths": list(paths),
+              "eligible_zero_cost_providers": eligible if task.status is TaskStatus.QUEUED else [],
+              "production_dispatch_flags_changed": False,
+          }, sort_keys=True))
+          PY
+      - name: Check whether the task needs an executor
+        id: queue
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -m openfooty_agents.coordinator.production_cycle --check-queued
+      - name: Set up cached Docker builder
+        if: steps.queue.outputs.needs_executor == 'true'
+        uses: docker/setup-buildx-action@v3
+      - name: Build disposable isolated executor only when needed
+        if: steps.queue.outputs.needs_executor == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: .github/isolated-worker.Dockerfile
+          tags: openfooty-agent-executor:runtime
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Execute or reconcile the single sandbox task
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
+          TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
+          OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
+          OPENFOOTY_EXECUTOR_IMAGE: openfooty-agent-executor:runtime
+          OPENFOOTY_ENGINEERING_PROVIDER_ORDER: gemini,cloudflare
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ inputs.gemini_model }}
+          GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
+          GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
+          CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
+        run: python -m openfooty_agents.coordinator.production_cycle
+      - name: Publish task health alerts after the controlled cycle
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -m openfooty_agents.coordinator.monitor

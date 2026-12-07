@@ -6,6 +6,8 @@ remain candidates only when the exact account/model free allowance is verified.
 """
 from __future__ import annotations
 
+import os
+
 from openfooty_agents.contracts.role_contract import Role
 
 # Preferences are not a guarantee of current free quota. Every account/model
@@ -28,4 +30,16 @@ def providers_for_role(role: Role | str) -> tuple[str, ...]:
         normalized = Role(role)
     except (TypeError, ValueError):
         raise ValueError("Unknown agent role") from None
-    return ROLE_PROVIDER_ORDER[normalized]
+    default_order = ROLE_PROVIDER_ORDER[normalized]
+    override = os.environ.get(
+        f"OPENFOOTY_{normalized.value.upper()}_PROVIDER_ORDER", "",
+    ).strip()
+    if not override:
+        return default_order
+    requested = tuple(dict.fromkeys(
+        provider.strip().lower() for provider in override.split(",")
+        if provider.strip()
+    ))
+    if not requested or any(provider not in default_order for provider in requested):
+        raise ValueError("Role provider override includes an unapproved provider")
+    return requested
