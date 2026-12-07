@@ -234,9 +234,6 @@ class AuditorRepairLoopTests(unittest.TestCase):
         def executor(selected):
             calls.append(selected)
             self.assertEqual(selected.reconnaissance_base_sha, new_base)
-            self.assertEqual(selected.reconnaissance_sha, hashlib.sha256(
-                json.dumps(scan_report(selected) | {"scan_id": ""}, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-            ).hexdigest() if False else selected.reconnaissance_sha)
             return ExecutionOutcome(
                 False, message="Reviewable PR published",
                 awaiting_review=True, checkpoint=repair_checkpoint,
