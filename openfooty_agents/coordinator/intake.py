@@ -104,6 +104,7 @@ def _validate_new_task(task: Task) -> None:
         or task.last_error
         or task.reconnaissance_sha
         or task.reconnaissance_base_sha
+        or task.attempt_history
     ):
         raise ValueError("New tasks cannot carry execution, checkpoint, or stale scan state")
     profile = _PROFILES.get(task.repository)
