@@ -188,6 +188,32 @@ def _build_reconnaissance_context(report: dict[str, Any], *, expected_scan_id: s
     return encoded
 
 
+_ISOLATED_FAILURES = {
+    "Patch failed git apply --check",
+    "Patch could not be applied",
+    "Applied patch changed paths outside the task allowlist",
+    "Could not capture the pre-test Git tree",
+    "Test command is not in the trusted executable allowlist",
+    "Trusted test command timed out",
+    "A trusted test command failed",
+    "At least one trusted test command is required",
+    "Tests modified the verified checkout",
+    "Tests modified the staged Git tree",
+    "Could not verify tested Git tree",
+}
+
+
+def _isolated_execution_diagnostic(execution) -> dict[str, Any]:
+    """Return safe, structured worker failure evidence without test output."""
+    failure = execution.failure if execution.failure in _ISOLATED_FAILURES else "unclassified_worker_failure"
+    return {
+        "event": "isolated_patch_execution_failed",
+        "failure": failure,
+        "changed_paths": list(execution.changed_paths),
+        "check_returncodes": [int(check.returncode) for check in execution.checks],
+    }
+
+
 class ProductionExecutor:
     """Generate a scoped patch, execute it in Docker, and publish a review PR."""
 
@@ -297,6 +323,11 @@ class ProductionExecutor:
                     ),
                 )
                 if not execution.success:
+                    diagnostic = _isolated_execution_diagnostic(execution)
+                    logging.getLogger(__name__).info(
+                        "OPENFOOTY_ISOLATED_EXECUTION_DIAGNOSTIC %s",
+                        json.dumps(diagnostic, sort_keys=True),
+                    )
                     return ExecutionOutcome(
                         False, FailureKind.INVALID_OUTPUT,
                         "Isolated patch validation or trusted tests did not pass",
