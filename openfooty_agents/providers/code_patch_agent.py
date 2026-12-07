@@ -107,7 +107,7 @@ def generate_code_patch_proposal(
                     "matching diff --git, ---, and +++ paths. Do not use Markdown fences."
                 )
             try:
-                response = generate_with_fallback((provider,), retry_prompt, task=task)
+                response = generate_with_fallback((provider,), retry_prompt, task=task, max_tokens=8192)
             except ProviderError as exc:
                 if exc.kind in (FailureKind.REFUSAL, FailureKind.UNKNOWN):
                     raise
