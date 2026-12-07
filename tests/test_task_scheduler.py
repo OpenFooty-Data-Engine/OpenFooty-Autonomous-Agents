@@ -54,6 +54,15 @@ class TaskSchedulerTests(unittest.TestCase):
         terminal = apply_failure(exhausted, "transient", "still timing out")
         self.assertEqual(terminal.status, TaskStatus.FAILED)
 
+
+    def test_max_attempts_counts_total_failed_executions_exactly(self):
+        task = make_task("exact-boundary")
+        for failed_execution in range(1, 4):
+            task = apply_failure(task, "transient", f"failure {failed_execution}")
+            self.assertEqual(task.attempts, failed_execution)
+            expected = TaskStatus.FAILED if failed_execution == 3 else TaskStatus.QUEUED
+            self.assertEqual(task.status, expected)
+
     def test_quota_and_permission_failures_block_instead_of_looping(self):
         for failure in ("quota_exhausted", "permission", "configuration", "unknown"):
             result = apply_failure(make_task("blocked-" + failure), failure, "provider issue")
