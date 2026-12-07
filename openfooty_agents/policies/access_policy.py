@@ -108,12 +108,12 @@ def requires_owner_signoff(paths: Iterable[str], profile: RepositoryAccessProfil
 
 
 def safe_relative(path: str, profile: RepositoryAccessProfile) -> bool:
-    if profile.allowed_paths is not None and path not in profile.allowed_paths:
-        return False
     if (
         not isinstance(path, str) or not path or len(path) > 240
         or path.startswith(("/", "\\")) or "\\" in path
     ):
+        return False
+    if profile.allowed_paths is not None and path not in profile.allowed_paths:
         return False
     parts = [part.lower() for part in path.split("/")]
     if any(part in {"", ".", ".."} for part in parts):
