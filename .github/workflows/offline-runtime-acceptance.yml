@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   offline-runtime-acceptance:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.OPENFOOTY_CI_RUNNER || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 20
     steps:
       - name: Checkout without persisting credentials
@@ -44,7 +44,7 @@ jobs:
             python -m unittest discover -s tests -v
 
   isolated-worker-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.OPENFOOTY_CI_RUNNER || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 10
     permissions:
       contents: read
