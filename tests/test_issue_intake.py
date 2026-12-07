@@ -73,7 +73,7 @@ class IssueIntakeIdentityTests(unittest.TestCase):
         self.assertEqual(task.task_id, "issue-72")
 
     def test_untrusted_app_mediated_submitter_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "trusted repository owners"):
+        with self.assertRaisesRegex(ValueError, "configured trusted owner allowlist"):
             parse_issue_task(
                 make_event(association="BOT", login="untrusted-bot"),
                 trusted_authors={"jacksonader003-ship-it"},
