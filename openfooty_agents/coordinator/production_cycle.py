@@ -191,6 +191,7 @@ def _build_reconnaissance_context(report: dict[str, Any], *, expected_scan_id: s
 _ISOLATED_FAILURES = {
     "Patch failed git apply --check",
     "Patch could not be applied",
+    "Patch applied no file changes",
     "Applied patch changed paths outside the task allowlist",
     "Could not capture the pre-test Git tree",
     "Test command is not in the trusted executable allowlist",
@@ -201,6 +202,15 @@ _ISOLATED_FAILURES = {
     "Tests modified the staged Git tree",
     "Could not verify tested Git tree",
 }
+
+
+def _patch_repair_feedback(execution) -> str:
+    """Map only known patch-application failures to bounded, safe model guidance."""
+    if execution.failure == "Patch applied no file changes":
+        return "The previous diff applied no file changes. Produce a real, non-empty change to the requested file."
+    if execution.failure in {"Patch failed git apply --check", "Patch could not be applied"}:
+        return "The previous diff did not apply to the exact base revision. Rebuild it using exact source lines and correct unified-diff hunk line numbers."
+    return ""
 
 
 def _isolated_execution_diagnostic(execution) -> dict[str, Any]:
@@ -269,65 +279,84 @@ class ProductionExecutor:
                     "This path scope requires an explicit owner-signoff policy")
 
             with tempfile.TemporaryDirectory(prefix="openfooty-agent-task-") as temp:
-                checkout = Path(temp) / "checkout"
-                base_sha = _git_checkout(task.repository, self.read_token, checkout)
-                if base_sha != task.reconnaissance_base_sha:
-                    return ExecutionOutcome(
-                        False, FailureKind.TRANSIENT,
-                        "Target main branch moved after reconnaissance; retry with a fresh scan",
-                    )
-                source_files = {}
-                for relative in allowed_paths:
-                    path = checkout.joinpath(*relative.split("/"))
-                    if path.is_symlink():
+                repair_feedback = ""
+                execution = None
+                proposal = None
+                checkout = None
+                base_sha = ""
+                # One bounded repair is permitted only for a no-op or a diff
+                # that cannot apply to the exact scanned base. Each proposal is
+                # tested in a fresh checkout so failed application cannot taint
+                # the next attempt. Path-policy and trusted-test failures remain
+                # fail-closed and are never retried automatically.
+                for proposal_attempt in range(2):
+                    checkout = Path(temp) / f"checkout-{proposal_attempt}"
+                    base_sha = _git_checkout(task.repository, self.read_token, checkout)
+                    if base_sha != task.reconnaissance_base_sha:
                         return ExecutionOutcome(
-                            False, FailureKind.PERMISSION,
-                            "Task scope resolves to a symbolic link; refusing to read it",
+                            False, FailureKind.TRANSIENT,
+                            "Target main branch moved after reconnaissance; retry with a fresh scan",
                         )
-                    if path.exists():
-                        if not path.is_file() or path.stat().st_size > 256_000:
+                    source_files = {}
+                    for relative in allowed_paths:
+                        path = checkout.joinpath(*relative.split("/"))
+                        if path.is_symlink():
                             return ExecutionOutcome(
-                                False, FailureKind.INVALID_OUTPUT,
-                                "A scoped source file is not a bounded regular text file",
+                                False, FailureKind.PERMISSION,
+                                "Task scope resolves to a symbolic link; refusing to read it",
                             )
-                        source_files[relative] = path.read_text(encoding="utf-8")
-                    else:
-                        source_files[relative] = ""
+                        if path.exists():
+                            if not path.is_file() or path.stat().st_size > 256_000:
+                                return ExecutionOutcome(
+                                    False, FailureKind.INVALID_OUTPUT,
+                                    "A scoped source file is not a bounded regular text file",
+                                )
+                            source_files[relative] = path.read_text(encoding="utf-8")
+                        else:
+                            source_files[relative] = ""
 
-                try:
-                    proposal = generate_code_patch_proposal_for_role(
-                        role=task.role,
-                        title=task.title,
-                        acceptance_criteria=task.acceptance_criteria,
+                    try:
+                        proposal = generate_code_patch_proposal_for_role(
+                            role=task.role,
+                            title=task.title,
+                            acceptance_criteria=task.acceptance_criteria,
+                            allowed_paths=allowed_paths,
+                            source_files=source_files,
+                            repository_context=repository_context,
+                            repair_feedback=repair_feedback,
+                        )
+                    except PatchProposalError as exc:
+                        return ExecutionOutcome(False, FailureKind.INVALID_OUTPUT,
+                            f"Model proposal rejected by patch contract: {exc}")
+                    except ValueError:
+                        return ExecutionOutcome(False, FailureKind.CONFIGURATION,
+                            "The selected agent seat is not configured for code-patch work")
+                    execution = run_isolated_patch(
+                        proposal,
+                        checkout=checkout,
+                        expected_base_sha=base_sha,
                         allowed_paths=allowed_paths,
-                        source_files=source_files,
-                        repository_context=repository_context,
+                        trusted_test_commands=repository_policy["trusted_test_commands"],
+                        image=self.image,
+                        container_timeout_seconds=min(
+                            1020, repository_policy["command_timeout_seconds"] + 30,
+                        ),
                     )
-                except PatchProposalError as exc:
-                    # Parser diagnostics are fixed safe messages; never include
-                    # raw model output or provider response bodies in the ledger.
-                    return ExecutionOutcome(False, FailureKind.INVALID_OUTPUT,
-                        f"Model proposal rejected by patch contract: {exc}")
-                except ValueError:
-                    return ExecutionOutcome(False, FailureKind.CONFIGURATION,
-                        "The selected agent seat is not configured for code-patch work")
-                execution = run_isolated_patch(
-                    proposal,
-                    checkout=checkout,
-                    expected_base_sha=base_sha,
-                    allowed_paths=allowed_paths,
-                    trusted_test_commands=repository_policy["trusted_test_commands"],
-                    image=self.image,
-                    container_timeout_seconds=min(
-                        1020, repository_policy["command_timeout_seconds"] + 30,
-                    ),
-                )
-                if not execution.success:
+                    if execution.success:
+                        break
                     diagnostic = _isolated_execution_diagnostic(execution)
                     logging.getLogger(__name__).info(
                         "OPENFOOTY_ISOLATED_EXECUTION_DIAGNOSTIC %s",
                         json.dumps(diagnostic, sort_keys=True),
                     )
+                    repair_feedback = _patch_repair_feedback(execution)
+                    if proposal_attempt == 0 and repair_feedback:
+                        continue
+                    return ExecutionOutcome(
+                        False, FailureKind.INVALID_OUTPUT,
+                        "Isolated patch validation or trusted tests did not pass",
+                    )
+                if execution is None or not execution.success or proposal is None or checkout is None:
                     return ExecutionOutcome(
                         False, FailureKind.INVALID_OUTPUT,
                         "Isolated patch validation or trusted tests did not pass",

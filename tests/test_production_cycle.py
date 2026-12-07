@@ -7,7 +7,7 @@ import unittest
 from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
     _build_reconnaissance_context, _summarize_task_outcome,
-    _isolated_execution_diagnostic,
+    _isolated_execution_diagnostic, _patch_repair_feedback,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -153,6 +153,26 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertIn("or task.attempts < 0", workflow)
         self.assertIn("or task.attempts >= task.max_attempts", workflow)
         self.assertNotIn("or task.attempts != 0", workflow)
+
+    def test_patch_repair_feedback_is_fixed_and_limited_to_apply_failures(self):
+        from types import SimpleNamespace
+
+        self.assertEqual(
+            _patch_repair_feedback(SimpleNamespace(failure="Patch applied no file changes")),
+            "The previous diff applied no file changes. Produce a real, non-empty change to the requested file.",
+        )
+        self.assertEqual(
+            _patch_repair_feedback(SimpleNamespace(failure="Patch failed git apply --check")),
+            "The previous diff did not apply to the exact base revision. Rebuild it using exact source lines and correct unified-diff hunk line numbers.",
+        )
+        self.assertEqual(
+            _patch_repair_feedback(SimpleNamespace(failure="A trusted test command failed")),
+            "",
+        )
+        self.assertEqual(
+            _patch_repair_feedback(SimpleNamespace(failure="secret raw worker output")),
+            "",
+        )
 
     def test_isolated_execution_diagnostic_records_failure_without_test_output(self):
         from types import SimpleNamespace

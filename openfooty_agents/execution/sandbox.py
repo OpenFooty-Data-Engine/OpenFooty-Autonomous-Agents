@@ -125,7 +125,9 @@ def execute_patch_in_checkout(
         if applied.returncode:
             return ExecutionResult(False, (), (), "Patch could not be applied")
         changed = _changed_paths(root, env)
-        if not changed or set(changed) - set(allowed_paths):
+        if not changed:
+            return ExecutionResult(False, (), (), "Patch applied no file changes")
+        if set(changed) - set(allowed_paths):
             return ExecutionResult(False, changed, (), "Applied patch changed paths outside the task allowlist")
         # Freeze the exact staged tree that the trusted checks are about to test.
         tree_before_tests = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
