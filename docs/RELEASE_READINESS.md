@@ -72,12 +72,12 @@ Capture run URLs, commit SHAs, PR URL, check names, review identity, ledger stat
 3. Run the network-restricted offline acceptance workflow. It exercises the full control-plane lifecycle with fakes and separately builds and runs the real isolated Docker worker. It does not prove live provider entitlements or target-repository PR publication.
 4. Configure only verified zero-cost provider credentials and confirm paid fallback/overage remains disabled.
 5. Run the controlled live acceptance task through a real target repository, including provider response, sandbox attestation, PR publication, exact-head checks, trusted auditor review, and ledger settlement.
-6. Set `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED=true` only after the live acceptance evidence is reviewed and the owner explicitly authorizes activation.
+6. Set both `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED=true` and `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED=true` only after the live acceptance evidence is reviewed and the owner explicitly authorizes activation.
 
 ## Current safe operating mode
 
 Until all blockers are closed:
-- keep `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` unset or false (the scheduled workflow is gated by this variable);
+- keep both `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` and `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED` unset or false (the coordinator requires both to be exactly `true`);
 - do not add provider keys or enable paid fallbacks before the consolidated setup step;
 - do not claim background agents are active;
 - continue unit tests, static audits, network-restricted offline simulations, and documentation;
@@ -111,7 +111,7 @@ Official references:
 ## Production coordinator workflow configuration
 
 The coordinator workflow is present but remains disabled unless the repository
-variable `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` is exactly `true`. When
+variables `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` and `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED` are both exactly `true`. When
 enabled, it checks the queue before building the worker image, then processes
 up to five task attempts sequentially in a single run (maximum four hours).
 This is a serialized pilot worker, not seven parallel agent processes. Before
@@ -168,7 +168,7 @@ accepted by the task-intake workflow, which only accepts `[Agent Task]`.
 
 To avoid paying for two scheduled runners every 30 minutes, the health monitor's
 scheduled job runs only while production dispatch is disabled. Once
-`OPENFOOTY_PRODUCTION_DISPATCH_ENABLED=true`, task-alert synchronization runs
+both dispatch variables are `true`, task-alert synchronization runs
 inside the coordinator job instead. The separate monitor workflow remains
 available for manual runs and failed/timed-out/cancelled coordinator workflow
 alerts. The coordinator job has `issues: write` only for central alert issues;
