@@ -7,6 +7,7 @@ import unittest
 from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
     _build_reconnaissance_context, _summarize_task_outcome,
+    _isolated_execution_diagnostic,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -152,6 +153,20 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertIn("or task.attempts < 0", workflow)
         self.assertIn("or task.attempts >= task.max_attempts", workflow)
         self.assertNotIn("or task.attempts != 0", workflow)
+
+    def test_isolated_execution_diagnostic_records_failure_without_test_output(self):
+        from types import SimpleNamespace
+
+        execution = SimpleNamespace(
+            failure="A trusted test command failed",
+            changed_paths=("tests/test_agent_sandbox.py",),
+            checks=(SimpleNamespace(returncode=1, output="sensitive test output"),),
+        )
+        diagnostic = _isolated_execution_diagnostic(execution)
+        self.assertEqual(diagnostic["failure"], "A trusted test command failed")
+        self.assertEqual(diagnostic["changed_paths"], ["tests/test_agent_sandbox.py"])
+        self.assertEqual(diagnostic["check_returncodes"], [1])
+        self.assertNotIn("sensitive test output", json.dumps(diagnostic))
 
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(
