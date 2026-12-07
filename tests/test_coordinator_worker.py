@@ -274,6 +274,34 @@ class DispatchOnceTests(unittest.TestCase):
         self.assertEqual(result.status, "idle")
         self.assertEqual(store.saves, 0)
 
+    def test_fixed_executor_diagnostic_is_preserved_for_operator_recovery(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(),)))
+        result = dispatch_once(
+            store,
+            lambda task: ExecutionOutcome(
+                False, FailureKind.INVALID_OUTPUT,
+                "Model proposal did not satisfy the strict patch contract",
+            ),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.status, "queued")
+        self.assertEqual(
+            store.snapshot.tasks[0].last_error,
+            "Model proposal did not satisfy the strict patch contract",
+        )
+
+    def test_arbitrary_executor_message_is_not_persisted(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(),)))
+        result = dispatch_once(
+            store,
+            lambda task: ExecutionOutcome(
+                False, FailureKind.TRANSIENT, "token=do-not-store arbitrary provider payload",
+            ),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.status, "queued")
+        self.assertNotIn("do-not-store", store.snapshot.tasks[0].last_error)
+
     def test_executor_exception_does_not_persist_exception_message(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
         def broken(_):
