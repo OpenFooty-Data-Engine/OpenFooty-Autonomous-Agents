@@ -55,6 +55,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         engine = parsed["repositories"]["OpenFooty-Data-Engine/OpenFooty-Data-Engine"]
         self.assertEqual(app["required_checks"], ["Python 3.11 checks"])
         self.assertEqual(engine["required_checks"], ["test"])
+        for repository_policy in (app, engine):
+            self.assertTrue(repository_policy["owner_signoff_required"])
+            self.assertEqual(repository_policy["owner_logins"], ["jacksonader003-ship-it"])
         self.assertEqual(app["trusted_test_commands"][-1], ["python", "deployment_smoke_check.py"])
         self.assertEqual(engine["trusted_test_commands"][-1], ["python", "-m", "ruff", "check", "."])
 
@@ -87,6 +90,13 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         configured["repositories"][REPOSITORY]["owner_signoff_required"] = True
         with self.assertRaises(RuntimeConfigurationError):
             load_runtime_policy(json.dumps(configured))
+
+    def test_production_dispatch_requires_explicit_owner_approval_interlock(self):
+        coordinator = Path(".github/workflows/coordinator-cycle.yml").read_text(encoding="utf-8")
+        monitor = Path(".github/workflows/agent-health-monitor.yml").read_text(encoding="utf-8")
+        self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED == 'true'", coordinator)
+        self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED == 'true'", coordinator)
+        self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED != 'true'", monitor)
 
     def test_rejects_unsafe_timeout_and_malformed_policy(self):
         invalid = policy()

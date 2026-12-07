@@ -20,7 +20,10 @@ jobs:
   monitor:
     if: >-
       (github.event_name == 'workflow_dispatch') ||
-      (github.event_name == 'schedule' && vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED != 'true') ||
+      (github.event_name == 'schedule' && (
+        vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED != 'true' ||
+        vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED != 'true'
+      )) ||
       (github.event_name == 'workflow_run' && (
         github.event.workflow_run.conclusion == 'failure' ||
         github.event.workflow_run.conclusion == 'timed_out' ||
