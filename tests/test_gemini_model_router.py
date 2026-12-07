@@ -229,10 +229,11 @@ class GeminiModelRouterTests(unittest.TestCase):
                     response_mime_type="application/json",
                     response_schema={"type": "OBJECT"},
                 )
+            cooldown = ledger.unavailable_until("gemini-3.1-flash-lite")
 
         self.assertEqual(calls, ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite"])
         self.assertEqual(result.model, "gemini-2.5-flash-lite")
-        self.assertIsNotNone(ledger.unavailable_until("gemini-3.1-flash-lite"))
+        self.assertIsNotNone(cooldown)
 
     def test_gemini_model_failure_logs_safe_structured_output_diagnostics(self):
         import json
