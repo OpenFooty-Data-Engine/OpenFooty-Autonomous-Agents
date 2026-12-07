@@ -46,20 +46,16 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(parsed["auditor_logins"], ["jacksonader003-ship-it"])
         self.assertEqual(
             set(parsed["repositories"]),
-            {
-                "OpenFooty-Data-Engine/football-prediction-app",
-                "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
-            },
+            {"OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"},
         )
-        app = parsed["repositories"]["OpenFooty-Data-Engine/football-prediction-app"]
-        engine = parsed["repositories"]["OpenFooty-Data-Engine/OpenFooty-Data-Engine"]
-        self.assertEqual(app["required_checks"], ["Python 3.11 checks"])
-        self.assertEqual(engine["required_checks"], ["test"])
-        for repository_policy in (app, engine):
-            self.assertTrue(repository_policy["owner_signoff_required"])
-            self.assertEqual(repository_policy["owner_logins"], ["jacksonader003-ship-it"])
-        self.assertEqual(app["trusted_test_commands"][-1], ["python", "deployment_smoke_check.py"])
-        self.assertEqual(engine["trusted_test_commands"][-1], ["python", "-m", "ruff", "check", "."])
+        sandbox = parsed["repositories"]["OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"]
+        self.assertEqual(sandbox["required_checks"], ["sandbox-tests"])
+        self.assertEqual(
+            sandbox["trusted_test_commands"],
+            [["python", "-m", "unittest", "discover", "-s", "tests", "-v"]],
+        )
+        self.assertTrue(sandbox["owner_signoff_required"])
+        self.assertEqual(sandbox["owner_logins"], ["jacksonader003-ship-it"])
 
     def test_rejects_unapproved_repository_and_missing_auditor(self):
         invalid_repo = policy()

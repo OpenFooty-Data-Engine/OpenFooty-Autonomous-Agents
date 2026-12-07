@@ -1,12 +1,20 @@
 import unittest
 
 from openfooty_agents.policies.access_policy import (
-    APP_PROFILE, ENGINE_PROFILE, parse_targets, requires_owner_signoff,
+    APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, parse_targets, requires_owner_signoff,
     safe_relative, safe_target,
 )
 
 
 class AccessPolicyProfileTests(unittest.TestCase):
+    def test_sandbox_profile_allows_only_the_single_disposable_test_file(self):
+        self.assertTrue(safe_relative("tests/test_agent_sandbox.py", SANDBOX_PROFILE))
+        self.assertFalse(safe_relative("tests/test_other.py", SANDBOX_PROFILE))
+        self.assertFalse(safe_relative("README.md", SANDBOX_PROFILE))
+        self.assertFalse(safe_relative(".github/workflows/ci.yml", SANDBOX_PROFILE))
+        self.assertFalse(safe_relative("src/production.py", SANDBOX_PROFILE))
+        self.assertFalse(safe_relative(["tests/test_agent_sandbox.py"], SANDBOX_PROFILE))
+
     def test_common_safe_paths_are_allowed_in_both_projects(self):
         for profile in (APP_PROFILE, ENGINE_PROFILE):
             self.assertTrue(safe_relative("src/example.py", profile))

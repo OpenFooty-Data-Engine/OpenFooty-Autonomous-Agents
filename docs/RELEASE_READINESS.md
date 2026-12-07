@@ -4,7 +4,7 @@
 
 **Status: controlled production pilot implemented; activation remains blocked on owner configuration and live acceptance.**
 
-The main branch now connects issue intake, a durable GitHub Contents ledger, repository reconnaissance, role-based provider routing, patch generation, credential-free isolated Docker execution, PR publication, exact-head evidence reconciliation, and automated health alerts. The coordinator workflow is gated and processes up to five task attempts sequentially per run, with a four-hour workflow timeout. The target dependency image and target-specific trusted test commands are now prepared for both approved repositories.
+The main branch now connects issue intake, a durable GitHub Contents ledger, repository reconnaissance, role-based provider routing, patch generation, credential-free isolated Docker execution, PR publication, exact-head evidence reconciliation, and automated health alerts. The coordinator workflow is gated and processes up to five task attempts sequentially per run, with a four-hour workflow timeout. The target dependency image and target-specific trusted test commands are prepared for the isolated sandbox target. The two football repositories are not in the active sandbox policy.
 
 This is an integrated, tested pilot implementation, not proof of successful live provider execution or an activated autonomous service. Do not report agents as running or tasks as autonomously completed until the owner configures the trusted auditor and credentials, then the controlled end-to-end acceptance test below passes.
 
@@ -48,7 +48,7 @@ activation gates below.
 
 ## Controlled end-to-end acceptance test
 
-Activation requires a deliberately harmless test task in a disposable test repository or dedicated test branch. The evidence packet must include:
+Activation requires a deliberately harmless test task in the private `OpenFooty-Agent-Sandbox` repository. The evidence packet must include:
 
 - a task accepted and durably queued;
 - a reconnaissance scan bound to the exact base commit;

@@ -41,6 +41,7 @@ class RepositoryAccessProfile:
     owner_signoff_paths: frozenset[str]
     allowed_cloud_agent_paths: frozenset[str]
     owner_signoff_prefixes: tuple[str, ...] = ()
+    allowed_paths: frozenset[str] | None = None
 
 
 APP_PROFILE = RepositoryAccessProfile(
@@ -64,6 +65,14 @@ APP_PROFILE = RepositoryAccessProfile(
         "scripts/cloud_agent/auto_merge_pr.py",
     }),
     owner_signoff_prefixes=("docs/verification/",),
+)
+
+SANDBOX_PROFILE = RepositoryAccessProfile(
+    key="sandbox",
+    repository="OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
+    owner_signoff_paths=frozenset(),
+    allowed_cloud_agent_paths=frozenset(),
+    allowed_paths=frozenset({"tests/test_agent_sandbox.py"}),
 )
 
 ENGINE_PROFILE = RepositoryAccessProfile(
@@ -103,6 +112,8 @@ def safe_relative(path: str, profile: RepositoryAccessProfile) -> bool:
         not isinstance(path, str) or not path or len(path) > 240
         or path.startswith(("/", "\\")) or "\\" in path
     ):
+        return False
+    if profile.allowed_paths is not None and path not in profile.allowed_paths:
         return False
     parts = [part.lower() for part in path.split("/")]
     if any(part in {"", ".", ".."} for part in parts):

@@ -78,6 +78,7 @@ ROLE_ACTIONS = {
 ALLOWED_REPOSITORIES = frozenset({
     "OpenFooty-Data-Engine/football-prediction-app",
     "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
+    "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
 })
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 

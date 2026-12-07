@@ -22,14 +22,26 @@ Configure these in the autonomous-agent repository's **Settings → Secrets and 
 
 | Secret | Identity / minimum access |
 | --- | --- |
-| `TARGET_REPOSITORY_READ_TOKEN` | Read-only access to target repository contents and PR/check evidence. |
-| `TARGET_REPOSITORY_PUBLISHER_TOKEN` | Fine-grained PAT owned by the dedicated bot user; target Contents read/write and Pull requests read/write. Must not be the auditor identity. |
+| `TARGET_REPOSITORY_READ_TOKEN` | Fine-grained PAT for the bot user, restricted to the sandbox: **Contents: read**, **Pull requests: read**, **Checks: read**, **Commit statuses: read**. |
+| `TARGET_REPOSITORY_PUBLISHER_TOKEN` | A separate fine-grained PAT for the same bot user, restricted to the sandbox: **Contents: read/write**, **Pull requests: read/write**. The bot identity must not be the auditor identity. |
 | `GEMINI_API_KEY` | Only after the exact model/account free entitlement is verified. |
 | `CLOUDFLARE_API_TOKEN` | Only after exact account/model free allowance and overage controls are verified. |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account identifier used by the Workers AI endpoint. |
 | `NVIDIA_API_KEY` | Keep absent/inactive until NVIDIA enables endpoint access and free entitlement is verified. |
 
 Never put credential values in issues, task descriptions, commits, runtime-policy JSON, logs, or chat.
+
+
+### Creating the bot credentials
+
+1. Create a dedicated GitHub bot user (or use an existing organisation-controlled automation user). Do not use `jacksonader003-ship-it` for publishing.
+2. Add that bot as a collaborator to `OpenFooty-Agent-Sandbox` with **Write** access. Do not grant organisation owner/admin access.
+3. While signed in as the bot, create two fine-grained PATs at [GitHub fine-grained token settings](https://github.com/settings/personal-access-tokens/new). Set resource owner to `OpenFooty-Data-Engine`, repository access to **Only select repositories → OpenFooty-Agent-Sandbox**, and an expiry date.
+4. For the read token, grant only Contents read, Pull requests read, Checks read, and Commit statuses read.
+5. For the publisher token, grant only Contents read/write and Pull requests read/write.
+6. Add the two token values as the correspondingly named Actions secrets in this central repository. Never paste them into issues or chat.
+
+The bot is the PR author; `jacksonader003-ship-it` remains the independent reviewer and owner signer.
 
 ## Required Actions variables
 
@@ -42,7 +54,7 @@ Configure these in **Settings → Secrets and variables → Actions → Variable
 - `CLOUDFLARE_MODEL`: exact tested Cloudflare model.
 - `NVIDIA_MODEL`: keep unset until NVIDIA access is fixed.
 
-The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksonader003-ship-it`, and requires owner sign-off for every target task. It lists the two football repositories as policy examples only. Do not copy that example into the live Actions variable or submit tasks against those repositories while they remain paused. A disposable test repository must first be created, explicitly allowlisted in the runtime, and assigned its own trusted checks.
+The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksonader003-ship-it`, and requires owner sign-off for every target task. It lists only `OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox`, which is the sole approved target for the controlled pilot. The runtime rejects other targets. The sandbox repository must be created before live acceptance; do not add either paused football repository.
 
 ## Provider status at the time of this guide
 
@@ -67,7 +79,7 @@ Keep both `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED` and `OPENFOOTY_PRODUCTION_DISP
 
 Before activation, complete all of the following:
 1. Create a dedicated bot GitHub user, then add separate read-only and publisher fine-grained PATs restricted to the disposable test repository. The publisher identity must differ from the auditor.
-2. Create a private disposable test repository under the organisation, add its trusted CI checks, and explicitly allowlist it in the runtime. Publish a policy containing only that target; do not use either paused football repository.
+2. Create the private `OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox` repository under the organisation and add the `sandbox-tests` check. The central runtime is now preconfigured to allow only this repository and only `tests/test_agent_sandbox.py`.
 3. Verify zero-cost entitlements and hard-stop controls for every enabled provider; otherwise use the deterministic offline executor for infrastructure-only testing.
 4. Complete a live end-to-end acceptance run: task intake, fresh reconnaissance bound to base SHA, scoped patch, isolated worker, trusted tests, attestation, PR publication, exact-head checks, owner/auditor approval, and ledger settlement.
 5. Demonstrate bounded failure recovery, no recursive repair, no paid fallback/overage, and no secret leakage.

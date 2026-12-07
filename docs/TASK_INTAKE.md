@@ -11,22 +11,16 @@ Create a UTF-8 JSON file using only this schema:
 
     {
       "task_id": "audit-provider-readiness",
-      "repository": "OpenFooty-Data-Engine/football-prediction-app",
+      "repository": "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
       "title": "Audit provider readiness handling",
       "role": "engineering",
       "priority": 2,
       "work_items": [
         {
-          "item_id": "inspect-routing",
-          "title": "Inspect provider routing",
-          "paths": ["src/providers/router.py"],
-          "acceptance_criteria": ["Existing fallback behavior is documented"]
-        },
-        {
-          "item_id": "add-tests",
-          "title": "Add focused regression tests",
-          "paths": ["tests/test_provider_router.py"],
-          "acceptance_criteria": ["Regression tests pass"]
+          "item_id": "sandbox-check",
+          "title": "Extend the sandbox acceptance test",
+          "paths": ["tests/test_agent_sandbox.py"],
+          "acceptance_criteria": ["The new assertion passes in sandbox-tests"]
         }
       ],
       "acceptance_criteria": [
@@ -37,9 +31,10 @@ Create a UTF-8 JSON file using only this schema:
       "max_attempts": 3
     }
 
-Replace the example paths with paths that exist in the selected target
-repository. Each work item must have unique paths and explicit acceptance
-criteria. The task intake policy rejects secrets, generated/data directories,
+The only currently approved target is the disposable sandbox repository,
+and its only permitted patch path is `tests/test_agent_sandbox.py`. Do not
+submit tasks for either paused football repository. Each work item must have
+unique paths and explicit acceptance criteria. The task intake policy rejects secrets, generated/data directories,
 dependency manifests, protected agent workflows and paths outside the
 repository-specific allowlist. Maximum scope is 15 paths; the default chunk
 size is two work items per task.
