@@ -50,7 +50,7 @@ def _run(argv: Sequence[str], *, cwd: Path, timeout: int, env: dict[str, str]) -
 
 
 def _safe_environment(home: str) -> dict[str, str]:
-    env = {"HOME": home, "PATH": os.environ.get("PATH", ""), "LANG": "C.UTF-8"}
+    env = {"HOME": home, "PATH": os.environ.get("PATH", ""), "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
     for key in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP"):
         if key in os.environ:
             env[key] = os.environ[key]
