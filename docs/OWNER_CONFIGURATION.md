@@ -22,14 +22,26 @@ Configure these in the autonomous-agent repository's **Settings → Secrets and 
 
 | Secret | Identity / minimum access |
 | --- | --- |
-| `TARGET_REPOSITORY_READ_TOKEN` | Read-only access to target repository contents and PR/check evidence. |
-| `TARGET_REPOSITORY_PUBLISHER_TOKEN` | Fine-grained PAT owned by the dedicated bot user; target Contents read/write and Pull requests read/write. Must not be the auditor identity. |
+| `TARGET_REPOSITORY_READ_TOKEN` | Fine-grained PAT for the bot user, restricted to the sandbox: **Contents: read**, **Pull requests: read**, **Checks: read**, **Commit statuses: read**. |
+| `TARGET_REPOSITORY_PUBLISHER_TOKEN` | A separate fine-grained PAT for the same bot user, restricted to the sandbox: **Contents: read/write**, **Pull requests: read/write**. The bot identity must not be the auditor identity. |
 | `GEMINI_API_KEY` | Only after the exact model/account free entitlement is verified. |
 | `CLOUDFLARE_API_TOKEN` | Only after exact account/model free allowance and overage controls are verified. |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account identifier used by the Workers AI endpoint. |
 | `NVIDIA_API_KEY` | Keep absent/inactive until NVIDIA enables endpoint access and free entitlement is verified. |
 
 Never put credential values in issues, task descriptions, commits, runtime-policy JSON, logs, or chat.
+
+
+### Creating the bot credentials
+
+1. Create a dedicated GitHub bot user (or use an existing organisation-controlled automation user). Do not use `jacksonader003-ship-it` for publishing.
+2. Add that bot as a collaborator to `OpenFooty-Agent-Sandbox` with **Write** access. Do not grant organisation owner/admin access.
+3. While signed in as the bot, create two fine-grained PATs at [GitHub fine-grained token settings](https://github.com/settings/personal-access-tokens/new). Set resource owner to `OpenFooty-Data-Engine`, repository access to **Only select repositories → OpenFooty-Agent-Sandbox**, and an expiry date.
+4. For the read token, grant only Contents read, Pull requests read, Checks read, and Commit statuses read.
+5. For the publisher token, grant only Contents read/write and Pull requests read/write.
+6. Add the two token values as the correspondingly named Actions secrets in this central repository. Never paste them into issues or chat.
+
+The bot is the PR author; `jacksonader003-ship-it` remains the independent reviewer and owner signer.
 
 ## Required Actions variables
 
