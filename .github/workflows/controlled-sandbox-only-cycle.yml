@@ -110,17 +110,17 @@ jobs:
           if snapshot.claims:
               raise SystemExit("Refusing run: an unexpected task claim is active")
           history = [item for item in snapshot.tasks if item.status is TaskStatus.FAILED]
-          queued = [item for item in snapshot.tasks if item.status is TaskStatus.QUEUED]
+          expected_history_ids = {"issue-75", "issue-80", "issue-85", "issue-88", "issue-93", "issue-96", "issue-99", "issue-103", "issue-107", "issue-110", "issue-117", "issue-120", "issue-125", "issue-132", "issue-135"}
           history_ids = {item.task_id for item in history}
+          active_tasks = [item for item in snapshot.tasks if item.task_id not in history_ids]
           if (
-              "issue-75" not in history_ids
-              or "issue-80" not in history_ids
-              or not history
-              or len(queued) != 1
+              history_ids != expected_history_ids
+              or len(history) != len(expected_history_ids)
+              or len(active_tasks) != 1
               or len(snapshot.tasks) != len(history) + 1
           ):
-              raise SystemExit("Refusing run: expected preserved failed sandbox history plus exactly one fresh queued repair task")
-          task = queued[0]
+              raise SystemExit("Refusing run: historical failed task ledger differs from the exact preserved 15-task record")
+          task = active_tasks[0]
           approved_path = ("tests/test_agent_sandbox.py",)
           for prior in history:
               prior_paths = tuple(path for item in prior.work_items for path in item.paths)
@@ -137,9 +137,9 @@ jobs:
                   raise SystemExit("Refusing run: a historical failed task is outside the bounded sandbox retry policy")
           paths = tuple(path for item in task.work_items for path in item.paths)
           if (
-              task.task_id in history_ids
-              or not task.task_id.startswith("issue-")
+              task.task_id != "issue-138"
               or task.repository != sandbox
+              or task.status not in (TaskStatus.QUEUED, TaskStatus.AWAITING_REVIEW)
               or task.role != "engineering"
               or task.attempts < 0
               or task.attempts >= task.max_attempts
@@ -148,7 +148,7 @@ jobs:
               or task.dependencies
               or paths != approved_path
           ):
-              raise SystemExit("Refusing run: fresh task does not match the bounded sandbox retry policy")
+              raise SystemExit("Refusing run: task 138 does not match the bounded sandbox retry policy")
 
           eligible = []
           if task.status is TaskStatus.QUEUED:
