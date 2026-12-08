@@ -1,0 +1,212 @@
+"""Live GitHub evidence, durable PR audit, and guarded merge execution."""
+from __future__ import annotations
+import argparse
+from dataclasses import replace
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from openfooty_agents.coordinator.merge_gate import (
+    MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
+    evaluate_merge, serialize_merge_audit,
+)
+from openfooty_agents.coordinator.review import decode_review_checkpoint
+from openfooty_agents.coordinator.scheduler import TaskStatus
+from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
+API = "https://api.github.com"
+GRAPHQL = "https://api.github.com/graphql"
+
+class GitHubAPI:
+    def __init__(self, token: str, opener=urllib.request.urlopen):
+        if not token: raise ValueError("GITHUB_TOKEN is required")
+        self.token, self.opener = token, opener
+    def request(self, method: str, url: str, payload: dict | None = None):
+        body = None if payload is None else json.dumps(payload).encode()
+        req = urllib.request.Request(url, data=body, method=method, headers={
+            "Accept": "application/vnd.github+json", "Authorization": f"Bearer {self.token}",
+            "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json",
+            "User-Agent": "OpenFooty-Safe-Merge-Gate"})
+        try:
+            with self.opener(req, timeout=30) as response:
+                raw = response.read()
+                return (json.loads(raw.decode()) if raw else None), response.headers
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"GitHub API request failed with HTTP {exc.code}") from None
+    def get(self, path: str):
+        return self.request("GET", API + path)[0]
+    def pages(self, path: str) -> list[dict]:
+        rows, url = [], API + path
+        while url:
+            page, headers = self.request("GET", url)
+            if not isinstance(page, list): raise RuntimeError(f"Expected list response from {url}")
+            rows.extend(page)
+            url = ""
+            for part in headers.get("Link", "").split(","):
+                if 'rel="next"' in part:
+                    url = part[part.find("<") + 1:part.find(">")]
+                    break
+        return rows
+    def graphql(self, query: str, variables: dict) -> dict:
+        data = self.request("POST", GRAPHQL, {"query": query, "variables": variables})[0]
+        if data.get("errors"): raise RuntimeError("GitHub GraphQL request failed")
+        return data["data"]
+
+def load_policy(path: str, repository: str) -> MergePolicy:
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    if repository not in raw.get("allowed_repositories", []):
+        raise ValueError(f"Repository is not allowlisted: {repository}")
+    required = raw.get("required_checks_by_repository", {}).get(repository, [])
+    if not required: raise ValueError(f"No required checks configured for {repository}")
+    if raw.get("enabled") is True or raw.get("dry_run") is False:
+        for key in ("auditor_logins", "owner_logins"):
+            if any(not v or v.startswith("REPLACE_") for v in raw.get(key, [])):
+                raise ValueError(f"Replace placeholder identities in {key} before enabling execution")
+    return MergePolicy(
+        version=str(raw["version"]), enabled=raw.get("enabled") is True,
+        dry_run=raw.get("dry_run") is not False,
+        allowed_repositories=tuple(raw.get("allowed_repositories", [])),
+        allowed_base_branches=tuple(raw.get("allowed_base_branches", [])),
+        required_checks=tuple(required), auditor_logins=tuple(raw.get("auditor_logins", [])),
+        owner_logins=tuple(raw.get("owner_logins", [])),
+        owner_signoff_paths=tuple(raw.get("owner_signoff_paths", [])),
+        owner_signoff_prefixes=tuple(raw.get("owner_signoff_prefixes", [])),
+        merge_method=raw.get("merge_method", "squash"))
+
+def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, ledger_token: str | None = None) -> MergeEvidence:
+    owner, name = repository.split("/", 1)
+    prefix = f"/repos/{owner}/{name}"
+    ledger = GitHubContentsLedgerStore(token=ledger_token or api.token).load().snapshot
+    checkpoints = []
+    for task in ledger.tasks:
+        if task.status not in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) or not task.checkpoint:
+            continue
+        try:
+            candidate = decode_review_checkpoint(task.checkpoint)
+        except ValueError:
+            continue
+        if candidate.repository == repository and candidate.pull_request == number:
+            checkpoints.append(candidate)
+    if len(checkpoints) != 1:
+        raise RuntimeError("A unique awaiting-review task-ledger checkpoint is required")
+    checkpoint = checkpoints[0]
+    pr = api.get(f"{prefix}/pulls/{number}")
+    head, base = pr["head"]["sha"], pr["base"]["sha"]
+    tree = api.get(f"{prefix}/commits/{head}")["commit"]["tree"]["sha"]
+    check_data = api.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
+    checks = tuple(MergeCheck(c.get("name", ""), c.get("head_sha", ""),
+                              c.get("status", ""), c.get("conclusion") or "")
+                   for c in check_data.get("check_runs", []))
+    runs = api.get(f"{prefix}/actions/runs?head_sha={head}&event=pull_request&per_page=100")
+    matching_base = any(run.get("head_sha") == head and
+        any(item.get("base", {}).get("sha") == base for item in run.get("pull_requests", []))
+        for run in runs.get("workflow_runs", []))
+    tested_base = base if matching_base else ""
+    raw_reviews = api.pages(f"{prefix}/pulls/{number}/reviews?per_page=100")
+    reviews = tuple(MergeReview(
+        login=(item.get("user") or {}).get("login", ""),
+        state=(item.get("state") or "").upper(), commit_sha=item.get("commit_id", ""),
+        submitted_at=item.get("submitted_at") or "",
+        identity_role=("owner" if (item.get("user") or {}).get("login") in policy.owner_logins else "auditor"))
+        for item in raw_reviews)
+    query = """
+    query($owner:String!, $name:String!, $number:Int!, $cursor:String) {
+      repository(owner:$owner, name:$name) {
+        pullRequest(number:$number) {
+          reviewThreads(first:100, after:$cursor) {
+            nodes { id isResolved }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }
+    }"""
+    threads, cursor = [], None
+    while True:
+        data = api.graphql(query, {"owner": owner, "name": name, "number": number, "cursor": cursor})
+        connection = data["repository"]["pullRequest"]["reviewThreads"]
+        threads.extend(MergeThread(n["id"], bool(n["isResolved"])) for n in connection["nodes"])
+        page = connection["pageInfo"]
+        if not page["hasNextPage"]: break
+        cursor = page["endCursor"]
+    files = api.pages(f"{prefix}/pulls/{number}/files?per_page=100")
+    return MergeEvidence(
+        repository=repository, pull_request=number, state=pr.get("state", ""),
+        is_draft=bool(pr.get("draft")), merged=bool(pr.get("merged")),
+        base_branch=pr["base"]["ref"], author_login=(pr.get("user") or {}).get("login", ""),
+        task_executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
+        head_sha=head, base_sha=base,
+        tested_base_sha=(checkpoint.tested_base_sha if matching_base and checkpoint.tested_base_sha == base else ""),
+        tested_tree_sha=checkpoint.tested_tree_sha, published_tree_sha=tree,
+        checkpoint_repository=checkpoint.repository,
+        checkpoint_pull_request=checkpoint.pull_request,
+        checkpoint_base_sha=checkpoint.tested_base_sha,
+        checkpoint_tree_sha=checkpoint.tested_tree_sha,
+        checkpoint_required_checks=checkpoint.required_checks,
+        checkpoint_auditor_logins=checkpoint.auditor_logins,
+        checkpoint_owner_signoff_required=checkpoint.owner_signoff_required,
+        checkpoint_owner_logins=checkpoint.owner_logins,
+        changed_paths=tuple(item["filename"] for item in files),
+        checks=checks, reviews=reviews, threads=tuple(threads))
+
+def persist_audit(api: GitHubAPI, repository: str, number: int, audit_json: str) -> None:
+    audit = json.loads(audit_json)
+    marker = f"openfooty-merge-audit:{audit['decision']['audit_id']}"
+    owner, name = repository.split("/", 1)
+    comments = api.pages(f"/repos/{owner}/{name}/issues/{number}/comments?per_page=100")
+    if any(marker in (item.get("body") or "") for item in comments): return
+    body = "<!-- " + marker + " -->\n### OpenFooty merge-gate audit\n\nJSON record:\n\n" + json.dumps(audit, sort_keys=True, indent=2) + "\n\nAppend-only; no credentials or secret values are recorded."
+    api.request("POST", f"{API}/repos/{owner}/{name}/issues/{number}/comments", {"body": body})
+
+def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None) -> dict:
+    if execute and (not policy.enabled or policy.dry_run):
+        raise RuntimeError("Execution refused: policy must explicitly set enabled=true and dry_run=false")
+    effective = policy if execute else replace(policy, dry_run=True)
+    evidence = collect_evidence(api, repository, number, effective, ledger_token=ledger_token)
+    decision = evaluate_merge(evidence, effective)
+    audit = serialize_merge_audit(decision)
+    persist_audit(api, repository, number, audit)
+    result = {"decision": json.loads(audit), "merged": False}
+    if not execute or not decision.should_merge: return result
+    # Re-fetch every evidence source immediately before merging to close the race.
+    fresh = collect_evidence(api, repository, number, effective, ledger_token=ledger_token)
+    fresh_decision = evaluate_merge(fresh, effective)
+    fresh_audit = serialize_merge_audit(fresh_decision)
+    persist_audit(api, repository, number, fresh_audit)
+    if not fresh_decision.should_merge:
+        result["decision"] = json.loads(fresh_audit)
+        result["merge_blocked_after_refresh"] = True
+        return result
+    owner, name = repository.split("/", 1)
+    try:
+        merged, _ = api.request("PUT", f"{API}/repos/{owner}/{name}/pulls/{number}/merge",
+            {"merge_method": effective.merge_method, "sha": fresh.head_sha})
+        result.update(merged=bool(merged.get("merged")), merge_sha=merged.get("sha"),
+                      merge_message=merged.get("message"))
+        merge_sha = merged.get("sha") or "none"
+    except Exception as exc:  # noqa: BLE001 - persist only a fixed failure category
+        merge_sha = "failed"
+        result.update(merged=False, merge_failed=True, failure=f"merge_api_{type(exc).__name__}")
+    api.request("POST", f"{API}/repos/{owner}/{name}/issues/{number}/comments", {
+        "body": "<!-- openfooty-merge-outcome:" + fresh_decision.audit_id + ":" + merge_sha + " -->\nOpenFooty guarded merge outcome: " + json.dumps(result, sort_keys=True)})
+    return result
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Evaluate and optionally execute a guarded PR merge")
+    parser.add_argument("--repository", required=True)
+    parser.add_argument("--pr", required=True, type=int)
+    parser.add_argument("--policy", default="config/merge_policy.example.json")
+    parser.add_argument("--execute", action="store_true", help="Requires explicit owner opt-in in policy")
+    args = parser.parse_args(argv)
+    try:
+        policy = load_policy(args.policy, args.repository)
+        api = GitHubAPI(os.environ.get("GITHUB_TOKEN", ""))
+        result = execute_gate(api, args.repository, args.pr, policy, args.execute)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0 if not args.execute or result["merged"] or not result["decision"]["decision"]["should_merge"] else 1
+    except Exception as exc:
+        print(f"merge gate failed closed: {type(exc).__name__}", file=sys.stderr)
+        return 2
+
+if __name__ == "__main__":
+    raise SystemExit(main())

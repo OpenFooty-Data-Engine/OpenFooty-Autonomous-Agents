@@ -189,7 +189,7 @@ class ControlledOfflineLifecycleAcceptance(unittest.TestCase):
         self.assertEqual(second.dispatch.status, "idle")
         completed = store.snapshot.tasks[0]
         self.assertEqual(completed.status, TaskStatus.COMPLETED)
-        self.assertEqual(completed.checkpoint, "")
+        self.assertEqual(completed.checkpoint, checkpoint)
         self.assertEqual(calls, [
             "reconnaissance", "executor", "approved-evidence-read",
         ])

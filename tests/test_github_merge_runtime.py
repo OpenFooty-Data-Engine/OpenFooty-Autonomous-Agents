@@ -1,0 +1,151 @@
+import unittest
+import json
+import tempfile
+from pathlib import Path
+from dataclasses import replace
+from unittest.mock import patch
+
+from openfooty_agents.coordinator.github_merge_runtime import (
+    GitHubAPI, execute_gate, load_policy,
+)
+from openfooty_agents.coordinator.merge_gate import (
+    MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
+)
+
+HEAD, BASE, TREE = "d" * 40, "b" * 40, "c" * 40
+
+
+def make_policy(**changes):
+    value = MergePolicy(
+        version="runtime-test-v1", enabled=False, dry_run=True,
+        allowed_repositories=("owner/repo",), allowed_base_branches=("main",),
+        required_checks=("unit-tests",), auditor_logins=("auditor",),
+        owner_logins=("owner",), merge_method="squash",
+    )
+    return replace(value, **changes)
+
+
+def make_evidence():
+    return MergeEvidence(
+        repository="owner/repo", pull_request=5, state="open", is_draft=False,
+        merged=False, base_branch="main", author_login="author",
+        task_executor_login="executor", head_sha=HEAD, base_sha=BASE,
+        tested_base_sha=BASE, tested_tree_sha=TREE, published_tree_sha=TREE,
+        checkpoint_repository="owner/repo", checkpoint_pull_request=5,
+        checkpoint_base_sha=BASE, checkpoint_tree_sha=TREE,
+        checkpoint_required_checks=("unit-tests",),
+        checkpoint_auditor_logins=("auditor",),
+        checkpoint_owner_signoff_required=False, checkpoint_owner_logins=(),
+        changed_paths=("src/app.py",),
+        checks=(MergeCheck("unit-tests", HEAD, "completed", "success"),),
+        reviews=(MergeReview("auditor", "APPROVED", HEAD, "2026-12-09T10:00:00Z"),),
+        threads=(MergeThread("thread", True),),
+    )
+
+
+class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
+    def test_non_allowlisted_repository_is_rejected_before_api_use(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "policy.json"
+            raw = json.loads(Path("config/merge_policy.example.json").read_text())
+            path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "not allowlisted"):
+                load_policy(str(path), "attacker/repo")
+
+    def test_missing_token_is_rejected(self):
+        with self.assertRaises(ValueError):
+            GitHubAPI("")
+
+    def test_execution_requires_explicit_owner_opt_in_before_network(self):
+        with self.assertRaisesRegex(RuntimeError, "enabled=true and dry_run=false"):
+            execute_gate(object(), "owner/repo", 5, make_policy(), True)
+
+    def test_non_execute_invocation_is_always_dry_run(self):
+        policy = make_policy(enabled=True, dry_run=False)
+        fake_api = object()
+        with patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
+                   return_value=make_evidence()), \
+             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit") as audit:
+            result = execute_gate(fake_api, "owner/repo", 5, policy, False)
+        self.assertFalse(result["merged"])
+        self.assertFalse(result["decision"]["decision"]["should_merge"])
+        audit.assert_called_once()
+
+    def test_executor_refreshes_evidence_and_uses_expected_head_sha(self):
+        class FakeAPI:
+            def __init__(self):
+                self.calls = []
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                return ({"merged": True, "sha": "f" * 40}, {})
+
+        api = FakeAPI()
+        policy = make_policy(enabled=True, dry_run=False)
+        with patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
+                   return_value=make_evidence()) as collect, \
+             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"):
+            result = execute_gate(api, "owner/repo", 5, policy, True)
+        self.assertTrue(result["merged"])
+        self.assertEqual(collect.call_count, 2)
+        merge_call = next(call for call in api.calls if call[0] == "PUT")
+        self.assertEqual(merge_call[2]["sha"], HEAD)
+
+    def test_merge_api_failure_is_audited_without_retry_or_raw_error_text(self):
+        class FakeAPI:
+            def __init__(self):
+                self.calls = []
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                if method == "PUT":
+                    raise RuntimeError("private response body must not be recorded")
+                return ({}, {})
+
+        api = FakeAPI()
+        policy = make_policy(enabled=True, dry_run=False)
+        with patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
+                   return_value=make_evidence()), \
+             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"):
+            result = execute_gate(api, "owner/repo", 5, policy, True)
+        self.assertFalse(result["merged"])
+        self.assertTrue(result["merge_failed"])
+        self.assertEqual(result["failure"], "merge_api_RuntimeError")
+        merge_calls = [call for call in api.calls if call[0] == "PUT"]
+        self.assertEqual(len(merge_calls), 1)
+        outcome_comment = next(call[2]["body"] for call in api.calls if call[0] == "POST")
+        self.assertIn("merge_api_RuntimeError", outcome_comment)
+        self.assertNotIn("private response body", outcome_comment)
+
+    def test_refreshed_evidence_failure_prevents_merge(self):
+        class FakeAPI:
+            def __init__(self):
+                self.calls = []
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                return ({}, {})
+
+        api = FakeAPI()
+        policy = make_policy(enabled=True, dry_run=False)
+        stale = replace(make_evidence(), head_sha="e" * 40)
+        with patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
+                   side_effect=[make_evidence(), stale]), \
+             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"):
+            result = execute_gate(api, "owner/repo", 5, policy, True)
+        self.assertFalse(result["merged"])
+        self.assertTrue(result["merge_blocked_after_refresh"])
+        self.assertFalse(any(call[0] == "PUT" for call in api.calls))
+
+    def test_disabled_example_policy_loads_but_placeholder_policy_cannot_be_enabled(self):
+        policy = load_policy("config/merge_policy.example.json", "OpenFooty-Data-Engine/football-prediction-app")
+        self.assertFalse(policy.enabled)
+        self.assertTrue(policy.dry_run)
+        raw = json.loads(Path("config/merge_policy.example.json").read_text())
+        raw["enabled"] = True
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "policy.json"
+            path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "placeholder"):
+                load_policy(str(path), "OpenFooty-Data-Engine/football-prediction-app")
+
+
+if __name__ == "__main__":
+    unittest.main()

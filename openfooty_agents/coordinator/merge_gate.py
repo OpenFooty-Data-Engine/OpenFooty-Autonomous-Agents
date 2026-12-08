@@ -60,8 +60,12 @@ class MergeEvidence:
     published_tree_sha: str
     checkpoint_repository: str
     checkpoint_pull_request: int
-    checkpoint_head_sha: str
-    checkpoint_policy_version: str
+    checkpoint_base_sha: str
+    checkpoint_tree_sha: str
+    checkpoint_required_checks: tuple[str, ...]
+    checkpoint_auditor_logins: tuple[str, ...]
+    checkpoint_owner_signoff_required: bool
+    checkpoint_owner_logins: tuple[str, ...]
     changed_paths: tuple[str, ...]
     checks: tuple[MergeCheck, ...]
     reviews: tuple[MergeReview, ...]
@@ -81,6 +85,12 @@ class MergeDecision:
     owner_login: str = ""
     required_check_names: tuple[str, ...] = ()
     audit_id: str = ""
+    evidence_fingerprint: str = ""
+    tested_base_sha: str = ""
+    tested_tree_sha: str = ""
+    check_evidence: tuple[str, ...] = ()
+    review_evidence: tuple[str, ...] = ()
+    unresolved_thread_ids: tuple[str, ...] = ()
 
 def _valid_sha(value: str) -> bool:
     return isinstance(value, str) and _SHA.fullmatch(value) is not None
@@ -100,13 +110,13 @@ def _owner_required(paths: tuple[str, ...], policy: MergePolicy) -> bool:
     return False
 
 def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecision:
-    """Return a dry-run decision only; this function never calls a merge API."""
+    """Evaluate evidence; any merge action is delegated to the guarded runtime adapter."""
     if not isinstance(evidence, MergeEvidence) or not isinstance(policy, MergePolicy):
         raise TypeError("Typed merge evidence and policy are required")
     errors = []
     if not policy.version.strip(): errors.append("Policy version is missing")
     if policy.enabled is not True: errors.append("Unattended merging is not enabled by owner policy")
-    if policy.dry_run is not True: errors.append("Dry-run must remain enabled for this implementation")
+    if not isinstance(policy.dry_run, bool): errors.append("Dry-run policy must be an explicit boolean")
     if policy.merge_method not in _METHODS: errors.append("Merge method is not allowlisted")
     if evidence.repository not in policy.allowed_repositories: errors.append("Repository is not allowlisted")
     if evidence.base_branch not in policy.allowed_base_branches: errors.append("Base branch is not allowlisted")
@@ -114,6 +124,7 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         errors.append("PR must be open, non-draft and not already merged")
     if isinstance(evidence.pull_request, bool) or not isinstance(evidence.pull_request, int) or evidence.pull_request < 1:
         errors.append("PR number is invalid")
+    if not evidence.task_executor_login.strip(): errors.append("Task executor identity evidence is missing")
     if not _valid_sha(evidence.head_sha) or not _valid_sha(evidence.base_sha):
         errors.append("PR head or base SHA is invalid")
     if evidence.tested_base_sha != evidence.base_sha:
@@ -122,9 +133,20 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         errors.append("Published PR tree does not match tested tree")
     if (evidence.checkpoint_repository != evidence.repository
         or evidence.checkpoint_pull_request != evidence.pull_request
-        or evidence.checkpoint_head_sha != evidence.head_sha
-        or evidence.checkpoint_policy_version != policy.version):
-        errors.append("Review checkpoint does not match PR, head SHA and policy version")
+        or evidence.checkpoint_base_sha != evidence.base_sha
+        or evidence.checkpoint_tree_sha != evidence.tested_tree_sha):
+        errors.append("Task-ledger checkpoint does not match repository, PR, base and tested tree")
+    if set(evidence.checkpoint_required_checks) != set(policy.required_checks):
+        errors.append("Task-ledger required checks do not match owner merge policy")
+    if set(evidence.checkpoint_auditor_logins) != set(policy.auditor_logins):
+        errors.append("Task-ledger auditor allowlist does not match owner merge policy")
+    if not isinstance(evidence.checkpoint_owner_signoff_required, bool):
+        errors.append("Task-ledger owner sign-off flag is invalid")
+    if evidence.checkpoint_owner_signoff_required and (
+        not evidence.checkpoint_owner_logins
+        or set(evidence.checkpoint_owner_logins) != set(policy.owner_logins)
+    ):
+        errors.append("Task-ledger owner allowlist does not match owner merge policy")
     if not evidence.changed_paths: errors.append("Changed-path evidence is missing")
     if not policy.required_checks or len(set(policy.required_checks)) != len(policy.required_checks):
         errors.append("Required check policy is empty or duplicated")
@@ -158,22 +180,46 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         errors.append("Unresolved review threads remain")
 
     owner_login = ""
-    if _owner_required(evidence.changed_paths, policy):
+    if evidence.checkpoint_owner_signoff_required or _owner_required(evidence.changed_paths, policy):
+        trusted_owners = set(policy.owner_logins)
+        if evidence.checkpoint_owner_signoff_required:
+            trusted_owners &= set(evidence.checkpoint_owner_logins)
         owners = [r for login, r in latest.items()
-                  if login in policy.owner_logins and login not in excluded
+                  if login in trusted_owners and login not in excluded
                   and r.state == "APPROVED" and r.commit_sha == evidence.head_sha]
         owner = max(owners, key=lambda r: r.submitted_at, default=None)
         if owner is None: errors.append("Changed paths require explicit owner approval on exact head")
         else: owner_login = owner.login
 
     reasons = tuple(dict.fromkeys(errors))
-    material = "|".join((evidence.repository, str(evidence.pull_request),
-        evidence.head_sha, policy.version, ",".join(policy.required_checks),
-        auditor.login if auditor else "", ",".join(evidence.changed_paths), str(not reasons)))
-    return MergeDecision(not reasons, False, True, reasons, evidence.repository,
-        evidence.pull_request, evidence.head_sha, policy.version,
-        auditor.login if auditor else "", owner_login, policy.required_checks,
-        hashlib.sha256(material.encode()).hexdigest())
+    # Fingerprint every evidence and policy field so an updated check, review,
+    # thread, base SHA, owner approval or path set always creates a new audit.
+    material = json.dumps({"evidence": asdict(evidence), "policy": asdict(policy)},
+                          sort_keys=True, separators=(",", ":"))
+    eligible = not reasons
+    should_merge = eligible and policy.enabled is True and policy.dry_run is False
+    fingerprint = hashlib.sha256(material.encode()).hexdigest()
+    check_evidence = tuple(sorted(
+        f"{check.name}|{check.head_sha}|{check.status}|{check.conclusion}"
+        for check in evidence.checks if check.name in policy.required_checks
+    ))
+    review_evidence = tuple(sorted(
+        f"{review.login}|{review.state}|{review.commit_sha}|{review.submitted_at}"
+        for review in latest.values()
+    ))
+    unresolved_thread_ids = tuple(sorted(
+        thread.thread_id for thread in evidence.threads if not thread.is_resolved
+    ))
+    return MergeDecision(
+        eligible=eligible, should_merge=should_merge, dry_run=policy.dry_run,
+        reasons=reasons, repository=evidence.repository, pull_request=evidence.pull_request,
+        head_sha=evidence.head_sha, policy_version=policy.version,
+        auditor_login=auditor.login if auditor else "", owner_login=owner_login,
+        required_check_names=policy.required_checks, audit_id=fingerprint,
+        evidence_fingerprint=fingerprint, tested_base_sha=evidence.tested_base_sha,
+        tested_tree_sha=evidence.tested_tree_sha, check_evidence=check_evidence,
+        review_evidence=review_evidence, unresolved_thread_ids=unresolved_thread_ids,
+    )
 
 def serialize_merge_audit(decision: MergeDecision, decided_at: str | None = None) -> str:
     """Produce deterministic, secret-free JSON for the durable audit trail."""
