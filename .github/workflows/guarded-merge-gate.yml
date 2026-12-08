@@ -1,0 +1,52 @@
+name: Guarded merge gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: Full owner/repository name
+        required: true
+        type: string
+      pull_request:
+        description: Pull request number
+        required: true
+        type: number
+      execute:
+        description: Attempt merge only if owner policy explicitly enables it
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  actions: read
+
+concurrency:
+  group: guarded-merge-${{ inputs.repository }}-${{ inputs.pull_request }}
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout trusted default-branch code
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Evaluate and optionally execute
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ARGS=(--repository "${{ inputs.repository }}" --pr "${{ inputs.pull_request }}" --policy config/merge_policy.example.json)
+          if [ "${{ inputs.execute }}" = "true" ]; then
+            ARGS+=(--execute)
+          fi
+          python -m openfooty_agents.coordinator.github_merge_runtime "\${ARGS[@]}"
