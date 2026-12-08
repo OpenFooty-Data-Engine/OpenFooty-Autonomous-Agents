@@ -123,7 +123,7 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
         is_draft=bool(pr.get("draft")), merged=bool(pr.get("merged")),
         base_branch=pr["base"]["ref"], author_login=(pr.get("user") or {}).get("login", ""),
         task_executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
-        head_sha=head, base_sha=base, tested_base_sha=checkpoint.get("base_sha", ""),
+        head_sha=head, base_sha=base, tested_base_sha=(base if matching_base and checkpoint.get("base_sha") == base else ""),
         tested_tree_sha=checkpoint.get("tree_sha", ""), published_tree_sha=tree,
         checkpoint_repository=checkpoint.get("repository", ""),
         checkpoint_pull_request=checkpoint.get("pull_request", 0),
