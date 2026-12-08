@@ -43,6 +43,11 @@ class SafeMergeGateTests(unittest.TestCase):
         self.assertTrue(decision.dry_run)
         self.assertFalse(decision.should_merge)
 
+    def test_missing_task_executor_or_external_checkpoint_is_rejected(self):
+        self.assertFalse(evaluate_merge(evidence(task_executor_login=""), policy()).eligible)
+        self.assertFalse(evaluate_merge(evidence(checkpoint_repository=""), policy()).eligible)
+        self.assertFalse(evaluate_merge(evidence(checkpoint_head_sha=""), policy()).eligible)
+
     def test_repository_and_base_branch_are_allowlisted(self):
         self.assertFalse(evaluate_merge(evidence(repository="attacker/repo"), policy()).eligible)
         self.assertFalse(evaluate_merge(evidence(base_branch="release"), policy()).eligible)
