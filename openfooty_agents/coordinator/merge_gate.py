@@ -81,6 +81,7 @@ class MergeDecision:
     owner_login: str = ""
     required_check_names: tuple[str, ...] = ()
     audit_id: str = ""
+    evidence_fingerprint: str = ""
 
 def _valid_sha(value: str) -> bool:
     return isinstance(value, str) and _SHA.fullmatch(value) is not None
@@ -167,14 +168,16 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         else: owner_login = owner.login
 
     reasons = tuple(dict.fromkeys(errors))
-    material = "|".join((evidence.repository, str(evidence.pull_request),
-        evidence.head_sha, policy.version, ",".join(policy.required_checks),
-        auditor.login if auditor else "", ",".join(evidence.changed_paths), str(not reasons)))
+    # Fingerprint every evidence and policy field so an updated check, review,
+    # thread, base SHA, owner approval or path set always creates a new audit.
+    material = json.dumps({"evidence": asdict(evidence), "policy": asdict(policy)},
+                          sort_keys=True, separators=(",", ":"))
     eligible = not reasons
     should_merge = eligible and policy.enabled is True and policy.dry_run is False
     return MergeDecision(eligible, should_merge, policy.dry_run, reasons, evidence.repository,
         evidence.pull_request, evidence.head_sha, policy.version,
         auditor.login if auditor else "", owner_login, policy.required_checks,
+        hashlib.sha256(material.encode()).hexdigest(),
         hashlib.sha256(material.encode()).hexdigest())
 
 def serialize_merge_audit(decision: MergeDecision, decided_at: str | None = None) -> str:
