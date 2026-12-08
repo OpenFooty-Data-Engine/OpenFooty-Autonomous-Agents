@@ -93,6 +93,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         monitor = Path(".github/workflows/agent-health-monitor.yml").read_text(encoding="utf-8")
         self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED == 'true'", coordinator)
         self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED == 'true'", coordinator)
+        self.assertIn("secrets.OPENFOOTY_RUNTIME_POLICY_JSON || vars.OPENFOOTY_RUNTIME_POLICY_JSON", coordinator)
         self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED != 'true'", monitor)
 
     def test_rejects_unsafe_timeout_and_malformed_policy(self):
