@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       confirm_sandbox_only:
-        description: I confirm this run may process only one fresh queued sandbox repair task while preserving all prior failed task records
+        description: I confirm this run may process only issue-138 in the sandbox and will not change production dispatch
         required: true
         type: boolean
         default: false
       confirm_zero_cost_provider:
-        description: I verified at least one configured Gemini or Cloudflare model is free for this exact account and cannot incur paid overages
+        description: I verified a configured Gemini or Cloudflare model is free for this exact account; required only if issue-138 is still queued for execution
         required: true
         type: boolean
         default: false
@@ -34,7 +34,7 @@ concurrency:
 
 jobs:
   sandbox-cycle:
-    if: ${{ inputs.confirm_sandbox_only == true && inputs.confirm_zero_cost_provider == true }}
+    if: ${{ inputs.confirm_sandbox_only == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -55,6 +55,7 @@ jobs:
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ inputs.gemini_model }}
+          CONFIRM_ZERO_COST_PROVIDER: ${{ inputs.confirm_zero_cost_provider }}
           GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
           GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -149,8 +150,10 @@ jobs:
           ):
               raise SystemExit("Refusing run: fresh task does not match the bounded sandbox retry policy")
 
+          eligible = []
           if task.status is TaskStatus.QUEUED:
-              eligible = []
+              if os.environ.get("CONFIRM_ZERO_COST_PROVIDER", "").lower() != "true":
+                  raise SystemExit("Refusing provider execution without explicit zero-cost confirmation")
               for provider in ("cloudflare", "gemini"):
                   try:
                       load_provider_config(provider)
@@ -165,7 +168,7 @@ jobs:
               "task_status": task.status.value,
               "repository": sandbox,
               "allowed_paths": list(paths),
-              "eligible_zero_cost_providers": eligible if task.status is TaskStatus.QUEUED else [],
+              "eligible_zero_cost_providers": eligible,
               "production_dispatch_flags_changed": False,
           }, sort_keys=True))
           PY
