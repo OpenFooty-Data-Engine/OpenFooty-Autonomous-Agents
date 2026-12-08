@@ -178,11 +178,15 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
         result["merge_blocked_after_refresh"] = True
         return result
     owner, name = repository.split("/", 1)
-    merged, _ = api.request("PUT", f"{API}/repos/{owner}/{name}/pulls/{number}/merge",
-        {"merge_method": effective.merge_method, "sha": fresh.head_sha})
-    result.update(merged=bool(merged.get("merged")), merge_sha=merged.get("sha"),
-                  merge_message=merged.get("message"))
-    merge_sha = merged.get("sha") or "none"
+    try:
+        merged, _ = api.request("PUT", f"{API}/repos/{owner}/{name}/pulls/{number}/merge",
+            {"merge_method": effective.merge_method, "sha": fresh.head_sha})
+        result.update(merged=bool(merged.get("merged")), merge_sha=merged.get("sha"),
+                      merge_message=merged.get("message"))
+        merge_sha = merged.get("sha") or "none"
+    except Exception as exc:  # noqa: BLE001 - persist only a fixed failure category
+        merge_sha = "failed"
+        result.update(merged=False, merge_failed=True, failure=f"merge_api_{type(exc).__name__}")
     api.request("POST", f"{API}/repos/{owner}/{name}/issues/{number}/comments", {
         "body": "<!-- openfooty-merge-outcome:" + fresh_decision.audit_id + ":" + merge_sha + " -->\nOpenFooty guarded merge outcome: " + json.dumps(result, sort_keys=True)})
     return result
