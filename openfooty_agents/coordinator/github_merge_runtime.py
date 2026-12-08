@@ -12,6 +12,9 @@ from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
     evaluate_merge, serialize_merge_audit,
 )
+from openfooty_agents.coordinator.review import decode_review_checkpoint
+from openfooty_agents.coordinator.scheduler import TaskStatus
+from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
 API = "https://api.github.com"
 GRAPHQL = "https://api.github.com/graphql"
 
@@ -74,11 +77,20 @@ def load_policy(path: str, repository: str) -> MergePolicy:
 def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy) -> MergeEvidence:
     owner, name = repository.split("/", 1)
     prefix = f"/repos/{owner}/{name}"
-    checkpoint_raw = os.environ.get("OPENFOOTY_REVIEW_CHECKPOINT_JSON", "")
-    try:
-        checkpoint = json.loads(checkpoint_raw) if checkpoint_raw else {}
-    except json.JSONDecodeError:
-        raise RuntimeError("Review checkpoint evidence is malformed") from None
+    ledger = GitHubContentsLedgerStore(token=api.token).load().snapshot
+    checkpoints = []
+    for task in ledger.tasks:
+        if task.status is not TaskStatus.AWAITING_REVIEW or not task.checkpoint:
+            continue
+        try:
+            candidate = decode_review_checkpoint(task.checkpoint)
+        except ValueError:
+            continue
+        if candidate.repository == repository and candidate.pull_request == number:
+            checkpoints.append(candidate)
+    if len(checkpoints) != 1:
+        raise RuntimeError("A unique awaiting-review task-ledger checkpoint is required")
+    checkpoint = checkpoints[0]
     pr = api.get(f"{prefix}/pulls/{number}")
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     tree = api.get(f"{prefix}/commits/{head}")["commit"]["tree"]["sha"]
@@ -123,12 +135,17 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
         is_draft=bool(pr.get("draft")), merged=bool(pr.get("merged")),
         base_branch=pr["base"]["ref"], author_login=(pr.get("user") or {}).get("login", ""),
         task_executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
-        head_sha=head, base_sha=base, tested_base_sha=(base if matching_base and checkpoint.get("base_sha") == base else ""),
-        tested_tree_sha=checkpoint.get("tree_sha", ""), published_tree_sha=tree,
-        checkpoint_repository=checkpoint.get("repository", ""),
-        checkpoint_pull_request=checkpoint.get("pull_request", 0),
-        checkpoint_head_sha=checkpoint.get("head_sha", ""),
-        checkpoint_policy_version=checkpoint.get("policy_version", ""),
+        head_sha=head, base_sha=base,
+        tested_base_sha=(checkpoint.tested_base_sha if matching_base and checkpoint.tested_base_sha == base else ""),
+        tested_tree_sha=checkpoint.tested_tree_sha, published_tree_sha=tree,
+        checkpoint_repository=checkpoint.repository,
+        checkpoint_pull_request=checkpoint.pull_request,
+        checkpoint_base_sha=checkpoint.tested_base_sha,
+        checkpoint_tree_sha=checkpoint.tested_tree_sha,
+        checkpoint_required_checks=checkpoint.required_checks,
+        checkpoint_auditor_logins=checkpoint.auditor_logins,
+        checkpoint_owner_signoff_required=checkpoint.owner_signoff_required,
+        checkpoint_owner_logins=checkpoint.owner_logins,
         changed_paths=tuple(item["filename"] for item in files),
         checks=checks, reviews=reviews, threads=tuple(threads))
 
