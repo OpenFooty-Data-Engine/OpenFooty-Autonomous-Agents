@@ -43,7 +43,7 @@ jobs:
           python-version: "3.12"
       - name: Evaluate and optionally execute
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           ARGS=(--repository "${{ inputs.repository }}" --pr "${{ inputs.pull_request }}" --policy config/merge_policy.example.json)
           if [ "${{ inputs.execute }}" = "true" ]; then
