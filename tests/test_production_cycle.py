@@ -8,7 +8,7 @@ from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
     _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
-    _run_guarded_merge_reconciliation,
+    _run_guarded_merge_reconciliation, _summarize_coordinator_outcome,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -189,6 +189,17 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(diagnostic["changed_paths"], ["tests/test_agent_sandbox.py"])
         self.assertEqual(diagnostic["check_returncodes"], [1])
         self.assertNotIn("sensitive test output", json.dumps(diagnostic))
+
+    def test_coordinator_outcome_includes_review_only_completion_and_pending(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        completed_snapshot = SimpleNamespace(tasks=(SimpleNamespace(task_id="task-1", status=TaskStatus.COMPLETED),))
+        pending_snapshot = SimpleNamespace(tasks=(SimpleNamespace(task_id="task-2", status=TaskStatus.AWAITING_REVIEW),))
+        completed_cycles = [{"review_completed": ["task-1"], "review_pending": []}]
+        pending_cycles = [{"review_completed": [], "review_pending": ["task-2"]}]
+        self.assertEqual(_summarize_coordinator_outcome(completed_snapshot, completed_cycles, []), "completed")
+        self.assertEqual(_summarize_coordinator_outcome(pending_snapshot, pending_cycles, []), "awaiting_review")
 
     def test_guarded_merge_reconciliation_is_dry_run_until_owner_policy_opts_in(self):
         from types import SimpleNamespace
