@@ -60,6 +60,44 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertFalse(result["decision"]["decision"]["should_merge"])
         audit.assert_called_once()
 
+    def test_executor_refreshes_evidence_and_uses_expected_head_sha(self):
+        class FakeAPI:
+            def __init__(self):
+                self.calls = []
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                return ({"merged": True, "sha": "f" * 40}, {})
+
+        api = FakeAPI()
+        policy = make_policy(enabled=True, dry_run=False)
+        with patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
+                   return_value=make_evidence()) as collect, \
+             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"):
+            result = execute_gate(api, "owner/repo", 5, policy, True)
+        self.assertTrue(result["merged"])
+        self.assertEqual(collect.call_count, 2)
+        merge_call = next(call for call in api.calls if call[0] == "PUT")
+        self.assertEqual(merge_call[2]["sha"], HEAD)
+
+    def test_refreshed_evidence_failure_prevents_merge(self):
+        class FakeAPI:
+            def __init__(self):
+                self.calls = []
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                return ({}, {})
+
+        api = FakeAPI()
+        policy = make_policy(enabled=True, dry_run=False)
+        stale = replace(make_evidence(), head_sha="e" * 40)
+        with patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
+                   side_effect=[make_evidence(), stale]), \
+             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"):
+            result = execute_gate(api, "owner/repo", 5, policy, True)
+        self.assertFalse(result["merged"])
+        self.assertTrue(result["merge_blocked_after_refresh"])
+        self.assertFalse(any(call[0] == "PUT" for call in api.calls))
+
     def test_disabled_example_policy_loads_but_placeholder_policy_cannot_be_enabled(self):
         policy = load_policy("config/merge_policy.example.json", "OpenFooty-Data-Engine/football-prediction-app")
         self.assertFalse(policy.enabled)
