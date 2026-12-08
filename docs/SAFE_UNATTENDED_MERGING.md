@@ -21,7 +21,7 @@ Both the example policy and the active `config/merge_policy.json` start with `en
 
 ## Runtime behavior
 
-The collector reads PR metadata, commit tree, check runs, pull-request workflow runs, paginated reviews, GraphQL review-thread resolution state, and paginated changed files. Any API error aborts closed. It does not invent a review checkpoint: the owner-controlled OPENFOOTY_REVIEW_CHECKPOINT_JSON secret must supply repository, PR number, exact head SHA, policy version, tested base SHA, and tested tree SHA from the task ledger. It also requires OPENFOOTY_TASK_EXECUTOR_LOGIN as an Actions variable. Missing or mismatched checkpoint/identity evidence blocks eligibility.
+The collector reads PR metadata, commit tree, check runs, pull-request workflow runs, paginated reviews, GraphQL review-thread resolution state, paginated changed files, and the existing CAS-backed central task ledger. It finds exactly one awaiting-review task whose encoded ReviewCheckpoint matches the target repository and PR. It compares the ledger's tested base/tree SHAs, required-check list, auditor allowlist and owner-signoff policy with live GitHub evidence and owner merge policy. It also requires OPENFOOTY_TASK_EXECUTOR_LOGIN as an Actions variable. Missing, duplicate or mismatched ledger checkpoint/identity evidence blocks eligibility.
 
 Before an eligible merge, the executor collects all evidence again, writes the refreshed audit record, and stops if anything changed or no longer passes. The final merge request uses GitHub's normal merge endpoint with the exact current head SHA; GitHub rejects a moved head. Branch protection is not bypassed.
 
@@ -32,8 +32,8 @@ Run a dry-run manually through **Actions → Guarded merge gate → Run workflow
 1. Edit `config/merge_policy.json` as an owner-controlled file; do not allow task agents to modify it.
 2. Replace placeholder auditor and owner GitHub logins with independently trusted accounts.
 3. Verify required check names for every allowed repository.
-4. Configure OPENFOOTY_REVIEW_CHECKPOINT_JSON from the trusted task ledger and OPENFOOTY_TASK_EXECUTOR_LOGIN from the coordinator identity. Refresh the checkpoint secret for the PR being evaluated; stale or absent checkpoint evidence blocks the decision.
-5. Ensure the workflow token has access to the target repository. For cross-repository use, configure the narrowly scoped OPENFOOTY_MERGE_TOKEN Actions secret; otherwise the workflow's repository-scoped token may not have access.
+4. Ensure the workflow token has read access to the central agent-ledger branch and the target repository. For cross-repository use, configure the narrowly scoped OPENFOOTY_MERGE_TOKEN Actions secret; otherwise the workflow's repository-scoped token may not have access.
+5. Configure OPENFOOTY_TASK_EXECUTOR_LOGIN from the coordinator identity.
 6. Keep enabled=false and dry_run=true until both a low-risk eligible-PR acceptance test and a high-risk rejection test have passed.
 
-The workflow is deliberately manual-only at this stage. Scheduled or PR-event unattended execution is not enabled. The trusted task-ledger checkpoint is not yet automatically supplied by the coordinator. Until that ledger integration and the low-risk/high-risk acceptance tests are complete, this is a guarded manual evaluator, not an autonomous merge service.
+The workflow is deliberately manual-only at this stage. Scheduled or PR-event unattended execution is not enabled. It reads the existing central ledger checkpoint directly, but the coordinator does not yet invoke the guarded merge runtime as part of its ordinary review-reconciliation cycle. Until that wiring and the low-risk/high-risk acceptance tests are complete, this is a guarded manual evaluator, not an autonomous merge service.
