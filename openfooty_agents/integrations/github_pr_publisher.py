@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass
 import json
+import os
 import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -67,6 +68,16 @@ class GitHubPullRequestPublisher:
         self._token = token.strip()
         self._timeout = timeout_seconds
 
+    def verify_identity(self, expected_login: str) -> str:
+        """Verify the publisher credential belongs to the configured GitHub account."""
+        if not isinstance(expected_login, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", expected_login):
+            raise PublishError("An explicit expected publisher login is required")
+        profile = self._request("GET", "/user")
+        login = profile.get("login")
+        if not isinstance(login, str) or login.casefold() != expected_login.casefold():
+            raise PublishError("Publisher credential authenticated as an unexpected GitHub account")
+        return login
+
     def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
         request = Request(
             f"{_API_ROOT}{path}",
@@ -106,6 +117,9 @@ class GitHubPullRequestPublisher:
         body: str,
     ) -> PublishedPullRequest:
         """Publish only the exact tested tree as a reviewable PR; never merge."""
+        expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
+        if expected_login:
+            self.verify_identity(expected_login)
         if repository not in ALLOWED_REPOSITORIES:
             raise ValueError("Repository is outside the approved project scope")
         if base_branch != "main" or not _SHA.fullmatch(base_sha or ""):
