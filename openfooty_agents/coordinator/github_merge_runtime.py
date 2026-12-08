@@ -30,8 +30,7 @@ class GitHubAPI:
                 raw = response.read()
                 return (json.loads(raw.decode()) if raw else None), response.headers
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode(errors="replace")[:1000]
-            raise RuntimeError(f"GitHub API {exc.code}: {detail}") from exc
+            raise RuntimeError(f"GitHub API request failed with HTTP {exc.code}") from None
     def get(self, path: str):
         return self.request("GET", API + path)[0]
     def pages(self, path: str) -> list[dict]:
@@ -48,7 +47,7 @@ class GitHubAPI:
         return rows
     def graphql(self, query: str, variables: dict) -> dict:
         data = self.request("POST", GRAPHQL, {"query": query, "variables": variables})[0]
-        if data.get("errors"): raise RuntimeError("GitHub GraphQL errors: " + json.dumps(data["errors"])[:1000])
+        if data.get("errors"): raise RuntimeError("GitHub GraphQL request failed")
         return data["data"]
 
 def load_policy(path: str, repository: str) -> MergePolicy:
@@ -75,6 +74,11 @@ def load_policy(path: str, repository: str) -> MergePolicy:
 def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy) -> MergeEvidence:
     owner, name = repository.split("/", 1)
     prefix = f"/repos/{owner}/{name}"
+    checkpoint_raw = os.environ.get("OPENFOOTY_REVIEW_CHECKPOINT_JSON", "")
+    try:
+        checkpoint = json.loads(checkpoint_raw) if checkpoint_raw else {}
+    except json.JSONDecodeError:
+        raise RuntimeError("Review checkpoint evidence is malformed") from None
     pr = api.get(f"{prefix}/pulls/{number}")
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     tree = api.get(f"{prefix}/commits/{head}")["commit"]["tree"]["sha"]
@@ -119,10 +123,12 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
         is_draft=bool(pr.get("draft")), merged=bool(pr.get("merged")),
         base_branch=pr["base"]["ref"], author_login=(pr.get("user") or {}).get("login", ""),
         task_executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
-        head_sha=head, base_sha=base, tested_base_sha=tested_base,
-        tested_tree_sha=tree, published_tree_sha=tree,
-        checkpoint_repository=repository, checkpoint_pull_request=number,
-        checkpoint_head_sha=head, checkpoint_policy_version=policy.version,
+        head_sha=head, base_sha=base, tested_base_sha=checkpoint.get("base_sha", ""),
+        tested_tree_sha=checkpoint.get("tree_sha", ""), published_tree_sha=tree,
+        checkpoint_repository=checkpoint.get("repository", ""),
+        checkpoint_pull_request=checkpoint.get("pull_request", 0),
+        checkpoint_head_sha=checkpoint.get("head_sha", ""),
+        checkpoint_policy_version=checkpoint.get("policy_version", ""),
         changed_paths=tuple(item["filename"] for item in files),
         checks=checks, reviews=reviews, threads=tuple(threads))
 
@@ -178,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0 if not args.execute or result["merged"] or not result["decision"]["decision"]["should_merge"] else 1
     except Exception as exc:
-        print(f"merge gate failed closed: {exc}", file=sys.stderr)
+        print(f"merge gate failed closed: {type(exc).__name__}", file=sys.stderr)
         return 2
 
 if __name__ == "__main__":
