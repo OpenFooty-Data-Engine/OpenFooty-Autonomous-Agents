@@ -1,3 +1,4 @@
+import hashlib
 import unittest
 
 from openfooty_agents.execution.sandbox import CheckResult, ExecutionResult
@@ -12,8 +13,8 @@ PATCH = "diff --git a/sample.py b/sample.py\n--- a/sample.py\n+++ b/sample.py\n@
 
 
 class FakePublisher(GitHubPullRequestPublisher):
-    def __init__(self, *, tree_sha=TREE):
-        super().__init__("test-token")
+    def __init__(self, *, tree_sha=TREE, token="test-token"):
+        super().__init__(token)
         self.calls = []
         self.tree_sha = tree_sha
 
@@ -86,7 +87,8 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
             publisher = CredentialPublisher()
             publisher._select_publisher_credential("task-1")
             selected_login = "Cyber-Ghorst" if publisher._token == "cyber-token" else "primary-publisher"
-            self.assertEqual(selected_login, "Cyber-Ghorst" if ( __import__("hashlib").sha256(b"task-1").digest()[0] & 1) else "primary-publisher")
+            expected_login = "Cyber-Ghorst" if hashlib.sha256(b"task-1").digest()[0] & 1 else "primary-publisher"
+            self.assertEqual(selected_login, expected_login)
 
     def test_rejects_duplicate_publisher_credentials(self):
         from unittest.mock import patch
@@ -97,7 +99,7 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
             "OPENFOOTY_REQUIRE_PUBLISHER_IDENTITY": "true",
         }, clear=False):
             with self.assertRaises(PublishError):
-                FakePublisher()._select_publisher_credential("task-2")
+                FakePublisher(token="same-token")._select_publisher_credential("task-2")
 
     def test_publishes_only_exact_tested_tree_as_reviewable_pr(self):
         publisher = FakePublisher()
