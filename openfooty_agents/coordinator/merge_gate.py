@@ -115,6 +115,7 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         errors.append("PR must be open, non-draft and not already merged")
     if isinstance(evidence.pull_request, bool) or not isinstance(evidence.pull_request, int) or evidence.pull_request < 1:
         errors.append("PR number is invalid")
+    if not evidence.task_executor_login.strip(): errors.append("Task executor identity evidence is missing")
     if not _valid_sha(evidence.head_sha) or not _valid_sha(evidence.base_sha):
         errors.append("PR head or base SHA is invalid")
     if evidence.tested_base_sha != evidence.base_sha:
