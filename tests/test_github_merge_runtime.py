@@ -41,6 +41,14 @@ def make_evidence():
 
 
 class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
+    def test_non_allowlisted_repository_is_rejected_before_api_use(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "policy.json"
+            raw = json.loads(Path("config/merge_policy.example.json").read_text())
+            path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "not allowlisted"):
+                load_policy(str(path), "attacker/repo")
+
     def test_missing_token_is_rejected(self):
         with self.assertRaises(ValueError):
             GitHubAPI("")
