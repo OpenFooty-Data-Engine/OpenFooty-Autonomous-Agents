@@ -74,10 +74,10 @@ def load_policy(path: str, repository: str) -> MergePolicy:
         owner_signoff_prefixes=tuple(raw.get("owner_signoff_prefixes", [])),
         merge_method=raw.get("merge_method", "squash"))
 
-def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy) -> MergeEvidence:
+def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, ledger_token: str | None = None) -> MergeEvidence:
     owner, name = repository.split("/", 1)
     prefix = f"/repos/{owner}/{name}"
-    ledger = GitHubContentsLedgerStore(token=api.token).load().snapshot
+    ledger = GitHubContentsLedgerStore(token=ledger_token or api.token).load().snapshot
     checkpoints = []
     for task in ledger.tasks:
         if task.status not in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) or not task.checkpoint:
@@ -158,18 +158,18 @@ def persist_audit(api: GitHubAPI, repository: str, number: int, audit_json: str)
     body = "<!-- " + marker + " -->\n### OpenFooty merge-gate audit\n\nJSON record:\n\n" + json.dumps(audit, sort_keys=True, indent=2) + "\n\nAppend-only; no credentials or secret values are recorded."
     api.request("POST", f"{API}/repos/{owner}/{name}/issues/{number}/comments", {"body": body})
 
-def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool) -> dict:
+def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None) -> dict:
     if execute and (not policy.enabled or policy.dry_run):
         raise RuntimeError("Execution refused: policy must explicitly set enabled=true and dry_run=false")
     effective = policy if execute else replace(policy, dry_run=True)
-    evidence = collect_evidence(api, repository, number, effective)
+    evidence = collect_evidence(api, repository, number, effective, ledger_token=ledger_token)
     decision = evaluate_merge(evidence, effective)
     audit = serialize_merge_audit(decision)
     persist_audit(api, repository, number, audit)
     result = {"decision": json.loads(audit), "merged": False}
     if not execute or not decision.should_merge: return result
     # Re-fetch every evidence source immediately before merging to close the race.
-    fresh = collect_evidence(api, repository, number, effective)
+    fresh = collect_evidence(api, repository, number, effective, ledger_token=ledger_token)
     fresh_decision = evaluate_merge(fresh, effective)
     fresh_audit = serialize_merge_audit(fresh_decision)
     persist_audit(api, repository, number, fresh_audit)
