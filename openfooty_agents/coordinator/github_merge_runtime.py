@@ -80,7 +80,7 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     ledger = GitHubContentsLedgerStore(token=api.token).load().snapshot
     checkpoints = []
     for task in ledger.tasks:
-        if task.status is not TaskStatus.AWAITING_REVIEW or not task.checkpoint:
+        if task.status not in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) or not task.checkpoint:
             continue
         try:
             candidate = decode_review_checkpoint(task.checkpoint)
