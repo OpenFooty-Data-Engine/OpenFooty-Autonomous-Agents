@@ -472,6 +472,24 @@ def _summarize_task_outcome(snapshot, attempted_task_ids: list[str]) -> str:
     return "unknown"
 
 
+def _summarize_coordinator_outcome(snapshot, cycles: list[dict[str, Any]], attempted_task_ids: list[str]) -> str:
+    """Include review-only reconciliation when no new dispatch occurred."""
+    outcome = _summarize_task_outcome(snapshot, attempted_task_ids)
+    if outcome != "idle":
+        return outcome
+    completed = {
+        task_id for cycle in cycles for task_id in cycle.get("review_completed", [])
+    }
+    pending = {
+        task_id for cycle in cycles for task_id in cycle.get("review_pending", [])
+    }
+    if pending:
+        return "awaiting_review"
+    if completed:
+        return "completed"
+    return "idle"
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -634,9 +652,13 @@ def main(argv: list[str] | None = None) -> int:
     attempted_task_ids = list(dict.fromkeys(
         item["dispatch_task"] for item in cycles if item["dispatch_task"]
     ))
+    reviewed_task_ids = list(dict.fromkeys(
+        task_id for item in cycles
+        for task_id in item["review_completed"] + item["review_pending"]
+    ))
     try:
         final_snapshot = store.load().snapshot
-        task_outcome = _summarize_task_outcome(final_snapshot, attempted_task_ids)
+        task_outcome = _summarize_coordinator_outcome(final_snapshot, cycles, attempted_task_ids)
     except Exception as exc:  # noqa: BLE001 - report only the safe exception class
         print(json.dumps({
             "ok": False, "task_outcome": "ledger_read_failed",
@@ -655,6 +677,7 @@ def main(argv: list[str] | None = None) -> int:
         "cycles_run": len(cycles),
         "cycles": cycles,
         "tasks_published_or_attempted": attempted_task_ids,
+        "tasks_reconciled": reviewed_task_ids,
     }, sort_keys=True))
     return 0 if successful_cycle else 1
 
