@@ -51,6 +51,23 @@ def execution(tree_sha=TREE):
 
 
 class GitHubPullRequestPublisherTests(unittest.TestCase):
+    def test_verifies_authenticated_github_login_exactly(self):
+        class IdentityPublisher(FakePublisher):
+            def _request(self, method, path, payload=None):
+                self.calls.append((method, path, payload))
+                if method == "GET" and path == "/user":
+                    return {"login": "Cyber-Ghorst"}
+                raise AssertionError((method, path))
+
+        publisher = IdentityPublisher()
+        self.assertEqual(publisher.verify_identity("Cyber-Ghorst"), "Cyber-Ghorst")
+        with self.assertRaises(PublishError):
+            publisher.verify_identity("another-account")
+
+    def test_rejects_malformed_expected_publisher_login(self):
+        with self.assertRaises(PublishError):
+            FakePublisher().verify_identity("not a valid login")
+
     def test_publishes_only_exact_tested_tree_as_reviewable_pr(self):
         publisher = FakePublisher()
         result = publisher.publish_pull_request(
