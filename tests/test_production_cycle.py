@@ -8,6 +8,7 @@ from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
     _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
+    _run_guarded_merge_reconciliation, _summarize_coordinator_outcome,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -91,6 +92,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
     def test_production_dispatch_requires_explicit_owner_approval_interlock(self):
         coordinator = Path(".github/workflows/coordinator-cycle.yml").read_text(encoding="utf-8")
         monitor = Path(".github/workflows/agent-health-monitor.yml").read_text(encoding="utf-8")
+        self.assertIn("secrets.OPENFOOTY_RUNTIME_POLICY_JSON || vars.OPENFOOTY_RUNTIME_POLICY_JSON", coordinator)
         self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED == 'true'", coordinator)
         self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED == 'true'", coordinator)
         self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED != 'true'", monitor)
@@ -187,6 +189,73 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(diagnostic["changed_paths"], ["tests/test_agent_sandbox.py"])
         self.assertEqual(diagnostic["check_returncodes"], [1])
         self.assertNotIn("sensitive test output", json.dumps(diagnostic))
+
+    def test_coordinator_outcome_includes_review_only_completion_and_pending(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        completed_snapshot = SimpleNamespace(tasks=(SimpleNamespace(task_id="task-1", status=TaskStatus.COMPLETED),))
+        pending_snapshot = SimpleNamespace(tasks=(SimpleNamespace(task_id="task-2", status=TaskStatus.AWAITING_REVIEW),))
+        completed_cycles = [{"review_completed": ["task-1"], "review_pending": []}]
+        pending_cycles = [{"review_completed": [], "review_pending": ["task-2"]}]
+        self.assertEqual(_summarize_coordinator_outcome(completed_snapshot, completed_cycles, []), "completed")
+        self.assertEqual(_summarize_coordinator_outcome(pending_snapshot, pending_cycles, []), "awaiting_review")
+
+    def test_guarded_merge_reconciliation_is_dry_run_until_owner_policy_opts_in(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=42, tested_base_sha="a" * 40,
+            tested_tree_sha="b" * 40, required_checks=("unit-tests",),
+            auditor_logins=("trusted-auditor",),
+        ))
+        task = SimpleNamespace(task_id="task-1", status=TaskStatus.AWAITING_REVIEW, checkpoint=checkpoint)
+        store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
+        policy = SimpleNamespace(enabled=False, dry_run=True)
+        result_payload = {"decision": {"decision": {
+            "eligible": False, "audit_id": "audit-1", "reasons": ["Unattended merging is not enabled"],
+        }}, "merged": False}
+        with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api, \
+             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
+             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate:
+            result = _run_guarded_merge_reconciliation(
+                store, ledger_token="central-ledger-token", target_token="target-token",
+                policy_path=Path("config/merge_policy.json"),
+            )
+        self.assertEqual(result[0]["audit_id"], "audit-1")
+        self.assertFalse(result[0]["merged"])
+        self.assertFalse(gate.call_args.kwargs["execute"])
+        self.assertEqual(gate.call_args.kwargs["ledger_token"], "central-ledger-token")
+
+    def test_guarded_merge_reconciliation_only_requests_execution_after_explicit_policy_opt_in(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=43, tested_base_sha="a" * 40,
+            tested_tree_sha="b" * 40, required_checks=("unit-tests",),
+            auditor_logins=("trusted-auditor",),
+        ))
+        task = SimpleNamespace(task_id="task-2", status=TaskStatus.COMPLETED, checkpoint=checkpoint)
+        store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
+        policy = SimpleNamespace(enabled=True, dry_run=False)
+        result_payload = {"decision": {"decision": {
+            "eligible": True, "audit_id": "audit-2", "reasons": [],
+        }}, "merged": True}
+        with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"), \
+             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
+             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate:
+            result = _run_guarded_merge_reconciliation(
+                store, ledger_token="central-ledger-token", target_token="target-token",
+                policy_path=Path("config/merge_policy.json"),
+            )
+        self.assertTrue(result[0]["merged"])
+        self.assertTrue(gate.call_args.kwargs["execute"])
 
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(

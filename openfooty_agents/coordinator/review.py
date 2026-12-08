@@ -311,7 +311,7 @@ def reconcile_review_once(store, evidence_reader: EvidenceReader) -> ReviewRecon
             pending.append(task.task_id)
             continue
         tasks[task.task_id] = replace(
-            task, status=TaskStatus.COMPLETED, owner=None, checkpoint="", last_error="",
+            task, status=TaskStatus.COMPLETED, owner=None, last_error="",
         )
         completed.append(task.task_id)
         changed = True

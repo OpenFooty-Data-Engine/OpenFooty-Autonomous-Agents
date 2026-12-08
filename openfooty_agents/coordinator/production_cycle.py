@@ -21,7 +21,7 @@ from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, requires_owner_signoff, safe_relative,
 )
-from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+from openfooty_agents.coordinator.review import ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint
 from openfooty_agents.coordinator.runtime import run_cycle
 from openfooty_agents.coordinator.ledger import recover_expired_claims
 from openfooty_agents.coordinator.scheduler import TaskStatus, select_ready_tasks
@@ -35,6 +35,7 @@ from openfooty_agents.integrations.github_pr_publisher import (
 from openfooty_agents.providers.code_patch_agent import generate_code_patch_proposal_for_role
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
+from openfooty_agents.coordinator.github_merge_runtime import GitHubAPI, execute_gate, load_policy as load_merge_policy
 from openfooty_agents.recon.scanner import scan_repository
 
 
@@ -471,6 +472,73 @@ def _summarize_task_outcome(snapshot, attempted_task_ids: list[str]) -> str:
     return "unknown"
 
 
+def _summarize_coordinator_outcome(snapshot, cycles: list[dict[str, Any]], attempted_task_ids: list[str]) -> str:
+    """Include review-only reconciliation when no new dispatch occurred."""
+    outcome = _summarize_task_outcome(snapshot, attempted_task_ids)
+    if outcome != "idle":
+        return outcome
+    completed = {
+        task_id for cycle in cycles for task_id in cycle.get("review_completed", [])
+    }
+    pending = {
+        task_id for cycle in cycles for task_id in cycle.get("review_pending", [])
+    }
+    if pending:
+        return "awaiting_review"
+    if completed:
+        return "completed"
+    return "idle"
+
+
+def _run_guarded_merge_reconciliation(
+    store,
+    *,
+    ledger_token: str,
+    target_token: str,
+    policy_path: Path,
+) -> list[dict[str, Any]]:
+    """Evaluate all retained PR checkpoints; merge only under explicit owner opt-in."""
+    if not target_token.strip():
+        return [{"status": "skipped", "reason": "target_merge_credential_missing"}]
+    try:
+        snapshot = store.load().snapshot
+    except Exception as exc:  # noqa: BLE001 - report only fixed exception class
+        return [{"status": "blocked", "reason": f"ledger_read_{type(exc).__name__}"}]
+    candidates = [
+        task for task in snapshot.tasks
+        if task.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED)
+        and task.checkpoint
+    ]
+    decisions: list[dict[str, Any]] = []
+    api = GitHubAPI(target_token)
+    for task in candidates:
+        try:
+            checkpoint = decode_review_checkpoint(task.checkpoint)
+            policy = load_merge_policy(str(policy_path), checkpoint.repository)
+            execute = policy.enabled is True and policy.dry_run is False
+            result = execute_gate(
+                api, checkpoint.repository, checkpoint.pull_request, policy,
+                execute=execute, ledger_token=ledger_token,
+            )
+            decision = result["decision"]["decision"]
+            decisions.append({
+                "task_id": task.task_id,
+                "repository": checkpoint.repository,
+                "pull_request": checkpoint.pull_request,
+                "eligible": bool(decision.get("eligible")),
+                "merged": bool(result.get("merged")),
+                "audit_id": str(decision.get("audit_id", "")),
+                "reasons": list(decision.get("reasons", ())),
+            })
+        except Exception as exc:  # noqa: BLE001 - no raw API/provider data in diagnostics
+            decisions.append({
+                "task_id": task.task_id,
+                "status": "blocked",
+                "reason": f"merge_gate_{type(exc).__name__}",
+            })
+    return decisions
+
+
 def main(argv: list[str] | None = None) -> int:
     # Provider diagnostics contain only fixed, non-content metadata. Enable INFO
     # output in the controlled CLI so those diagnostics reach workflow logs.
@@ -512,6 +580,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "")
     publisher_token = os.environ.get("TARGET_REPOSITORY_PUBLISHER_TOKEN", "")
+    merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip() or publisher_token
     github_token = os.environ.get("GITHUB_TOKEN", "")
     policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
     if not policy_raw:
@@ -555,8 +624,13 @@ def main(argv: list[str] | None = None) -> int:
                 owner=owner, now=datetime.now(timezone.utc),
                 lease_seconds=1800, heartbeat_interval_seconds=300,
             )
+            merge_decisions = _run_guarded_merge_reconciliation(
+                store, ledger_token=github_token, target_token=merge_token,
+                policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
+            )
             cycles.append({
                 "cycle": cycle_number,
+                "merge_decisions": merge_decisions,
                 "review_completed": list(result.review.completed_task_ids),
                 "review_pending": list(result.review.pending_task_ids),
                 "review_blocked": list(result.review.blocked_task_ids),
@@ -578,9 +652,13 @@ def main(argv: list[str] | None = None) -> int:
     attempted_task_ids = list(dict.fromkeys(
         item["dispatch_task"] for item in cycles if item["dispatch_task"]
     ))
+    reviewed_task_ids = list(dict.fromkeys(
+        task_id for item in cycles
+        for task_id in item["review_completed"] + item["review_pending"]
+    ))
     try:
         final_snapshot = store.load().snapshot
-        task_outcome = _summarize_task_outcome(final_snapshot, attempted_task_ids)
+        task_outcome = _summarize_coordinator_outcome(final_snapshot, cycles, attempted_task_ids)
     except Exception as exc:  # noqa: BLE001 - report only the safe exception class
         print(json.dumps({
             "ok": False, "task_outcome": "ledger_read_failed",
@@ -599,6 +677,7 @@ def main(argv: list[str] | None = None) -> int:
         "cycles_run": len(cycles),
         "cycles": cycles,
         "tasks_published_or_attempted": attempted_task_ids,
+        "tasks_reconciled": reviewed_task_ids,
     }, sort_keys=True))
     return 0 if successful_cycle else 1
 
