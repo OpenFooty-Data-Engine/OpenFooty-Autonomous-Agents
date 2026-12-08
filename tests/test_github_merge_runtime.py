@@ -1,4 +1,7 @@
 import unittest
+import json
+import tempfile
+from pathlib import Path
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -57,9 +60,17 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertFalse(result["decision"]["decision"]["should_merge"])
         audit.assert_called_once()
 
-    def test_example_policy_placeholders_cannot_be_activated(self):
-        with self.assertRaisesRegex(ValueError, "placeholder"):
-            load_policy("config/merge_policy.example.json", "OpenFooty-Data-Engine/football-prediction-app")
+    def test_disabled_example_policy_loads_but_placeholder_policy_cannot_be_enabled(self):
+        policy = load_policy("config/merge_policy.example.json", "OpenFooty-Data-Engine/football-prediction-app")
+        self.assertFalse(policy.enabled)
+        self.assertTrue(policy.dry_run)
+        raw = json.loads(Path("config/merge_policy.example.json").read_text())
+        raw["enabled"] = True
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "policy.json"
+            path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "placeholder"):
+                load_policy(str(path), "OpenFooty-Data-Engine/football-prediction-app")
 
 
 if __name__ == "__main__":
