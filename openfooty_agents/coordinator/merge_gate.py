@@ -100,7 +100,7 @@ def _owner_required(paths: tuple[str, ...], policy: MergePolicy) -> bool:
     return False
 
 def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecision:
-    """Return a dry-run decision only; this function never calls a merge API."""
+    """Evaluate evidence; any merge action is delegated to the guarded runtime adapter."""
     if not isinstance(evidence, MergeEvidence) or not isinstance(policy, MergePolicy):
         raise TypeError("Typed merge evidence and policy are required")
     errors = []
