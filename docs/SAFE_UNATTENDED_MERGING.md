@@ -6,7 +6,8 @@ The repository now contains three connected runtime components:
 
 - `merge_gate.py`: pure, fail-closed decision evaluator.
 - `github_merge_runtime.py`: live GitHub evidence collector, PR-timeline audit writer, and guarded merge executor.
-- `.github/workflows/guarded-merge-gate.yml`: manual-only workflow. It defaults to dry-run and requires a separate boolean execution input.
+- `.github/workflows/guarded-merge-gate.yml`: manual-only diagnostic workflow. It defaults to dry-run and requires a separate boolean execution input.
+- `production_cycle.py`: after review reconciliation, scans retained task checkpoints and invokes the same guarded merge evaluator. It can request execution only when owner policy explicitly enables merging and sets `dry_run=false`.
 
 Both the example policy and the active `config/merge_policy.json` start with `enabled=false` and `dry_run=true`. The active file contains placeholder reviewer identities and cannot be activated until the owner replaces them. This is intentional.
 
@@ -36,4 +37,4 @@ Run a dry-run manually through **Actions → Guarded merge gate → Run workflow
 5. Configure OPENFOOTY_TASK_EXECUTOR_LOGIN from the coordinator identity.
 6. Keep enabled=false and dry_run=true until both a low-risk eligible-PR acceptance test and a high-risk rejection test have passed.
 
-The workflow is deliberately manual-only at this stage. Scheduled or PR-event unattended execution is not enabled. It reads the existing central ledger checkpoint directly, but the coordinator does not yet invoke the guarded merge runtime as part of its ordinary review-reconciliation cycle. Until that wiring and the low-risk/high-risk acceptance tests are complete, this is a guarded manual evaluator, not an autonomous merge service.
+The diagnostic workflow is manual-only. The ordinary coordinator cycle now invokes the guarded evaluator after exact-head review reconciliation. Scheduled coordinator execution still remains behind the two existing owner-controlled production-dispatch interlocks. The merge policy remains disabled/dry-run by default, so no automatic merge occurs until the owner explicitly configures trusted identities, check names, credentials, and the opt-in after low-risk/high-risk acceptance tests.
