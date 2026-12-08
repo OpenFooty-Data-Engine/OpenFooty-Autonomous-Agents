@@ -68,6 +68,37 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         with self.assertRaises(PublishError):
             FakePublisher().verify_identity("not a valid login")
 
+    def test_selects_secondary_publisher_by_stable_task_id_and_checks_identity(self):
+        from unittest.mock import patch
+
+        class CredentialPublisher(FakePublisher):
+            def _request(self, method, path, payload=None):
+                self.calls.append((method, path, payload))
+                if method == "GET" and path == "/user":
+                    return {"login": "Cyber-Ghorst" if self._token == "cyber-token" else "primary-publisher"}
+                raise AssertionError((method, path))
+
+        with patch.dict("os.environ", {
+            "CYBER_GHORST_PUBLISHER_TOKEN": "cyber-token",
+            "OPENFOOTY_EXPECTED_PUBLISHER_LOGIN": "primary-publisher",
+            "OPENFOOTY_REQUIRE_PUBLISHER_IDENTITY": "true",
+        }, clear=False):
+            publisher = CredentialPublisher()
+            publisher._select_publisher_credential("task-1")
+            selected_login = "Cyber-Ghorst" if publisher._token == "cyber-token" else "primary-publisher"
+            self.assertEqual(selected_login, "Cyber-Ghorst" if ( __import__("hashlib").sha256(b"task-1").digest()[0] & 1) else "primary-publisher")
+
+    def test_rejects_duplicate_publisher_credentials(self):
+        from unittest.mock import patch
+
+        with patch.dict("os.environ", {
+            "CYBER_GHORST_PUBLISHER_TOKEN": "same-token",
+            "OPENFOOTY_EXPECTED_PUBLISHER_LOGIN": "primary-publisher",
+            "OPENFOOTY_REQUIRE_PUBLISHER_IDENTITY": "true",
+        }, clear=False):
+            with self.assertRaises(PublishError):
+                FakePublisher()._select_publisher_credential("task-2")
+
     def test_publishes_only_exact_tested_tree_as_reviewable_pr(self):
         publisher = FakePublisher()
         result = publisher.publish_pull_request(
