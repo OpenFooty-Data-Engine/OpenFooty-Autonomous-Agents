@@ -27,8 +27,10 @@ def evidence(**changes):
         head_sha=HEAD, base_sha=BASE, tested_base_sha=BASE,
         tested_tree_sha=TREE, published_tree_sha=TREE,
         checkpoint_repository="OpenFooty-Data-Engine/football-prediction-app",
-        checkpoint_pull_request=7, checkpoint_head_sha=HEAD,
-        checkpoint_policy_version="merge-policy-v1",
+        checkpoint_pull_request=7, checkpoint_base_sha=BASE,
+        checkpoint_tree_sha=TREE, checkpoint_required_checks=("unit-tests",),
+        checkpoint_auditor_logins=("trusted-auditor",),
+        checkpoint_owner_signoff_required=False, checkpoint_owner_logins=(),
         changed_paths=("src/feature.py",),
         checks=(MergeCheck("unit-tests", HEAD, "completed", "success"),),
         reviews=(MergeReview("trusted-auditor", "APPROVED", HEAD, "2026-12-09T10:00:00Z"),),
@@ -46,7 +48,8 @@ class SafeMergeGateTests(unittest.TestCase):
     def test_missing_task_executor_or_external_checkpoint_is_rejected(self):
         self.assertFalse(evaluate_merge(evidence(task_executor_login=""), policy()).eligible)
         self.assertFalse(evaluate_merge(evidence(checkpoint_repository=""), policy()).eligible)
-        self.assertFalse(evaluate_merge(evidence(checkpoint_head_sha=""), policy()).eligible)
+        self.assertFalse(evaluate_merge(evidence(checkpoint_base_sha=""), policy()).eligible)
+        self.assertFalse(evaluate_merge(evidence(checkpoint_auditor_logins=()), policy()).eligible)
 
     def test_repository_and_base_branch_are_allowlisted(self):
         self.assertFalse(evaluate_merge(evidence(repository="attacker/repo"), policy()).eligible)
@@ -96,7 +99,7 @@ class SafeMergeGateTests(unittest.TestCase):
 
     def test_policy_opt_out_and_checkpoint_policy_mismatch_block(self):
         self.assertFalse(evaluate_merge(evidence(),policy(enabled=False)).eligible)
-        self.assertFalse(evaluate_merge(evidence(checkpoint_policy_version="old"),policy()).eligible)
+        self.assertFalse(evaluate_merge(evidence(checkpoint_required_checks=("different-check",)),policy()).eligible)
 
     def test_audit_id_changes_when_any_evidence_changes(self):
         original = evaluate_merge(evidence(), policy())
