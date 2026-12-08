@@ -44,9 +44,12 @@ jobs:
       - name: Evaluate and optionally execute
         env:
           GITHUB_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          TARGET_PULL_REQUEST: ${{ inputs.pull_request }}
+          EXECUTE_MERGE: ${{ inputs.execute }}
         run: |
-          ARGS=(--repository "${{ inputs.repository }}" --pr "${{ inputs.pull_request }}" --policy config/merge_policy.json)
-          if [ "${{ inputs.execute }}" = "true" ]; then
+          ARGS=(--repository "$TARGET_REPOSITORY" --pr "$TARGET_PULL_REQUEST" --policy config/merge_policy.json)
+          if [ "$EXECUTE_MERGE" = "true" ]; then
             ARGS+=(--execute)
           fi
           python -m openfooty_agents.coordinator.github_merge_runtime "${ARGS[@]}"
