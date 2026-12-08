@@ -90,6 +90,31 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         merge_call = next(call for call in api.calls if call[0] == "PUT")
         self.assertEqual(merge_call[2]["sha"], HEAD)
 
+    def test_merge_api_failure_is_audited_without_retry_or_raw_error_text(self):
+        class FakeAPI:
+            def __init__(self):
+                self.calls = []
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                if method == "PUT":
+                    raise RuntimeError("private response body must not be recorded")
+                return ({}, {})
+
+        api = FakeAPI()
+        policy = make_policy(enabled=True, dry_run=False)
+        with patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
+                   return_value=make_evidence()), \
+             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"):
+            result = execute_gate(api, "owner/repo", 5, policy, True)
+        self.assertFalse(result["merged"])
+        self.assertTrue(result["merge_failed"])
+        self.assertEqual(result["failure"], "merge_api_RuntimeError")
+        merge_calls = [call for call in api.calls if call[0] == "PUT"]
+        self.assertEqual(len(merge_calls), 1)
+        outcome_comment = next(call[2]["body"] for call in api.calls if call[0] == "POST")
+        self.assertIn("merge_api_RuntimeError", outcome_comment)
+        self.assertNotIn("private response body", outcome_comment)
+
     def test_refreshed_evidence_failure_prevents_merge(self):
         class FakeAPI:
             def __init__(self):
