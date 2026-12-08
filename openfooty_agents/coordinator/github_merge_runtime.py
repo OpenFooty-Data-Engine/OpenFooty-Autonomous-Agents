@@ -158,7 +158,7 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
                   merge_message=merged.get("message"))
     merge_sha = merged.get("sha") or "none"
     api.request("POST", f"{API}/repos/{owner}/{name}/issues/{number}/comments", {
-        "body": "<!-- openfooty-merge-outcome:" + fresh_decision.audit_id + ":" + merge_sha + " -->\\nOpenFooty guarded merge outcome: " + json.dumps(result, sort_keys=True)})
+        "body": "<!-- openfooty-merge-outcome:" + fresh_decision.audit_id + ":" + merge_sha + " -->\nOpenFooty guarded merge outcome: " + json.dumps(result, sort_keys=True)})
     return result
 
 def main(argv: list[str] | None = None) -> int:
