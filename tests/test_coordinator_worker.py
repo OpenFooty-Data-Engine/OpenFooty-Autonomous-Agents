@@ -129,7 +129,7 @@ class DispatchOnceTests(unittest.TestCase):
         reconciled = reconcile_review_once(store, Reader())
         self.assertEqual(reconciled.completed_task_ids, ("task-1",))
         self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
-        self.assertEqual(store.snapshot.tasks[0].checkpoint, "")
+        self.assertEqual(store.snapshot.tasks[0].checkpoint, checkpoint)
 
     def test_review_reconciliation_keeps_task_pending_without_approval(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
