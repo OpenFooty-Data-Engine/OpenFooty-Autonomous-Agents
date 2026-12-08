@@ -60,8 +60,12 @@ class MergeEvidence:
     published_tree_sha: str
     checkpoint_repository: str
     checkpoint_pull_request: int
-    checkpoint_head_sha: str
-    checkpoint_policy_version: str
+    checkpoint_base_sha: str
+    checkpoint_tree_sha: str
+    checkpoint_required_checks: tuple[str, ...]
+    checkpoint_auditor_logins: tuple[str, ...]
+    checkpoint_owner_signoff_required: bool
+    checkpoint_owner_logins: tuple[str, ...]
     changed_paths: tuple[str, ...]
     checks: tuple[MergeCheck, ...]
     reviews: tuple[MergeReview, ...]
@@ -124,9 +128,20 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         errors.append("Published PR tree does not match tested tree")
     if (evidence.checkpoint_repository != evidence.repository
         or evidence.checkpoint_pull_request != evidence.pull_request
-        or evidence.checkpoint_head_sha != evidence.head_sha
-        or evidence.checkpoint_policy_version != policy.version):
-        errors.append("Review checkpoint does not match PR, head SHA and policy version")
+        or evidence.checkpoint_base_sha != evidence.base_sha
+        or evidence.checkpoint_tree_sha != evidence.tested_tree_sha):
+        errors.append("Task-ledger checkpoint does not match repository, PR, base and tested tree")
+    if set(evidence.checkpoint_required_checks) != set(policy.required_checks):
+        errors.append("Task-ledger required checks do not match owner merge policy")
+    if set(evidence.checkpoint_auditor_logins) != set(policy.auditor_logins):
+        errors.append("Task-ledger auditor allowlist does not match owner merge policy")
+    if not isinstance(evidence.checkpoint_owner_signoff_required, bool):
+        errors.append("Task-ledger owner sign-off flag is invalid")
+    if evidence.checkpoint_owner_signoff_required and (
+        not evidence.checkpoint_owner_logins
+        or set(evidence.checkpoint_owner_logins) != set(policy.owner_logins)
+    ):
+        errors.append("Task-ledger owner allowlist does not match owner merge policy")
     if not evidence.changed_paths: errors.append("Changed-path evidence is missing")
     if not policy.required_checks or len(set(policy.required_checks)) != len(policy.required_checks):
         errors.append("Required check policy is empty or duplicated")
@@ -160,9 +175,12 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         errors.append("Unresolved review threads remain")
 
     owner_login = ""
-    if _owner_required(evidence.changed_paths, policy):
+    if evidence.checkpoint_owner_signoff_required or _owner_required(evidence.changed_paths, policy):
+        trusted_owners = set(policy.owner_logins)
+        if evidence.checkpoint_owner_signoff_required:
+            trusted_owners &= set(evidence.checkpoint_owner_logins)
         owners = [r for login, r in latest.items()
-                  if login in policy.owner_logins and login not in excluded
+                  if login in trusted_owners and login not in excluded
                   and r.state == "APPROVED" and r.commit_sha == evidence.head_sha]
         owner = max(owners, key=lambda r: r.submitted_at, default=None)
         if owner is None: errors.append("Changed paths require explicit owner approval on exact head")
