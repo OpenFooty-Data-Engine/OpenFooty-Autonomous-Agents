@@ -1,0 +1,183 @@
+"""Fail-closed dry-run gate for optional unattended pull-request merging."""
+from __future__ import annotations
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+import re
+
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+_METHODS = frozenset({"merge", "squash", "rebase"})
+
+@dataclass(frozen=True)
+class MergePolicy:
+    version: str
+    enabled: bool
+    dry_run: bool
+    allowed_repositories: tuple[str, ...]
+    allowed_base_branches: tuple[str, ...]
+    required_checks: tuple[str, ...]
+    auditor_logins: tuple[str, ...]
+    owner_logins: tuple[str, ...] = ()
+    owner_signoff_paths: tuple[str, ...] = ()
+    owner_signoff_prefixes: tuple[str, ...] = ()
+    merge_method: str = "squash"
+
+@dataclass(frozen=True)
+class MergeCheck:
+    name: str
+    head_sha: str
+    status: str
+    conclusion: str
+
+@dataclass(frozen=True)
+class MergeReview:
+    login: str
+    state: str
+    commit_sha: str
+    submitted_at: str
+    identity_role: str = "auditor"
+
+@dataclass(frozen=True)
+class MergeThread:
+    thread_id: str
+    is_resolved: bool
+
+@dataclass(frozen=True)
+class MergeEvidence:
+    repository: str
+    pull_request: int
+    state: str
+    is_draft: bool
+    merged: bool
+    base_branch: str
+    author_login: str
+    task_executor_login: str
+    head_sha: str
+    base_sha: str
+    tested_base_sha: str
+    tested_tree_sha: str
+    published_tree_sha: str
+    checkpoint_repository: str
+    checkpoint_pull_request: int
+    checkpoint_head_sha: str
+    checkpoint_policy_version: str
+    changed_paths: tuple[str, ...]
+    checks: tuple[MergeCheck, ...]
+    reviews: tuple[MergeReview, ...]
+    threads: tuple[MergeThread, ...]
+
+@dataclass(frozen=True)
+class MergeDecision:
+    eligible: bool
+    should_merge: bool
+    dry_run: bool
+    reasons: tuple[str, ...]
+    repository: str
+    pull_request: int
+    head_sha: str
+    policy_version: str
+    auditor_login: str = ""
+    owner_login: str = ""
+    required_check_names: tuple[str, ...] = ()
+    audit_id: str = ""
+
+def _valid_sha(value: str) -> bool:
+    return isinstance(value, str) and _SHA.fullmatch(value) is not None
+
+def _owner_required(paths: tuple[str, ...], policy: MergePolicy) -> bool:
+    explicit = {p.lower() for p in policy.owner_signoff_paths}
+    for path in paths:
+        if (not isinstance(path, str) or not path or path.startswith("/")
+            or "\\" in path or any(p in {"", ".", ".."} for p in path.split("/"))):
+            return True
+        low = path.lower()
+        if (low.startswith((".github/workflows/", "config/", "migrations/",
+                            "secrets/", "credentials/"))
+            or low in explicit
+            or any(low.startswith(p.lower()) for p in policy.owner_signoff_prefixes)):
+            return True
+    return False
+
+def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecision:
+    """Return a dry-run decision only; this function never calls a merge API."""
+    if not isinstance(evidence, MergeEvidence) or not isinstance(policy, MergePolicy):
+        raise TypeError("Typed merge evidence and policy are required")
+    errors = []
+    if not policy.version.strip(): errors.append("Policy version is missing")
+    if policy.enabled is not True: errors.append("Unattended merging is not enabled by owner policy")
+    if policy.dry_run is not True: errors.append("Dry-run must remain enabled for this implementation")
+    if policy.merge_method not in _METHODS: errors.append("Merge method is not allowlisted")
+    if evidence.repository not in policy.allowed_repositories: errors.append("Repository is not allowlisted")
+    if evidence.base_branch not in policy.allowed_base_branches: errors.append("Base branch is not allowlisted")
+    if evidence.state != "open" or evidence.is_draft or evidence.merged:
+        errors.append("PR must be open, non-draft and not already merged")
+    if isinstance(evidence.pull_request, bool) or not isinstance(evidence.pull_request, int) or evidence.pull_request < 1:
+        errors.append("PR number is invalid")
+    if not _valid_sha(evidence.head_sha) or not _valid_sha(evidence.base_sha):
+        errors.append("PR head or base SHA is invalid")
+    if evidence.tested_base_sha != evidence.base_sha:
+        errors.append("Tested base SHA does not match current PR base")
+    if not _valid_sha(evidence.tested_tree_sha) or evidence.published_tree_sha != evidence.tested_tree_sha:
+        errors.append("Published PR tree does not match tested tree")
+    if (evidence.checkpoint_repository != evidence.repository
+        or evidence.checkpoint_pull_request != evidence.pull_request
+        or evidence.checkpoint_head_sha != evidence.head_sha
+        or evidence.checkpoint_policy_version != policy.version):
+        errors.append("Review checkpoint does not match PR, head SHA and policy version")
+    if not evidence.changed_paths: errors.append("Changed-path evidence is missing")
+    if not policy.required_checks or len(set(policy.required_checks)) != len(policy.required_checks):
+        errors.append("Required check policy is empty or duplicated")
+    if not policy.auditor_logins: errors.append("Trusted auditor allowlist is missing")
+
+    for name in policy.required_checks:
+        matches = [c for c in evidence.checks if c.name == name]
+        if not matches:
+            errors.append(f"Required check is missing: {name}")
+        elif any(c.head_sha != evidence.head_sha or c.status != "completed"
+                 or c.conclusion != "success" for c in matches):
+            errors.append(f"Required check is not successful on exact head: {name}")
+
+    latest = {}
+    for review in evidence.reviews:
+        if review.login and review.submitted_at:
+            old = latest.get(review.login)
+            if old is None or review.submitted_at >= old.submitted_at:
+                latest[review.login] = review
+    if any(r.state == "CHANGES_REQUESTED" for r in latest.values()):
+        errors.append("A latest reviewer decision still requests changes")
+    excluded = {evidence.author_login, evidence.task_executor_login}
+    auditors = [r for login, r in latest.items()
+                if login in policy.auditor_logins and login not in excluded
+                and r.identity_role == "auditor" and r.state == "APPROVED"
+                and r.commit_sha == evidence.head_sha]
+    auditor = max(auditors, key=lambda r: r.submitted_at, default=None)
+    if auditor is None:
+        errors.append("Independent trusted auditor has not approved exact current head")
+    if any(not t.is_resolved for t in evidence.threads):
+        errors.append("Unresolved review threads remain")
+
+    owner_login = ""
+    if _owner_required(evidence.changed_paths, policy):
+        owners = [r for login, r in latest.items()
+                  if login in policy.owner_logins and login not in excluded
+                  and r.state == "APPROVED" and r.commit_sha == evidence.head_sha]
+        owner = max(owners, key=lambda r: r.submitted_at, default=None)
+        if owner is None: errors.append("Changed paths require explicit owner approval on exact head")
+        else: owner_login = owner.login
+
+    reasons = tuple(dict.fromkeys(errors))
+    material = "|".join((evidence.repository, str(evidence.pull_request),
+        evidence.head_sha, policy.version, ",".join(policy.required_checks),
+        auditor.login if auditor else "", ",".join(evidence.changed_paths), str(not reasons)))
+    return MergeDecision(not reasons, False, True, reasons, evidence.repository,
+        evidence.pull_request, evidence.head_sha, policy.version,
+        auditor.login if auditor else "", owner_login, policy.required_checks,
+        hashlib.sha256(material.encode()).hexdigest())
+
+def serialize_merge_audit(decision: MergeDecision, decided_at: str | None = None) -> str:
+    """Produce deterministic, secret-free JSON for the durable audit trail."""
+    if not isinstance(decision, MergeDecision): raise TypeError("Typed merge decision required")
+    return json.dumps({"schema_version": 1, "decision": asdict(decision),
+        "decided_at": decided_at or datetime.now(timezone.utc).isoformat()},
+        sort_keys=True, separators=(",", ":"))
