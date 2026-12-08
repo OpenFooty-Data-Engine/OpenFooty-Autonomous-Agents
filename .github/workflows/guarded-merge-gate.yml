@@ -45,8 +45,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          ARGS=(--repository "${{ inputs.repository }}" --pr "${{ inputs.pull_request }}" --policy config/merge_policy.example.json)
+          ARGS=(--repository "${{ inputs.repository }}" --pr "${{ inputs.pull_request }}" --policy config/merge_policy.json)
           if [ "${{ inputs.execute }}" = "true" ]; then
             ARGS+=(--execute)
           fi
-          python -m openfooty_agents.coordinator.github_merge_runtime "\${ARGS[@]}"
+          python -m openfooty_agents.coordinator.github_merge_runtime "${ARGS[@]}"
