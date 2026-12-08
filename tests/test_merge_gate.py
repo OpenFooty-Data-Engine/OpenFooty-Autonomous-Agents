@@ -93,6 +93,16 @@ class SafeMergeGateTests(unittest.TestCase):
         self.assertFalse(evaluate_merge(evidence(),policy(enabled=False)).eligible)
         self.assertFalse(evaluate_merge(evidence(checkpoint_policy_version="old"),policy()).eligible)
 
+    def test_audit_id_changes_when_any_evidence_changes(self):
+        original = evaluate_merge(evidence(), policy())
+        changed_check = evidence(checks=(MergeCheck("unit-tests", HEAD, "completed", "failure"),))
+        changed_review = evidence(reviews=())
+        changed_base = evidence(base_sha="a" * 40, tested_base_sha="a" * 40)
+        self.assertNotEqual(original.audit_id, evaluate_merge(changed_check, policy()).audit_id)
+        self.assertNotEqual(original.audit_id, evaluate_merge(changed_review, policy()).audit_id)
+        self.assertNotEqual(original.audit_id, evaluate_merge(changed_base, policy()).audit_id)
+        self.assertEqual(original.audit_id, original.evidence_fingerprint)
+
     def test_audit_is_machine_readable_and_contains_no_credentials(self):
         decision=evaluate_merge(evidence(),policy())
         payload=json.loads(serialize_merge_audit(decision,"2026-12-09T12:00:00Z"))
