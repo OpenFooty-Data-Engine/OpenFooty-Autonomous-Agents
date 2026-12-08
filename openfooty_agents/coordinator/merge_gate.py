@@ -106,7 +106,7 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
     errors = []
     if not policy.version.strip(): errors.append("Policy version is missing")
     if policy.enabled is not True: errors.append("Unattended merging is not enabled by owner policy")
-    if policy.dry_run is not True: errors.append("Dry-run must remain enabled for this implementation")
+    if not isinstance(policy.dry_run, bool): errors.append("Dry-run policy must be an explicit boolean")
     if policy.merge_method not in _METHODS: errors.append("Merge method is not allowlisted")
     if evidence.repository not in policy.allowed_repositories: errors.append("Repository is not allowlisted")
     if evidence.base_branch not in policy.allowed_base_branches: errors.append("Base branch is not allowlisted")
@@ -170,7 +170,9 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
     material = "|".join((evidence.repository, str(evidence.pull_request),
         evidence.head_sha, policy.version, ",".join(policy.required_checks),
         auditor.login if auditor else "", ",".join(evidence.changed_paths), str(not reasons)))
-    return MergeDecision(not reasons, False, True, reasons, evidence.repository,
+    eligible = not reasons
+    should_merge = eligible and policy.enabled is True and policy.dry_run is False
+    return MergeDecision(eligible, should_merge, policy.dry_run, reasons, evidence.repository,
         evidence.pull_request, evidence.head_sha, policy.version,
         auditor.login if auditor else "", owner_login, policy.required_checks,
         hashlib.sha256(material.encode()).hexdigest())
