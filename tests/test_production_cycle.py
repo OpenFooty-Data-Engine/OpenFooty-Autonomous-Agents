@@ -92,6 +92,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
     def test_production_dispatch_requires_explicit_owner_approval_interlock(self):
         coordinator = Path(".github/workflows/coordinator-cycle.yml").read_text(encoding="utf-8")
         monitor = Path(".github/workflows/agent-health-monitor.yml").read_text(encoding="utf-8")
+        self.assertIn("secrets.OPENFOOTY_RUNTIME_POLICY_JSON || vars.OPENFOOTY_RUNTIME_POLICY_JSON", coordinator)
         self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED == 'true'", coordinator)
         self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED == 'true'", coordinator)
         self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED != 'true'", monitor)
