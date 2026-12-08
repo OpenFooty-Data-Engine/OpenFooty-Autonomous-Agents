@@ -47,6 +47,8 @@ jobs:
           TARGET_REPOSITORY: ${{ inputs.repository }}
           TARGET_PULL_REQUEST: ${{ inputs.pull_request }}
           EXECUTE_MERGE: ${{ inputs.execute }}
+          OPENFOOTY_TASK_EXECUTOR_LOGIN: ${{ vars.OPENFOOTY_TASK_EXECUTOR_LOGIN }}
+          OPENFOOTY_REVIEW_CHECKPOINT_JSON: ${{ secrets.OPENFOOTY_REVIEW_CHECKPOINT_JSON }}
         run: |
           ARGS=(--repository "$TARGET_REPOSITORY" --pr "$TARGET_PULL_REQUEST" --policy config/merge_policy.json)
           if [ "$EXECUTE_MERGE" = "true" ]; then
