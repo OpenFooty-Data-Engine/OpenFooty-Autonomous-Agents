@@ -53,6 +53,8 @@ class GitHubAPI:
 
 def load_policy(path: str, repository: str) -> MergePolicy:
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    if repository not in raw.get("allowed_repositories", []):
+        raise ValueError(f"Repository is not allowlisted: {repository}")
     required = raw.get("required_checks_by_repository", {}).get(repository, [])
     if not required: raise ValueError(f"No required checks configured for {repository}")
     if raw.get("enabled") is True or raw.get("dry_run") is False:
