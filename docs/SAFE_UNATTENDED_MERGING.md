@@ -8,7 +8,7 @@ The repository now contains three connected runtime components:
 - `github_merge_runtime.py`: live GitHub evidence collector, PR-timeline audit writer, and guarded merge executor.
 - `.github/workflows/guarded-merge-gate.yml`: manual-only workflow. It defaults to dry-run and requires a separate boolean execution input.
 
-The example policy remains `enabled=false` and `dry_run=true`. Therefore this repository cannot perform an unattended merge with the committed example policy. This is intentional.
+Both the example policy and the active `config/merge_policy.json` start with `enabled=false` and `dry_run=true`. The active file contains placeholder reviewer identities and cannot be activated until the owner replaces them. This is intentional.
 
 ## Six safeguards
 
@@ -29,7 +29,7 @@ Run a dry-run manually through **Actions → Guarded merge gate → Run workflow
 
 ## Owner configuration before activation
 
-1. Copy the example policy to an owner-managed policy file and keep it outside agent-generated edits.
+1. Edit `config/merge_policy.json` as an owner-controlled file; do not allow task agents to modify it.
 2. Replace placeholder auditor and owner GitHub logins with independently trusted accounts.
 3. Verify required check names for every allowed repository.
 4. Ensure the workflow token has access to the target repository. For cross-repository use, configure the narrowly scoped `OPENFOOTY_MERGE_TOKEN` Actions secret; otherwise the workflow's repository-scoped token may not have access.
