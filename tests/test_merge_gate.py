@@ -58,7 +58,7 @@ class SafeMergeGateTests(unittest.TestCase):
     def test_stale_approval_and_new_head_are_rejected(self):
         stale = evidence(reviews=(MergeReview("trusted-auditor","APPROVED","e"*40,"2026-12-09T10:00:00Z"),))
         self.assertFalse(evaluate_merge(stale, policy()).eligible)
-        moved = evidence(checkpoint_head_sha="e"*40)
+        moved = evidence(checkpoint_tree_sha="e"*40)
         self.assertFalse(evaluate_merge(moved, policy()).eligible)
 
     def test_missing_skipped_pending_or_wrong_sha_check_is_rejected(self):
