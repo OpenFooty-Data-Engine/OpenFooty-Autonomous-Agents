@@ -116,6 +116,9 @@ class SafeMergeGateTests(unittest.TestCase):
         payload=json.loads(serialize_merge_audit(decision,"2026-12-09T12:00:00Z"))
         self.assertEqual(payload["decision"]["audit_id"],decision.audit_id)
         self.assertFalse(payload["decision"]["should_merge"])
+        self.assertEqual(payload["decision"]["tested_base_sha"], BASE)
+        self.assertIn("unit-tests|" + HEAD + "|completed|success", payload["decision"]["check_evidence"])
+        self.assertTrue(any(item.startswith("trusted-auditor|APPROVED|" + HEAD) for item in payload["decision"]["review_evidence"]))
         self.assertNotIn("token",serialize_merge_audit(decision).lower())
 
 if __name__ == "__main__":
