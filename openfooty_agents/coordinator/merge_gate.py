@@ -86,6 +86,11 @@ class MergeDecision:
     required_check_names: tuple[str, ...] = ()
     audit_id: str = ""
     evidence_fingerprint: str = ""
+    tested_base_sha: str = ""
+    tested_tree_sha: str = ""
+    check_evidence: tuple[str, ...] = ()
+    review_evidence: tuple[str, ...] = ()
+    unresolved_thread_ids: tuple[str, ...] = ()
 
 def _valid_sha(value: str) -> bool:
     return isinstance(value, str) and _SHA.fullmatch(value) is not None
@@ -193,11 +198,28 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
                           sort_keys=True, separators=(",", ":"))
     eligible = not reasons
     should_merge = eligible and policy.enabled is True and policy.dry_run is False
-    return MergeDecision(eligible, should_merge, policy.dry_run, reasons, evidence.repository,
-        evidence.pull_request, evidence.head_sha, policy.version,
-        auditor.login if auditor else "", owner_login, policy.required_checks,
-        hashlib.sha256(material.encode()).hexdigest(),
-        hashlib.sha256(material.encode()).hexdigest())
+    fingerprint = hashlib.sha256(material.encode()).hexdigest()
+    check_evidence = tuple(sorted(
+        f"{check.name}|{check.head_sha}|{check.status}|{check.conclusion}"
+        for check in evidence.checks if check.name in policy.required_checks
+    ))
+    review_evidence = tuple(sorted(
+        f"{review.login}|{review.state}|{review.commit_sha}|{review.submitted_at}"
+        for review in latest.values()
+    ))
+    unresolved_thread_ids = tuple(sorted(
+        thread.thread_id for thread in evidence.threads if not thread.is_resolved
+    ))
+    return MergeDecision(
+        eligible=eligible, should_merge=should_merge, dry_run=policy.dry_run,
+        reasons=reasons, repository=evidence.repository, pull_request=evidence.pull_request,
+        head_sha=evidence.head_sha, policy_version=policy.version,
+        auditor_login=auditor.login if auditor else "", owner_login=owner_login,
+        required_check_names=policy.required_checks, audit_id=fingerprint,
+        evidence_fingerprint=fingerprint, tested_base_sha=evidence.tested_base_sha,
+        tested_tree_sha=evidence.tested_tree_sha, check_evidence=check_evidence,
+        review_evidence=review_evidence, unresolved_thread_ids=unresolved_thread_ids,
+    )
 
 def serialize_merge_audit(decision: MergeDecision, decided_at: str | None = None) -> str:
     """Produce deterministic, secret-free JSON for the durable audit trail."""
