@@ -78,6 +78,17 @@ class SafeMergeGateTests(unittest.TestCase):
         self.assertTrue(decision.eligible)
         self.assertEqual(decision.owner_login,"repo-owner")
 
+    def test_owner_opt_in_is_required_for_execution_and_dry_run_never_merges(self):
+        dry = evaluate_merge(evidence(), policy(dry_run=True))
+        self.assertTrue(dry.eligible)
+        self.assertFalse(dry.should_merge)
+        live = evaluate_merge(evidence(), policy(dry_run=False))
+        self.assertTrue(live.eligible)
+        self.assertTrue(live.should_merge)
+        disabled = evaluate_merge(evidence(), policy(enabled=False, dry_run=False))
+        self.assertFalse(disabled.eligible)
+        self.assertFalse(disabled.should_merge)
+
     def test_policy_opt_out_and_checkpoint_policy_mismatch_block(self):
         self.assertFalse(evaluate_merge(evidence(),policy(enabled=False)).eligible)
         self.assertFalse(evaluate_merge(evidence(checkpoint_policy_version="old"),policy()).eligible)
