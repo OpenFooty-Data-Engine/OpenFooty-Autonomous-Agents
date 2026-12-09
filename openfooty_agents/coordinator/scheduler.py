@@ -52,6 +52,19 @@ class Task:
     attempt_history: tuple[str, ...] = ()
 
 
+def validate_attempt_budget(attempts: int, max_attempts: int, *, maximum: int = 3) -> bool:
+    """Return whether a task has a valid, unexhausted bounded attempt budget."""
+    return (
+        not isinstance(attempts, bool)
+        and isinstance(attempts, int)
+        and attempts >= 0
+        and not isinstance(max_attempts, bool)
+        and isinstance(max_attempts, int)
+        and 1 <= max_attempts <= maximum
+        and attempts < max_attempts
+    )
+
+
 def validate_task(task: Task) -> None:
     if not task.task_id.strip() or not task.title.strip():
         raise ValueError("Task identity and title are required")
