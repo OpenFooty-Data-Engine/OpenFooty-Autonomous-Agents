@@ -686,6 +686,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                         {"name": "reconcile", "head_sha": head, "status": "in_progress",
                          "details_url": "https://github.com/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/actions/runs/123/job/456"},
                     ]}
+                if path.endswith(f"/commits/{head}"):
+                    return {"commit": {"tree": {"sha": "c" * 40}}}
                 raise AssertionError(f"Unexpected API path: {path}")
 
         store = Store()
