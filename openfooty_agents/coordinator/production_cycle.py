@@ -53,6 +53,33 @@ class RepositoryCheckoutError(RuntimeError):
     """A safe failure while obtaining a read-only target checkout."""
 
 
+_PATCH_AGENT_VALUE_ERROR_CATEGORIES = {
+    "Unknown agent role": "unknown_agent_role",
+    "This agent seat is not authorized to propose code patches": "role_not_authorized_for_patch",
+    "This role has no configured code-generation task profile": "missing_role_task_profile",
+    "Role provider override includes an unapproved provider": "unapproved_role_provider_override",
+    "At least one explicitly configured provider is required": "missing_role_provider_order",
+    "Task title is invalid": "invalid_patch_task_title",
+    "Acceptance criteria are invalid": "invalid_patch_acceptance_criteria",
+    "An explicit unique path allowlist is required": "invalid_patch_path_allowlist",
+    "Source file inputs must exactly match the task path allowlist": "patch_source_scope_mismatch",
+    "Source file inputs must be text keyed by path": "invalid_patch_source_types",
+    "Scoped source context exceeds the size limit": "patch_source_context_too_large",
+    "Repository reconnaissance context exceeds the size limit": "recon_context_too_large",
+    "Patch repair feedback is not an approved fixed diagnostic": "unapproved_patch_repair_feedback",
+}
+
+
+def _safe_patch_agent_value_error(exc: ValueError) -> tuple[str, str]:
+    """Map fixed internal validation errors to safe, content-free diagnostics."""
+    message = str(exc)
+    category = _PATCH_AGENT_VALUE_ERROR_CATEGORIES.get(
+        message, "unclassified_patch_agent_value_error",
+    )
+    return category, "Patch generation rejected a fixed configuration or input contract"
+
+
+
 def select_sandbox_settled_tasks(tasks, sandbox_repository: str):
     """Select only settled tasks belonging to the sandbox execution repository.
 
@@ -508,9 +535,16 @@ class ProductionExecutor:
                     except PatchProposalError as exc:
                         return ExecutionOutcome(False, FailureKind.INVALID_OUTPUT,
                             f"Model proposal rejected by patch contract: {exc}")
-                    except ValueError:
-                        return ExecutionOutcome(False, FailureKind.CONFIGURATION,
-                            "The selected agent seat is not configured for code-patch work")
+                    except ValueError as exc:
+                        category, safe_reason = _safe_patch_agent_value_error(exc)
+                        logging.getLogger(__name__).warning(
+                            "OPENFOOTY_PATCH_AGENT_CONFIGURATION_DIAGNOSTIC category=%s role=%s",
+                            category, task.role,
+                        )
+                        return ExecutionOutcome(
+                            False, FailureKind.CONFIGURATION,
+                            f"{safe_reason} (category={category})",
+                        )
                     execution = run_isolated_patch(
                         proposal,
                         checkout=checkout,
