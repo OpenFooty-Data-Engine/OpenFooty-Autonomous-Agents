@@ -211,6 +211,12 @@ def _build_reconnaissance_context(report: dict[str, Any], *, expected_scan_id: s
     return encoded
 
 
+# A model may need more than one correction to produce a diff that applies to
+# the exact checkout. Keep this bounded: each proposal uses a fresh checkout,
+# and only known patch/semantic failures are eligible for another proposal.
+_MAX_PATCH_PROPOSAL_ATTEMPTS = 3
+
+
 _ISOLATED_FAILURES = {
     "Patch failed git apply --check",
     "Patch could not be applied",
@@ -447,7 +453,7 @@ class ProductionExecutor:
                 # tested in a fresh checkout so failed application cannot taint
                 # the next attempt. Path-policy and trusted-test failures remain
                 # fail-closed and are never retried automatically.
-                for proposal_attempt in range(2):
+                for proposal_attempt in range(_MAX_PATCH_PROPOSAL_ATTEMPTS):
                     checkout = Path(temp) / f"checkout-{proposal_attempt}"
                     base_sha = _git_checkout(task.repository, self.read_token, checkout)
                     if base_sha != task.reconnaissance_base_sha:
@@ -519,7 +525,7 @@ class ProductionExecutor:
                                     "changed_paths": list(execution.changed_paths),
                                 }, sort_keys=True),
                             )
-                            if proposal_attempt == 0:
+                            if proposal_attempt + 1 < _MAX_PATCH_PROPOSAL_ATTEMPTS:
                                 repair_feedback = _SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK
                                 continue
                             return ExecutionOutcome(
@@ -533,7 +539,7 @@ class ProductionExecutor:
                         json.dumps(diagnostic, sort_keys=True),
                     )
                     repair_feedback = _patch_repair_feedback(execution)
-                    if proposal_attempt == 0 and repair_feedback:
+                    if proposal_attempt + 1 < _MAX_PATCH_PROPOSAL_ATTEMPTS and repair_feedback:
                         continue
                     return ExecutionOutcome(
                         False, FailureKind.INVALID_OUTPUT,
