@@ -33,7 +33,39 @@ class GitHubAPI:
                 raw = response.read()
                 return (json.loads(raw.decode()) if raw else None), response.headers
         except urllib.error.HTTPError as exc:
-            raise RuntimeError(f"github_api_http_{exc.code}") from None
+            # Keep diagnostics useful without ever recording response bodies wholesale.
+            # GitHub's error message and accepted-permission header distinguish
+            # token scope, org/SSO policy, IP allowlists, and rate limits.
+            try:
+                error_payload = json.loads(exc.read().decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                error_payload = {}
+            message = str(error_payload.get("message", "")).casefold()
+            headers = exc.headers or {}
+            accepted = headers.get("X-Accepted-GitHub-Permissions", "")
+            accepted = "".join(ch for ch in accepted if ch.isalnum() or ch in "_=,; -")[:160]
+            if "resource not accessible" in message:
+                reason = "resource_not_accessible"
+            elif "saml" in message or headers.get("X-GitHub-SSO"):
+                reason = "sso_authorization_required"
+            elif "ip address" in message and ("allow" in message or "block" in message):
+                reason = "ip_allowlist_blocked"
+            elif "rate limit" in message or headers.get("Retry-After"):
+                reason = "rate_limited"
+            elif "outside collaborator" in message or "collaborator" in message:
+                reason = "collaborator_access_restriction"
+            elif exc.code == 403:
+                reason = "forbidden"
+            else:
+                reason = "http_error"
+            detail = f"github_api_http_{exc.code}_{reason}"
+            if accepted:
+                detail += f";accepted_permissions={accepted}"
+            if headers.get("X-GitHub-SSO"):
+                detail += ";github_sso_header_present"
+            if headers.get("Retry-After"):
+                detail += ";retry_after_present"
+            raise RuntimeError(detail) from None
         except (urllib.error.URLError, TimeoutError):
             raise RuntimeError("github_api_transport_error") from None
         except (json.JSONDecodeError, UnicodeDecodeError):
