@@ -944,6 +944,20 @@ class SafePatchAgentValueErrorTests(unittest.TestCase):
         self.assertEqual(category, "unapproved_role_provider_override")
         self.assertNotIn("provider name", reason)
 
+    def test_every_current_patch_agent_validation_message_has_a_specific_safe_category(self):
+        from openfooty_agents.coordinator.production_cycle import _safe_patch_agent_value_error
+        cases = {
+            "Acceptance criteria are invalid or exceed bounded count/size limits": "invalid_patch_acceptance_criteria",
+            "An explicit unique bounded path allowlist is required": "invalid_patch_path_allowlist",
+            "Source file inputs must be strings and exactly match the task path allowlist": "patch_source_scope_mismatch",
+            "Complete patch prompt exceeds the bounded request size": "patch_prompt_too_large",
+        }
+        for message, expected in cases.items():
+            with self.subTest(message=message):
+                category, reason = _safe_patch_agent_value_error(ValueError(message))
+                self.assertEqual(category, expected)
+                self.assertNotIn(message, reason)
+
     def test_unknown_value_error_does_not_leak_exception_text(self):
         from openfooty_agents.coordinator.production_cycle import _safe_patch_agent_value_error
         category, reason = _safe_patch_agent_value_error(
