@@ -250,11 +250,13 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         result_payload = {"decision": {"decision": {
             "eligible": True, "audit_id": "audit-3", "reasons": [],
         }}, "merged": True}
-        with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api, \\
-             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \\
-             patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval", return_value=True), \\
-             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit, \\
-             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate:
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
+            patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval", return_value=True),
+            patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
+            patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate,
+        ):
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="configured-but-unneeded-token",
