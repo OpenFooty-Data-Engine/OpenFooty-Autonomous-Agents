@@ -64,7 +64,8 @@ jobs:
           OPENFOOTY_EXPECTED_AUDITOR_LOGIN: CyGhJa002
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
-          GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
+          # Owner-confirmed zero-cost model required by the structured-output auditor route.
+          GEMINI_FREE_MODELS: ${{ format('{0},gemini-3.1-flash-lite', vars.GEMINI_FREE_MODELS) }}
           GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
