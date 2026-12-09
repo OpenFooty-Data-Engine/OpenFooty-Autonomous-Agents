@@ -267,7 +267,7 @@ class RuntimeCycleTests(unittest.TestCase):
 
         class Reader:
             def read(self, **kwargs):
-                self.fail("No awaiting-review task should need evidence")
+                raise AssertionError("No awaiting-review task should need evidence")
 
         result = run_cycle(
             store,
