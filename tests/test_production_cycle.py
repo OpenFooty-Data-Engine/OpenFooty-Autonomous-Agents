@@ -209,12 +209,20 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.COMPLETED), ["missing"]), "unknown")
 
 
-    def test_controlled_sandbox_preflight_allows_only_exact_zero_attempt_recovery(self):
+    def test_bounded_attempt_validator_rejects_exhausted_or_invalid_budgets(self):
+        from openfooty_agents.coordinator.scheduler import validate_attempt_budget
+        self.assertTrue(validate_attempt_budget(0, 3))
+        self.assertTrue(validate_attempt_budget(2, 3))
+        self.assertFalse(validate_attempt_budget(3, 3))
+        self.assertFalse(validate_attempt_budget(-1, 3))
+        self.assertFalse(validate_attempt_budget(0, 0))
+        self.assertFalse(validate_attempt_budget(0, 4))
+        self.assertFalse(validate_attempt_budget(True, 3))
+        self.assertFalse(validate_attempt_budget(0, True))
+
+    def test_controlled_sandbox_preflight_uses_shared_attempt_validator_and_exact_recovery(self):
         workflow = Path(".github/workflows/controlled-sandbox-only-cycle.yml").read_text(encoding="utf-8")
-        self.assertIn("task.attempts < 0", workflow)
-        self.assertIn("task.attempts >= task.max_attempts", workflow)
-        # The one-time legacy recovery must remain restricted to issue-184's
-        # exact blocked configuration state and must not reset consumed attempts.
+        self.assertIn("validate_attempt_budget", workflow)
         self.assertIn('item.task_id == "issue-184"', workflow)
         self.assertIn("and item.attempts == 0", workflow)
         self.assertIn('item.attempt_history == ("attempt=0;failure=configuration",)', workflow)
