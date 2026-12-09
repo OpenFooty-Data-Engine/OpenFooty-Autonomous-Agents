@@ -40,6 +40,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ ! -f openfooty_agents/coordinator/central_pr_automation.py ]; then
+            echo "Bootstrap change: trusted merge controller activates after this PR is merged."
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
             python -m openfooty_agents.coordinator.central_pr_automation merge-open
           else
