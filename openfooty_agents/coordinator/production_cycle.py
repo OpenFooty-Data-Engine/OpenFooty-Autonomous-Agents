@@ -760,11 +760,21 @@ def _run_guarded_merge_reconciliation(
                 "audit_id": str(decision.get("audit_id", "")),
                 "reasons": list(decision.get("reasons", ())),
             })
-        except Exception as exc:  # noqa: BLE001 - no raw API/provider data in diagnostics
+        except Exception as exc:  # noqa: BLE001 - never expose raw API/provider payloads
+            # Auditor and checkpoint validators use fixed machine-readable error
+            # codes. Preserve only that constrained form so credential/config
+            # failures can be repaired without leaking provider or API content.
+            detail = str(exc).strip()
+            safe_code = (
+                detail if 1 <= len(detail) <= 80
+                and all(char.islower() or char.isdigit() or char == "_" for char in detail)
+                else ""
+            )
             decisions.append({
                 "task_id": task.task_id,
                 "status": "blocked",
                 "reason": f"merge_gate_{type(exc).__name__}",
+                **({"reason_code": safe_code} if safe_code else {}),
             })
     return decisions
 
