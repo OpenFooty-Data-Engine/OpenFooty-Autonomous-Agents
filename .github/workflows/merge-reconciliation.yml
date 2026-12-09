@@ -2,6 +2,8 @@ name: Automatic PR review and merge reconciliation
 
 on:
   workflow_dispatch:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "*/15 * * * *"
 
