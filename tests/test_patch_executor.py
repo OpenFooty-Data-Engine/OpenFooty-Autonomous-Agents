@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from openfooty_agents.providers.code_patch import parse_patch_proposal
-from openfooty_agents.execution.sandbox import execute_patch_in_checkout
+from openfooty_agents.execution.sandbox import execute_patch_in_checkout, prepare_patch_in_checkout
 
 
 class PatchExecutionTests(unittest.TestCase):
@@ -108,6 +108,27 @@ class PatchExecutionTests(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertFalse((root / "__pycache__").exists())
 
+    def test_rejects_symlinked_patch_parent_before_host_application(self):
+        root = self.checkout()
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(outside, ignore_errors=True))
+        outside_file = outside / "test_agent_sandbox.py"
+        outside_file.write_text("VALUE = 1\n", encoding="utf-8")
+        (root / "tests").symlink_to(outside, target_is_directory=True)
+        import json
+        original = self.proposal()
+        patch = original.patch.replace("sample.py", "tests/test_agent_sandbox.py")
+        proposal = parse_patch_proposal(json.dumps({
+            "summary": original.summary, "patch": patch, "tests": list(original.tests),
+        }), ["tests/test_agent_sandbox.py"])
+        result = prepare_patch_in_checkout(
+            proposal, checkout=root, expected_base_sha=self.head_sha(root),
+            allowed_paths=["tests/test_agent_sandbox.py"],
+        )
+        self.assertFalse(result.success)
+        self.assertIn("symbolic link", result.failure)
+        self.assertEqual(outside_file.read_text(encoding="utf-8"), "VALUE = 1\n")
+
     def test_rejects_tests_that_stage_tampered_file_contents(self):
         root = self.checkout()
         result = execute_patch_in_checkout(
@@ -118,7 +139,22 @@ class PatchExecutionTests(unittest.TestCase):
             )],
         )
         self.assertFalse(result.success)
-        self.assertIn("staged Git tree", result.failure)
+        self.assertIn("modified the prepared checkout", result.failure)
+
+    def test_rejects_working_tree_tampering_hidden_with_assume_unchanged(self):
+        root = self.checkout()
+        result = execute_patch_in_checkout(
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root),
+            allowed_paths=["sample.py"],
+            trusted_test_commands=[(
+                "python", "-c",
+                "from pathlib import Path; import subprocess; "
+                "Path('sample.py').write_text('VALUE = 3'); "
+                "subprocess.run(['git', 'update-index', '--assume-unchanged', 'sample.py'], check=True)",
+            )],
+        )
+        self.assertFalse(result.success)
+        self.assertIn("modified the prepared checkout", result.failure)
 
     def test_requires_trusted_test_command(self):
         root = self.checkout()
