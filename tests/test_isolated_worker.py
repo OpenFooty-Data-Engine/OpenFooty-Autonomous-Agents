@@ -77,6 +77,7 @@ class IsolatedWorkerCommandTests(unittest.TestCase):
         return checkout, base, patch, tree
 
     def test_host_reproduces_and_verifies_container_patch_tree(self):
+        # Container-reported hashes are claims until the pristine host reproduces them.
         with tempfile.TemporaryDirectory() as directory:
             checkout, base, patch, tree = self._make_patch_fixture(Path(directory))
             result = ExecutionResult(
