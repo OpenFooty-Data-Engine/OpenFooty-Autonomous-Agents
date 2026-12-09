@@ -4,16 +4,26 @@ The coordinator's merge-only reconciliation can request a model-backed review an
 submit the result through a dedicated GitHub reviewer identity. The reviewer
 identity is not a publisher, executor, merge actor, or PR author.
 
-## One-time GitHub setup
+## Primary reviewer and optional backup
 
-Create an Actions secret named `OPENFOOTY_AUDITOR_TOKEN` containing a fine-grained
-personal access token for the independent account `CyGhJa002`. Grant access to
-the allowlisted target repositories and only the permissions required to read
-pull requests and submit pull-request reviews. Do not reuse the publisher,
-read-only, central-ledger, or merge token.
+The primary reviewer is the separately installed GitHub App
+`openfooty-independent-auditor[bot]`. It is in the trusted auditor allowlist
+and reviews independently; GitHub does not support requesting bot reviews
+through the normal requested-reviewers endpoint. The merge gate still requires
+a real exact-head APPROVED review from that App or another allowlisted auditor.
+If the App is unavailable or has not approved, the merge remains blocked.
+
+An optional automated backup is the `CyGhJa002` account. To enable model-backed
+backup reviews, create an Actions secret named `OPENFOOTY_AUDITOR_TOKEN` with a
+fine-grained token for `CyGhJa002`. Grant access to the allowlisted target
+repositories and only the permissions required to read pull requests and
+submit pull-request reviews. Do not reuse the publisher, read-only,
+central-ledger, or merge token.
 
 Run **Actions → Verify independent auditor credential → Run workflow**. The
-workflow must report `CyGhJa002`. It never prints the token. If the identity
+workflow must report `CyGhJa002`. It never prints the token. This secret is
+optional when the installed Auditor App is active; without it the workflow
+does not request a human backup reviewer. If the identity
 does not match, stop and replace the secret.
 
 ## Model review policy
