@@ -70,7 +70,7 @@ jobs:
           import os
           from pathlib import Path
 
-          from openfooty_agents.coordinator.production_cycle import load_runtime_policy
+          from openfooty_agents.coordinator.production_cycle import load_runtime_policy, select_sandbox_settled_tasks
           from openfooty_agents.coordinator.scheduler import TaskStatus
           from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
           from openfooty_agents.providers.http_adapters import ProviderError, load_provider_config
@@ -128,10 +128,7 @@ jobs:
           # The central ledger also tracks evidence-review tasks for this control-plane
           # repository. They are not sandbox execution tasks and must not be subjected
           # to the sandbox-only path/checkpoint contract below.
-          sandbox_settled = [
-              item for item in stale_reviews + completed
-              if item.repository == sandbox
-          ]
+          sandbox_settled = select_sandbox_settled_tasks(stale_reviews + completed, sandbox)
           for settled in sandbox_settled:
               settled_paths = tuple(path for item in settled.work_items for path in item.paths)
               if (
