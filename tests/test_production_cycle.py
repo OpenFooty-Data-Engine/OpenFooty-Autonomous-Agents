@@ -724,6 +724,64 @@ class AgentSandboxAcceptanceTests(unittest.TestCase):
         self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")
 
 
+class AuditorReviewReconciliationCliTests(unittest.TestCase):
+    def test_review_reconciliation_cli_queues_repairs_without_provider_execution(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        import os
+
+        output = StringIO()
+        raw_policy = json.dumps(policy())
+        with (
+            patch.dict(os.environ, {
+                "GITHUB_TOKEN": "ledger-token",
+                "TARGET_REPOSITORY_READ_TOKEN": "read-token",
+                "OPENFOOTY_RUNTIME_POLICY_JSON": raw_policy,
+            }, clear=True),
+            patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore") as store,
+            patch("openfooty_agents.coordinator.production_cycle.GitHubCompletionEvidenceReader") as reader,
+            patch("openfooty_agents.coordinator.production_cycle.reconcile_review_once") as reconcile,
+            redirect_stdout(output),
+        ):
+            reconcile.return_value.completed_task_ids = ()
+            reconcile.return_value.pending_task_ids = ()
+            reconcile.return_value.blocked_task_ids = ()
+            reconcile.return_value.repair_task_ids = ("repair-123",)
+            code = main(["--reconcile-reviews-only"])
+
+        self.assertEqual(code, 0)
+        store.assert_called_once_with(token="ledger-token")
+        reader.assert_called_once_with("read-token")
+        kwargs = reconcile.call_args.kwargs
+        self.assertEqual(kwargs["repositories"], (REPOSITORY,))
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["repair_tasks_queued"], ["repair-123"])
+        self.assertFalse(result["provider_calls_made"])
+        self.assertFalse(result["task_execution_started"])
+
+    def test_review_reconciliation_cli_fails_closed_without_read_credential(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        import os
+
+        output = StringIO()
+        with (
+            patch.dict(os.environ, {
+                "GITHUB_TOKEN": "ledger-token",
+                "OPENFOOTY_RUNTIME_POLICY_JSON": json.dumps(policy()),
+            }, clear=True),
+            patch("openfooty_agents.coordinator.production_cycle.reconcile_review_once") as reconcile,
+            redirect_stdout(output),
+        ):
+            code = main(["--reconcile-reviews-only"])
+
+        self.assertEqual(code, 2)
+        self.assertIn("ledger_read_and_runtime_policy_required", output.getvalue())
+        reconcile.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
 """
