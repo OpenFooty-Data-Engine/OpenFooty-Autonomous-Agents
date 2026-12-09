@@ -6,6 +6,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "*/15 * * * *"
+  workflow_run:
+    workflows: ["Agent Runtime Tests", "Network-Restricted Offline Runtime Acceptance"]
+    types: [completed]
 
 permissions:
   contents: write
