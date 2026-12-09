@@ -1,0 +1,36 @@
+name: Automatic PR review and merge reconciliation
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openfooty-automatic-merge-reconciliation
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out trusted control-plane code
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Request independent reviews and merge eligible PRs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENFOOTY_MERGE_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN }}
+          OPENFOOTY_TASK_EXECUTOR_LOGIN: ${{ vars.OPENFOOTY_TASK_EXECUTOR_LOGIN }}
+        run: python -m openfooty_agents.coordinator.production_cycle --reconcile-merges-only
