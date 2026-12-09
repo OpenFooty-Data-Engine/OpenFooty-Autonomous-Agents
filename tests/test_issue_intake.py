@@ -59,6 +59,10 @@ class IssueIntakeIdentityTests(unittest.TestCase):
             _trusted_authors_from_policy('{"trusted_submitter_logins":["owner-login","",7],"auditor_logins":["reviewer"]}'),
             {"owner-login"},
         )
+        self.assertNotIn(
+            "reviewer",
+            _trusted_authors_from_policy('{"trusted_submitter_logins":["owner-login"],"auditor_logins":["reviewer"]}'),
+        )
         self.assertEqual(_trusted_authors_from_policy("not-json"), set())
 
     def test_configured_trusted_owner_can_submit_via_github_app(self):
