@@ -79,7 +79,7 @@ jobs:
 
           from openfooty_agents.coordinator.production_cycle import load_runtime_policy, select_sandbox_settled_tasks
           from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
-          from openfooty_agents.coordinator.scheduler import TaskStatus
+          from openfooty_agents.coordinator.scheduler import TaskStatus, validate_attempt_budget
           from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
           from openfooty_agents.providers.http_adapters import ProviderError, load_provider_config
 
@@ -218,10 +218,7 @@ jobs:
               or not task.task_id.startswith("issue-")
               or task.repository != sandbox
               or task.role != "engineering"
-              or task.attempts < 0
-              or task.attempts >= task.max_attempts
-              or task.max_attempts < 1
-              or task.max_attempts > 3
+              or not validate_attempt_budget(task.attempts, task.max_attempts)
               or task.dependencies
               or paths != approved_path
           ):
