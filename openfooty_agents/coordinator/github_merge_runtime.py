@@ -78,7 +78,10 @@ def load_policy(path: str, repository: str) -> MergePolicy:
         high_risk_prefixes=tuple(raw.get("high_risk_prefixes", [])),
         merge_method=raw.get("merge_method", "squash"))
 
-def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, ledger_token: str | None = None) -> MergeEvidence:
+def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, ledger_token: str | None = None, evidence_api: GitHubAPI | None = None) -> MergeEvidence:
+    # Read PR/check/review evidence with the publisher credential; reserve the
+    # dedicated merge credential for the final merge request only.
+    reader = evidence_api or api
     owner, name = repository.split("/", 1)
     prefix = f"/repos/{owner}/{name}"
     ledger = GitHubContentsLedgerStore(token=ledger_token or api.token).load().snapshot
@@ -95,10 +98,10 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     if len(checkpoints) != 1:
         raise RuntimeError("A unique awaiting-review task-ledger checkpoint is required")
     checkpoint = checkpoints[0]
-    pr = api.get(f"{prefix}/pulls/{number}")
+    pr = reader.get(f"{prefix}/pulls/{number}")
     head, base = pr["head"]["sha"], pr["base"]["sha"]
-    tree = api.get(f"{prefix}/commits/{head}")["commit"]["tree"]["sha"]
-    check_data = api.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
+    tree = reader.get(f"{prefix}/commits/{head}")["commit"]["tree"]["sha"]
+    check_data = reader.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
     raw_checks = check_data.get("check_runs", [])
     latest_checks = {}
     for item in sorted(
@@ -115,12 +118,12 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
         and isinstance(check_data.get("total_count"), int)
         and check_data.get("total_count") == len(raw_checks)
     )
-    runs = api.get(f"{prefix}/actions/runs?head_sha={head}&event=pull_request&per_page=100")
+    runs = reader.get(f"{prefix}/actions/runs?head_sha={head}&event=pull_request&per_page=100")
     matching_base = any(run.get("head_sha") == head and
         any(item.get("base", {}).get("sha") == base for item in run.get("pull_requests", []))
         for run in runs.get("workflow_runs", []))
     tested_base = base if matching_base else ""
-    raw_reviews = api.pages(f"{prefix}/pulls/{number}/reviews?per_page=100")
+    raw_reviews = reader.pages(f"{prefix}/pulls/{number}/reviews?per_page=100")
     reviews = tuple(MergeReview(
         login=(item.get("user") or {}).get("login", ""),
         state=(item.get("state") or "").upper(), commit_sha=item.get("commit_id", ""),
@@ -140,13 +143,13 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     }"""
     threads, cursor = [], None
     while True:
-        data = api.graphql(query, {"owner": owner, "name": name, "number": number, "cursor": cursor})
+        data = reader.graphql(query, {"owner": owner, "name": name, "number": number, "cursor": cursor})
         connection = data["repository"]["pullRequest"]["reviewThreads"]
         threads.extend(MergeThread(n["id"], bool(n["isResolved"])) for n in connection["nodes"])
         page = connection["pageInfo"]
         if not page["hasNextPage"]: break
         cursor = page["endCursor"]
-    files = api.pages(f"{prefix}/pulls/{number}/files?per_page=100")
+    files = reader.pages(f"{prefix}/pulls/{number}/files?per_page=100")
     return MergeEvidence(
         repository=repository, pull_request=number, state=pr.get("state", ""),
         is_draft=bool(pr.get("draft")), merged=bool(pr.get("merged")),
@@ -213,23 +216,24 @@ def request_auditor_review(api: GitHubAPI, repository: str, number: int, policy:
     return missing
 
 
-def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None) -> dict:
+def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None, *, evidence_api: GitHubAPI | None = None, review_api: GitHubAPI | None = None) -> dict:
     if execute and (not policy.enabled or policy.dry_run):
         raise RuntimeError("Execution refused: policy must explicitly set enabled=true and dry_run=false")
     effective = policy if execute else replace(policy, dry_run=True)
+    reviewer_api = review_api or evidence_api or api
     if execute:
-        request_auditor_review(api, repository, number, effective)
-    evidence = collect_evidence(api, repository, number, effective, ledger_token=ledger_token)
+        request_auditor_review(reviewer_api, repository, number, effective)
+    evidence = collect_evidence(api, repository, number, effective, ledger_token=ledger_token, evidence_api=evidence_api)
     decision = evaluate_merge(evidence, effective)
     audit = serialize_merge_audit(decision)
-    persist_audit(api, repository, number, audit)
+    persist_audit(reviewer_api, repository, number, audit)
     result = {"decision": json.loads(audit), "merged": False}
     if not execute or not decision.should_merge: return result
     # Re-fetch every evidence source immediately before merging to close the race.
-    fresh = collect_evidence(api, repository, number, effective, ledger_token=ledger_token)
+    fresh = collect_evidence(api, repository, number, effective, ledger_token=ledger_token, evidence_api=evidence_api)
     fresh_decision = evaluate_merge(fresh, effective)
     fresh_audit = serialize_merge_audit(fresh_decision)
-    persist_audit(api, repository, number, fresh_audit)
+    persist_audit(reviewer_api, repository, number, fresh_audit)
     if not fresh_decision.should_merge:
         result["decision"] = json.loads(fresh_audit)
         result["merge_blocked_after_refresh"] = True
@@ -244,7 +248,7 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
     except Exception as exc:  # noqa: BLE001 - persist only a fixed failure category
         merge_sha = "failed"
         result.update(merged=False, merge_failed=True, failure=f"merge_api_{type(exc).__name__}")
-    api.request("POST", f"{API}/repos/{owner}/{name}/issues/{number}/comments", {
+    reviewer_api.request("POST", f"{API}/repos/{owner}/{name}/issues/{number}/comments", {
         "body": "<!-- openfooty-merge-outcome:" + fresh_decision.audit_id + ":" + merge_sha + " -->\nOpenFooty guarded merge outcome: " + json.dumps(result, sort_keys=True)})
     return result
 
