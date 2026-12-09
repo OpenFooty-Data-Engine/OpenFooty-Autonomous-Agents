@@ -797,6 +797,30 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                     if (not isinstance(head, str) or len(head) != 40
                         or not isinstance(base, str) or len(base) != 40):
                         continue
+                    live_base = api.get(f"{prefix}/branches/main").get("commit", {}).get("sha", "")
+                    if not isinstance(live_base, str) or len(live_base) != 40:
+                        results.append({
+                            "repository": repository, "pull_request": number,
+                            "status": "current_base_unavailable",
+                        })
+                        continue
+                    if base != live_base:
+                        head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
+                        if head_repository == repository and pr.get("mergeable") is True:
+                            api.request(
+                                "POST", f"{API}{prefix}/pulls/{number}/update-branch",
+                                {"expected_head_sha": head},
+                            )
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "base_update_requested",
+                            })
+                        else:
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "waiting_for_current_base",
+                            })
+                        continue
                     existing = store.load().snapshot
                     matching = []
                     for task in existing.tasks:
