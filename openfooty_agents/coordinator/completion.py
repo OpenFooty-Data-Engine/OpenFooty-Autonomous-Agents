@@ -5,6 +5,10 @@ from dataclasses import dataclass
 
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 
+
+class StaleReviewCheckpointError(RuntimeError):
+    """PR commit is not based on the exact commit recorded in its review checkpoint."""
+
 _SHA = set("0123456789abcdef")
 
 

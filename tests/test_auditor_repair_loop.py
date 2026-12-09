@@ -8,6 +8,7 @@ import unittest
 
 from openfooty_agents.coordinator.completion import (
     CheckEvidence, CompletionEvidence, IndependentReview, ReviewFinding,
+    StaleReviewCheckpointError,
 )
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
 from openfooty_agents.coordinator.review import (
@@ -196,6 +197,40 @@ class AuditorRepairLoopTests(unittest.TestCase):
         result = reconcile_review_once(store, Reader())
         self.assertEqual(result.pending_task_ids, ("task-original",))
         self.assertFalse(result.repair_task_ids)
+
+    def test_stale_commit_parent_blocks_checkpoint_for_operator_reconciliation(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                raise StaleReviewCheckpointError(
+                    "PR commit parent does not match the tested base commit"
+                )
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertFalse(result.pending_task_ids)
+        self.assertFalse(result.repair_task_ids)
+        blocked = store.snapshot.tasks[0]
+        self.assertEqual(blocked.status, TaskStatus.BLOCKED)
+        self.assertIn("tested review checkpoint", blocked.last_error)
+        self.assertIn("operator reconciliation required", blocked.last_error)
+
+    def test_stale_published_tree_blocks_checkpoint_for_operator_reconciliation(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(published_tree_sha="e" * 40)
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertFalse(result.pending_task_ids)
+        self.assertFalse(result.repair_task_ids)
+        blocked = store.snapshot.tasks[0]
+        self.assertEqual(blocked.status, TaskStatus.BLOCKED)
+        self.assertIn("Published PR tree", blocked.last_error)
+        self.assertIn("operator reconciliation required", blocked.last_error)
 
     def test_merged_pr_without_exact_head_auditor_evidence_is_blocked(self):
         store = MemoryStore(LedgerSnapshot((waiting_task(),)))
