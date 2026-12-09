@@ -34,7 +34,7 @@ _PARSER_REJECTION_CATEGORIES = {
     "A unified diff is required": "missing_unified_diff",
     "Patch exceeds the size limit": "patch_size_limit",
     "Binary and symlink changes are not accepted": "binary_or_symlink",
-    "Tests must be a list of non-empty descriptions": "invalid_test_descriptions",
+    "Tests must be a bounded list of non-empty descriptions": "invalid_test_descriptions",
     "Task path allowlist is invalid": "invalid_path_allowlist",
     "Patch contains no standard unified diff file headers": "missing_diff_headers",
     "Every file diff must have exactly one old/new path marker pair": "invalid_diff_markers",
