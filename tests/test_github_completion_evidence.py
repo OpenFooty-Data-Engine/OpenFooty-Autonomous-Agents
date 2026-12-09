@@ -13,7 +13,8 @@ TREE = "c" * 40
 def response_payloads(*, reviewer="trusted-auditor", review_head=HEAD, review_body="", inline_comments=None):
     return [
         {
-            "head": {"sha": HEAD}, "user": {"login": "engineering-agent"},
+            "head": {"sha": HEAD}, "base": {"sha": BASE},
+            "user": {"login": "engineering-agent"},
             "state": "open", "draft": False, "merged": False,
         },
         {"tree": {"sha": TREE}, "parents": [{"sha": BASE}]},
