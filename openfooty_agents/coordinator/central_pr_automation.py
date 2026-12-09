@@ -48,6 +48,12 @@ class AutomationBlocked(RuntimeError):
     """A PR failed a deterministic automation gate."""
 
 
+class GitHubAPIError(RuntimeError):
+    def __init__(self, status_code: int):
+        self.status_code = status_code
+        super().__init__(f"GitHub API returned HTTP {status_code}")
+
+
 class GitHubAPI:
     def __init__(self, token: str):
         if not isinstance(token, str) or not token.strip():
@@ -68,7 +74,7 @@ class GitHubAPI:
             with urlopen(req, timeout=25) as response:
                 raw = response.read()
         except HTTPError as exc:
-            raise RuntimeError(f"GitHub API request failed (HTTP {exc.code})") from None
+            raise GitHubAPIError(exc.code) from None
         except (URLError, TimeoutError):
             raise RuntimeError("GitHub API transport failed") from None
         if not raw:
@@ -312,9 +318,14 @@ def merge_pr(api: GitHubAPI, repository: str, number: int, expected_head_sha: st
     if not approvals:
         raise AutomationBlocked("No trusted exact-head approval exists")
     owner, name = _repo_parts(repository)
-    result = api.request("PUT", f"/repos/{owner}/{name}/pulls/{number}/merge", {
-        "sha": evidence["head_sha"], "merge_method": "squash",
-    })
+    try:
+        result = api.request("PUT", f"/repos/{owner}/{name}/pulls/{number}/merge", {
+            "sha": evidence["head_sha"],
+        })
+    except GitHubAPIError as exc:
+        if exc.status_code in {405, 409, 422}:
+            raise AutomationBlocked("GitHub branch protection or merge preconditions prevented this merge") from None
+        raise
     if result.get("merged") is not True:
         raise AutomationBlocked("GitHub did not confirm the PR merge")
     return {
@@ -323,9 +334,47 @@ def merge_pr(api: GitHubAPI, repository: str, number: int, expected_head_sha: st
     }
 
 
+def list_open_prs(api: GitHubAPI, repository: str):
+    owner, name = _repo_parts(repository)
+    prs = api.pages(f"/repos/{owner}/{name}/pulls?state=open&base=main&per_page=100")
+    if len(prs) >= 100:
+        raise AutomationBlocked("Open PR inventory exceeds the bounded automation limit")
+    return prs
+
+
+def audit_open_prs(api: GitHubAPI, repository: str):
+    results = []
+    for pr in list_open_prs(api, repository):
+        number = pr.get("number")
+        if not isinstance(number, int):
+            continue
+        try:
+            result = audit_pr(api, repository, number, (pr.get("head") or {}).get("sha"))
+        except AutomationBlocked as exc:
+            results.append({"number": number, "status": "blocked", "reason": str(exc)[:160]})
+        else:
+            results.append({"number": number, **result})
+    return results
+
+
+def merge_open_prs(api: GitHubAPI, repository: str):
+    results = []
+    for pr in list_open_prs(api, repository):
+        number = pr.get("number")
+        if not isinstance(number, int):
+            continue
+        try:
+            result = merge_pr(api, repository, number, (pr.get("head") or {}).get("sha"))
+        except AutomationBlocked as exc:
+            results.append({"number": number, "status": "blocked", "reason": str(exc)[:160]})
+        else:
+            results.append({"number": number, **result})
+    return results
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    if args not in (["audit"], ["merge"]):
+    if args not in (["audit"], ["merge"], ["audit-open"], ["merge-open"]):
         print(json.dumps({"ok": False, "error": "unsupported_arguments"}))
         return 2
     repository = os.environ.get("GITHUB_REPOSITORY", "").strip()
@@ -337,6 +386,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         event = json.loads(Path(event_path).read_text(encoding="utf-8"))
         api = GitHubAPI(token)
+        if args[0] == "audit-open":
+            results = audit_open_prs(api, repository)
+            print(json.dumps({"ok": True, "results": results}, sort_keys=True))
+            return 0
+        if args[0] == "merge-open":
+            results = merge_open_prs(api, repository)
+            print(json.dumps({"ok": True, "results": results}, sort_keys=True))
+            return 0
         number, expected_head = _event_pr(api, repository, event)
         if not isinstance(number, int) or isinstance(number, bool):
             print(json.dumps({"ok": True, "status": "no_linked_pr"}))
