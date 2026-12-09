@@ -6,15 +6,19 @@ executor, central ledger writer, and merge actor.
 
 ## Required one-time setup
 
-Create an Actions secret named `OPENFOOTY_AUDITOR_TOKEN` using a fine-grained
-GitHub token for the independent account `CyGhJa002`. Grant it access to the
-three allowlisted target repositories and only the permissions needed to read
-pull requests and submit pull-request reviews. Do not reuse the publisher,
-read-only, central-ledger, or merge token.
+For fully automatic approval of new PRs, create an Actions secret named
+`OPENFOOTY_AUDITOR_TOKEN` using a fine-grained GitHub token for the independent
+account `CyGhJa002`. Grant it access to the three allowlisted target repositories
+and only the permissions needed to read pull requests and submit pull-request
+reviews. Do not reuse the publisher, read-only, central-ledger, or merge token.
 
 Then run **Actions → Verify required independent auditor credential → Run workflow**.
 It must report `CyGhJa002`. Missing or mismatched credentials fail the
 verification workflow. The token is never printed or persisted.
+
+Without this secret, the merge-only workflow may merge a PR that already has a
+real exact-head approval from `CyGhJa002`, but it cannot automatically approve
+new PRs. It never treats a missing credential or an unverified App as approval.
 
 The repository's available GitHub App installations do not currently establish
 an installed independent-auditor App, so the system does not assume one exists.
