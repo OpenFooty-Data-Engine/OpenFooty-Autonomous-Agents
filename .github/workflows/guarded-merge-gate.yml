@@ -12,7 +12,7 @@ on:
         required: true
         type: number
       execute:
-        description: Attempt merge only if owner policy explicitly enables it
+        description: Attempt merge only if the checked-in merge policy explicitly enables it
         required: true
         type: boolean
         default: false
@@ -43,7 +43,8 @@ jobs:
           python-version: "3.12"
       - name: Evaluate and optionally execute
         env:
-          GITHUB_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENFOOTY_MERGE_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN }}
           TARGET_REPOSITORY: ${{ inputs.repository }}
           TARGET_PULL_REQUEST: ${{ inputs.pull_request }}
           EXECUTE_MERGE: ${{ inputs.execute }}
