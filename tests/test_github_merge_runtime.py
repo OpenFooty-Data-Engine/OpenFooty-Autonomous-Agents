@@ -197,7 +197,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             def request(self, method, url, payload=None):
                 self.calls.append((method, url, payload))
                 if method == "PUT" and self.fail:
-                    raise RuntimeError("github_api_http_403")
+                    raise RuntimeError("github_api_http_403_resource_not_accessible;accepted_permissions=pull_requests=write")
                 if method == "PUT":
                     return ({"merged": True, "sha": "f" * 40}, {})
                 return ({}, {})
@@ -273,7 +273,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             def request(self, method, url, payload=None):
                 self.calls.append((method, url, payload))
                 if method == "PUT":
-                    raise RuntimeError("private response body must not be recorded")
+                    raise RuntimeError("github_api_http_500_http_error;private response body must not be recorded")
                 return ({}, {})
 
         api = FakeAPI()
@@ -284,11 +284,11 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             result = execute_gate(api, "owner/repo", 5, policy, True)
         self.assertFalse(result["merged"])
         self.assertTrue(result["merge_failed"])
-        self.assertEqual(result["failure"], "merge_api_RuntimeError")
+        self.assertEqual(result["failure"], "github_api_http_500_http_error")
         merge_calls = [call for call in api.calls if call[0] == "PUT"]
         self.assertEqual(len(merge_calls), 1)
         outcome_comment = next(call[2]["body"] for call in api.calls if call[0] == "POST" and "body" in call[2])
-        self.assertIn("merge_api_RuntimeError", outcome_comment)
+        self.assertIn("github_api_http_500_http_error", outcome_comment)
         self.assertNotIn("private response body", outcome_comment)
 
     def test_refreshed_evidence_failure_prevents_merge(self):
