@@ -190,7 +190,7 @@ def evaluate(content: str, task: dict) -> dict:
     return {
         "score": score,
         "valid_json_object": parsed is not None,
-        "passed": score >= 80 and parsed is not None,
+        "passed": parsed is not None and all(ok for _, ok in checks),
         "checks": [{"name": name, "passed": ok} for name, ok in checks],
         "matched_checks": [name for name, ok in checks if ok],
         "failed_checks": [name for name, ok in checks if not ok],
