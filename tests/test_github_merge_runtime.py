@@ -56,6 +56,12 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             GitHubAPI("")
 
+    def test_graphql_errors_use_safe_machine_readable_code(self):
+        api = GitHubAPI("token")
+        with patch.object(api, "request", return_value=({"errors": [{"message": "private details"}]}, {})):
+            with self.assertRaisesRegex(RuntimeError, "^github_graphql_error$"):
+                api.graphql("query { viewer { login } }", {})
+
     def test_execution_requires_explicit_owner_opt_in_before_network(self):
         with self.assertRaisesRegex(RuntimeError, "enabled=true and dry_run=false"):
             execute_gate(object(), "owner/repo", 5, make_policy(), True)
