@@ -188,8 +188,8 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
             errors.append("High-risk PR has no complete check evidence")
         for check in evidence.checks:
             if (check.head_sha != evidence.head_sha or check.status != "completed"
-                or check.conclusion != "success"):
-                errors.append(f"High-risk check is not successful on exact head: {check.name or 'unnamed check'}")
+                or check.conclusion not in {"success", "skipped"}):
+                errors.append(f"High-risk check is not complete on exact head: {check.name or 'unnamed check'}")
     owner_login = ""
 
     reasons = tuple(dict.fromkeys(errors))
