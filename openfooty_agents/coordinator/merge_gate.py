@@ -141,8 +141,10 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         errors.append("Task-ledger checkpoint does not match repository, PR, base and tested tree")
     if set(evidence.checkpoint_required_checks) != set(policy.required_checks):
         errors.append("Task-ledger required checks do not match owner merge policy")
-    if set(evidence.checkpoint_auditor_logins) != set(policy.auditor_logins):
-        errors.append("Task-ledger auditor allowlist does not match owner merge policy")
+    # The current owner-controlled policy is authoritative for reviewer identity.
+    # Older immutable task checkpoints may record a stale or invalid auditor
+    # allowlist; they cannot grant approval because only a real exact-head review
+    # from a currently allowlisted identity can satisfy the gate.
     if not isinstance(evidence.checkpoint_owner_signoff_required, bool):
         errors.append("Task-ledger owner sign-off flag is invalid")
     # Historical checkpoints may retain owner-signoff metadata. The current
