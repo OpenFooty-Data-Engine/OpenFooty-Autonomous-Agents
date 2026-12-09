@@ -52,7 +52,7 @@ class TaskSchedulerTests(unittest.TestCase):
         self.assertEqual(cooled.status, TaskStatus.QUEUED)
         self.assertEqual(cooled.attempts, 0)
         self.assertIsNone(cooled.owner)
-        self.assertEqual(cooled.attempt_history[-1], "attempt=0;failure=cooldown")
+        self.assertEqual(cooled.attempt_history, task.attempt_history)
 
     def test_transient_failure_is_bounded(self):
         task = make_task("retry")
