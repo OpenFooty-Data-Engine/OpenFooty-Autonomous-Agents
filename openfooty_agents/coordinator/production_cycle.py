@@ -1223,12 +1223,15 @@ def main(argv: list[str] | None = None) -> int:
     auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
     github_token = os.environ.get("GITHUB_TOKEN", "")
     policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
-    if not policy_raw:
+    if not policy_raw and not review_repairs_only:
         policy_path = Path(__file__).resolve().parents[2] / "config" / "runtime_policy.json"
         try:
             policy_raw = policy_path.read_text(encoding="utf-8")
         except OSError:
             policy_raw = ""
+    if review_repairs_only and not policy_raw:
+        print(json.dumps({"ok": False, "error": "owner_controlled_runtime_policy_required_for_review_repair_dispatch"}))
+        return 2
     image = os.environ.get("OPENFOOTY_EXECUTOR_IMAGE", "openfooty-agent-executor:runtime")
     run_id = os.environ.get("GITHUB_RUN_ID", "manual-coordinator-cycle")
     worker_id = os.environ.get("OPENFOOTY_WORKER_ID", "1").strip() or "1"
