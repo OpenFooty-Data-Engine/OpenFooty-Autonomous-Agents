@@ -136,6 +136,9 @@ class GitHubCompletionEvidenceReader:
             raise CompletionReadError("GitHub PR response omitted a valid head SHA")
         if not isinstance(author, str) or not author.strip():
             raise CompletionReadError("GitHub PR response omitted its author identity")
+        live_base = ((pr.get("base") or {}).get("sha"))
+        if not isinstance(live_base, str) or not _SHA.fullmatch(live_base) or live_base != tested_base_sha:
+            raise StaleReviewCheckpointError("PR base branch does not match the tested review checkpoint")
 
         commit = self._request(f"{prefix}/git/commits/{head}")
         tree_sha = ((commit.get("tree") or {}).get("sha"))
