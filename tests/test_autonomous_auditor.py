@@ -160,5 +160,45 @@ class AutonomousAuditorTests(unittest.TestCase):
         model.assert_not_called()
 
 
+    def test_high_risk_provider_failure_is_normalized_without_raw_error(self):
+        read_api = FakeAPI(
+            login="merge-actor",
+            files=[{"filename": ".github/workflows/release.yml", "patch": "@@ -1 +1 @@\\n-old\\n+new"}],
+        )
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=RuntimeError("private provider payload"),
+        ):
+            with self.assertRaisesRegex(
+                ValueError, "^auditor_provider_unavailable_cloudflare_runtimeerror$"
+            ) as caught:
+                audit_and_submit_review(
+                    read_api, FakeAPI(), "owner/repo", 7, policy(),
+                    expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                )
+        self.assertNotIn("private provider payload", str(caught.exception))
+
+    def test_low_risk_provider_failures_are_normalized_without_raw_errors(self):
+        read_api = FakeAPI(login="merge-actor")
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[RuntimeError("private cloudflare payload"), ValueError("private gemini payload")],
+        ):
+            with self.assertRaisesRegex(
+                ValueError, "^auditor_model_unavailable_valueerror$"
+            ) as caught:
+                audit_and_submit_review(
+                    read_api, FakeAPI(), "owner/repo", 7, policy(),
+                    expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                )
+        self.assertNotIn("private", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
