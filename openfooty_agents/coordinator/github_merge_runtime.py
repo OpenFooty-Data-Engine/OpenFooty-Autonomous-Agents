@@ -62,6 +62,10 @@ class GitHubAPI:
             detail = f"github_api_http_{exc.code}_{reason}"
             if accepted:
                 detail += f";accepted_permissions={accepted}"
+            request_id = str(headers.get("X-GitHub-Request-Id", ""))
+            request_id = re.sub(r"[^A-Za-z0-9:_-]", "", request_id)[:80]
+            if request_id:
+                detail += f";github_request_id={request_id}"
             if headers.get("X-GitHub-SSO"):
                 detail += ";github_sso_header_present"
             if headers.get("Retry-After"):
@@ -256,13 +260,26 @@ def _is_github_forbidden_error(exc: Exception) -> bool:
 
 
 def _safe_merge_failure(exc: Exception) -> str:
-    """Retain fixed GitHub error categories while excluding response bodies and secrets."""
-    detail = str(exc).split(";", 1)[0]
-    if re.fullmatch(r"github_api_http_[1-5][0-9]{2}_[a-z_]+", detail):
-        return detail
-    if detail in {"github_api_transport_error", "github_api_invalid_json", "github_graphql_error"}:
-        return detail
-    return f"merge_api_{type(exc).__name__}"
+    """Retain fixed GitHub categories and request IDs, never response bodies or secrets."""
+    parts = str(exc).split(";")
+    detail = parts[0]
+    if not re.fullmatch(r"github_api_http_[1-5][0-9]{2}_[a-z_]+", detail):
+        if detail in {"github_api_transport_error", "github_api_invalid_json", "github_graphql_error"}:
+            return detail
+        return f"merge_api_{type(exc).__name__}"
+    safe_parts = [detail]
+    for part in parts[1:]:
+        if part.startswith("accepted_permissions="):
+            value = "".join(ch for ch in part.split("=", 1)[1] if ch.isalnum() or ch in "_=,; -")[:160]
+            if value:
+                safe_parts.append(f"accepted_permissions={value}")
+        elif part.startswith("github_request_id="):
+            value = re.sub(r"[^A-Za-z0-9:_-]", "", part.split("=", 1)[1])[:80]
+            if value:
+                safe_parts.append(f"github_request_id={value}")
+        elif part in {"github_sso_header_present", "retry_after_present"}:
+            safe_parts.append(part)
+    return ";".join(safe_parts)
 
 
 def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None, *, evidence_api: GitHubAPI | None = None, review_api: GitHubAPI | None = None, merge_fallback_api: GitHubAPI | None = None) -> dict:

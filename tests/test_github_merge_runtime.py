@@ -6,7 +6,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from openfooty_agents.coordinator.github_merge_runtime import (
-    GitHubAPI, execute_gate, load_policy, request_auditor_review,
+    GitHubAPI, execute_gate, load_policy, request_auditor_review, _safe_merge_failure,
 )
 from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
@@ -62,6 +62,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
 
         headers = Message()
         headers["X-Accepted-GitHub-Permissions"] = "pull_requests=write"
+        headers["X-GitHub-Request-Id"] = "F123:ABCD:9876"
         error = urllib.error.HTTPError(
             "https://api.github.com/repos/owner/repo/pulls/5/reviews",
             403, "Forbidden", headers,
@@ -70,9 +71,22 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         api = GitHubAPI("token", opener=lambda *args, **kwargs: (_ for _ in ()).throw(error))
         with self.assertRaisesRegex(
             RuntimeError,
-            r"github_api_http_403_resource_not_accessible;accepted_permissions=pull_requests=write",
+            r"github_api_http_403_resource_not_accessible;accepted_permissions=pull_requests=write;github_request_id=F123:ABCD:9876",
         ):
             api.request("POST", "https://api.github.com/repos/owner/repo/pulls/5/reviews", {"event": "APPROVE"})
+
+    def test_safe_merge_failure_preserves_request_id_without_response_body(self):
+        error = RuntimeError(
+            "github_api_http_403_forbidden;accepted_permissions=contents=write;"
+            "github_request_id=F123:ABCD:9876"
+        )
+        detail = _safe_merge_failure(error)
+        self.assertEqual(
+            detail,
+            "github_api_http_403_forbidden;accepted_permissions=contents=write;"
+            "github_request_id=F123:ABCD:9876",
+        )
+        self.assertNotIn("private response", detail)
 
     def test_http_403_diagnostic_classifies_sso_without_leaking_header_url(self):
         import urllib.error
