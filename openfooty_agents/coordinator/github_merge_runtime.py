@@ -195,7 +195,8 @@ def request_auditor_review(api: GitHubAPI, repository: str, number: int, policy:
         and item.get("state") in {"APPROVED", "CHANGES_REQUESTED"}
     }
     missing = tuple(login for login in eligible
-                    if login.casefold() not in already
+                    if not login.casefold().endswith("[bot]")
+                    and login.casefold() not in already
                     and login.casefold() not in reviewed_on_head)
     if missing:
         api.request("POST", f"{API}{prefix}/pulls/{number}/requested_reviewers",
