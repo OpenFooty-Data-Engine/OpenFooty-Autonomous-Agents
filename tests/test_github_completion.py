@@ -1,6 +1,8 @@
 import unittest
 
-from openfooty_agents.coordinator.completion import is_completion_ready
+from openfooty_agents.coordinator.completion import (
+    StaleReviewCheckpointError, is_completion_ready,
+)
 from openfooty_agents.integrations.github_completion import (
     CompletionReadError, GitHubCompletionEvidenceReader,
 )
@@ -70,7 +72,7 @@ class GitHubCompletionReaderTests(unittest.TestCase):
         self.assertFalse(is_completion_ready(evidence))
 
     def test_wrong_parent_or_paginated_checks_fail_closed(self):
-        with self.assertRaises(CompletionReadError):
+        with self.assertRaises(StaleReviewCheckpointError):
             self.read(FakeReader(parent_sha="d" * 40))
         with self.assertRaises(CompletionReadError):
             self.read(FakeReader(total_count=101))
