@@ -144,16 +144,41 @@ jobs:
               "Published PR tree does not match the tested review checkpoint; operator reconciliation required",
               "Merged pull request lacks valid exact-head completion evidence; operator reconciliation required",
           }
+          def is_immutable_issue138_checkpoint(item):
+              if (
+                  item.task_id != "issue-138"
+                  or item.role != "engineering"
+                  or item.max_attempts != 3
+                  or not 0 <= item.attempts <= item.max_attempts
+                  or not item.checkpoint
+                  or item.last_error not in known_issue138_terminal_errors
+                  or tuple(path for work in item.work_items for path in work.paths) != ("tests/test_agent_sandbox.py",)
+              ):
+                  return False
+              try:
+                  checkpoint = json.loads(item.checkpoint)
+              except (TypeError, ValueError):
+                  return False
+              checkpoint_repository = checkpoint.get("repository")
+              # Validate the immutable task against the repository recorded in
+              # its original checkpoint, not the currently selected sandbox slug.
+              # This keeps old terminal evidence recognizable if the active
+              # sandbox is later versioned, without accepting another owner's repo.
+              if (
+                  not isinstance(checkpoint_repository, str)
+                  or item.repository != checkpoint_repository
+                  or not checkpoint_repository.startswith("OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox")
+                  or checkpoint_repository.removeprefix("OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox") not in ("", "-v1", "-v2", "-v3")
+                  or checkpoint.get("version") != 1
+                  or not isinstance(checkpoint.get("pull_request"), int)
+                  or not checkpoint.get("tested_base_sha")
+                  or not checkpoint.get("tested_tree_sha")
+              ):
+                  return False
+              return True
+
           immutable_issue138 = [
-              item for item in blocked
-              if item.task_id == "issue-138"
-              and item.repository == sandbox
-              and item.role == "engineering"
-              and item.max_attempts == 3
-              and 0 <= item.attempts <= item.max_attempts
-              and bool(item.checkpoint)
-              and item.last_error in known_issue138_terminal_errors
-              and tuple(path for work in item.work_items for path in work.paths) == ("tests/test_agent_sandbox.py",)
+              item for item in blocked if is_immutable_issue138_checkpoint(item)
           ]
           resumable = [
               item for item in blocked
