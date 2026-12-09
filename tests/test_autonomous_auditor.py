@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review
+from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review, _parse_review
 from openfooty_agents.coordinator.merge_gate import MergePolicy
 
 
@@ -144,6 +144,10 @@ class AutonomousAuditorTests(unittest.TestCase):
             )
         self.assertEqual(result["status"], "already_reviewed")
         model.assert_not_called()
+
+    def test_model_cannot_request_changes_without_a_concrete_finding(self):
+        with self.assertRaisesRegex(ValueError, "without_findings"):
+            _parse_review('{"decision":"request_changes","summary":"Unsafe","findings":[]}')
 
     def test_incomplete_diff_fails_closed(self):
         read_api = FakeAPI(files=[{"filename": "src/app.py"}])
