@@ -776,6 +776,34 @@ def _run_guarded_merge_reconciliation(
             checkpoint = decode_review_checkpoint(task.checkpoint)
             policy = load_merge_policy(str(policy_path), checkpoint.repository)
             execute = policy.enabled is True and policy.dry_run is False
+
+            # Ledger checkpoints can outlive their pull requests. Never ask for
+            # reviews or attempt a merge on a PR that GitHub has already closed:
+            # GitHub rejects reviewer requests on closed PRs with HTTP 403.
+            live_pr = review_api.get(
+                f"/repos/{checkpoint.repository.split('/', 1)[0]}/"
+                f"{checkpoint.repository.split('/', 1)[1]}/pulls/{checkpoint.pull_request}"
+            )
+            if live_pr.get("merged") is True:
+                decisions.append({
+                    "task_id": task.task_id,
+                    "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "already_merged",
+                    "merged": True,
+                })
+                continue
+            if live_pr.get("state") != "open":
+                decisions.append({
+                    "task_id": task.task_id,
+                    "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "closed_without_merge",
+                    "merged": False,
+                    "reason": "pull_request_closed_without_merge",
+                })
+                continue
+
             audit_result = None
             if execute and _has_exact_head_auditor_approval(
                 review_api, checkpoint.repository, checkpoint.pull_request, policy,
