@@ -233,7 +233,7 @@ jobs:
           OPENFOOTY_EXECUTOR_IMAGE: openfooty-agent-executor:runtime
           OPENFOOTY_ENGINEERING_PROVIDER_ORDER: gemini,cloudflare
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ inputs.gemini_model }}
+          GEMINI_MODEL: ${{ inputs.gemini_model || vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
           GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
