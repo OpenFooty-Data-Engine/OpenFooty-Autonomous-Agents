@@ -40,6 +40,7 @@ def make_evidence():
         checks=(MergeCheck("unit-tests", HEAD, "completed", "success"),),
         reviews=(MergeReview("auditor", "APPROVED", HEAD, "2026-12-09T10:00:00Z"),),
         threads=(MergeThread("thread", True),),
+        live_base_sha=BASE,
     )
 
 
