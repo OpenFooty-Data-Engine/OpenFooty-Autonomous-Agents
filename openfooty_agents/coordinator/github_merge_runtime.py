@@ -33,14 +33,18 @@ class GitHubAPI:
                 raw = response.read()
                 return (json.loads(raw.decode()) if raw else None), response.headers
         except urllib.error.HTTPError as exc:
-            raise RuntimeError(f"GitHub API request failed with HTTP {exc.code}") from None
+            raise RuntimeError(f"github_api_http_{exc.code}") from None
+        except (urllib.error.URLError, TimeoutError):
+            raise RuntimeError("github_api_transport_error") from None
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise RuntimeError("github_api_invalid_json") from None
     def get(self, path: str):
         return self.request("GET", API + path)[0]
     def pages(self, path: str) -> list[dict]:
         rows, url = [], API + path
         while url:
             page, headers = self.request("GET", url)
-            if not isinstance(page, list): raise RuntimeError(f"Expected list response from {url}")
+            if not isinstance(page, list): raise RuntimeError("github_api_expected_list")
             rows.extend(page)
             url = ""
             for part in headers.get("Link", "").split(","):
@@ -50,7 +54,7 @@ class GitHubAPI:
         return rows
     def graphql(self, query: str, variables: dict) -> dict:
         data = self.request("POST", GRAPHQL, {"query": query, "variables": variables})[0]
-        if data.get("errors"): raise RuntimeError("GitHub GraphQL request failed")
+        if data.get("errors"): raise RuntimeError("github_graphql_error")
         return data["data"]
 
 def load_policy(path: str, repository: str) -> MergePolicy:
