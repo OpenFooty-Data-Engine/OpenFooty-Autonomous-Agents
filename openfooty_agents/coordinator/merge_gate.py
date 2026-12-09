@@ -29,6 +29,7 @@ class MergeCheck:
     head_sha: str
     status: str
     conclusion: str
+    completed_at: str = ""
 
 @dataclass(frozen=True)
 class MergeReview:
@@ -207,7 +208,7 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
     should_merge = eligible and policy.enabled is True and policy.dry_run is False
     fingerprint = hashlib.sha256(material.encode()).hexdigest()
     check_evidence = tuple(sorted(
-        f"{check.name}|{check.head_sha}|{check.status}|{check.conclusion}"
+        f"{check.name}|{check.head_sha}|{check.status}|{check.conclusion}|{check.completed_at}"
         for check in evidence.checks if high_risk or check.name in policy.required_checks
     ))
     review_evidence = tuple(sorted(
