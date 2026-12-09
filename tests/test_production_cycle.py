@@ -293,14 +293,19 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             "GITHUB_TOKEN": "central-ledger-token",
             "OPENFOOTY_MERGE_TOKEN": "dedicated-merge-token",
             "OPENFOOTY_AUDITOR_TOKEN": "dedicated-auditor-token",
+            "TARGET_REPOSITORY_PUBLISHER_TOKEN": "dedicated-publisher-token",
         }, clear=True), \
+             patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api, \
              patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore") as store, \
              patch("openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation",
                    return_value=[{"merged": False, "eligible": False}]) as reconcile, \
              contextlib.redirect_stdout(output):
+            api.return_value.get.return_value = {"login": "publisher-login"}
             code = main(["--reconcile-merges-only"])
         self.assertEqual(code, 0)
         self.assertIn("merge_reconciliation_only", output.getvalue())
+        self.assertIn('"executor_identity_verified": true', output.getvalue())
+        api.return_value.get.assert_called_once_with("/user")
         reconcile.assert_called_once()
         self.assertEqual(reconcile.call_args.kwargs["ledger_token"], "central-ledger-token")
         self.assertEqual(reconcile.call_args.kwargs["target_token"], "dedicated-merge-token")
