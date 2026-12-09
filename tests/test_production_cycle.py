@@ -251,15 +251,17 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         }}, "merged": True}
         with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"), \
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
-             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}), \
+             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit, \
              patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate:
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
-                auditor_token="independent-auditor-token",
+                auditor_token="",
                 policy_path=Path("config/merge_policy.json"),
             )
         self.assertTrue(result[0]["merged"])
+        self.assertEqual(result[0]["autonomous_review"]["status"], "delegated_to_configured_github_app_auditor")
         self.assertTrue(gate.call_args.kwargs["execute"])
+        audit.assert_not_called()
 
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(
