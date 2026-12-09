@@ -223,6 +223,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
              patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate, \
              patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}):
+            api.return_value.get.return_value = {"state": "open", "merged": False}
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="independent-auditor-token",
@@ -287,6 +288,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate,
         ):
+            api.return_value.get.return_value = {"state": "open", "merged": False}
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="configured-but-unneeded-token",
@@ -315,12 +317,13 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             "eligible": True, "audit_id": "audit-2", "reasons": [],
         }}, "merged": True}
         with (
-            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"),
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
             patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval", return_value=True),
             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate,
         ):
+            api.return_value.get.return_value = {"state": "open", "merged": False}
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="",
@@ -330,6 +333,39 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(result[0]["autonomous_review"]["status"], "existing_exact_head_approval_only")
         self.assertTrue(gate.call_args.kwargs["execute"])
         audit.assert_not_called()
+
+    def test_closed_or_merged_pull_requests_are_skipped_before_review_or_merge(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        for state, merged, expected in (
+            ("closed", True, "already_merged"),
+            ("closed", False, "closed_without_merge"),
+        ):
+            with self.subTest(state=state, merged=merged):
+                checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+                    repository=REPOSITORY, pull_request=45, tested_base_sha="a" * 40,
+                    tested_tree_sha="b" * 40, required_checks=("unit-tests",),
+                    auditor_logins=("trusted-auditor",),
+                ))
+                task = SimpleNamespace(task_id="task-closed", status=TaskStatus.AWAITING_REVIEW, checkpoint=checkpoint)
+                store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
+                with (
+                    patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+                    patch("openfooty_agents.coordinator.production_cycle.load_merge_policy",
+                          return_value=SimpleNamespace(enabled=True, dry_run=False)),
+                    patch("openfooty_agents.coordinator.production_cycle.execute_gate") as gate,
+                ):
+                    api.return_value.get.return_value = {"state": state, "merged": merged}
+                    result = _run_guarded_merge_reconciliation(
+                        store, ledger_token="central-ledger-token", target_token="target-token",
+                        auditor_token="", policy_path=Path("config/merge_policy.json"),
+                    )
+                self.assertEqual(result[0]["status"], expected)
+                self.assertFalse(gate.called)
+                self.assertEqual(result[0]["merged"], merged)
 
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(
