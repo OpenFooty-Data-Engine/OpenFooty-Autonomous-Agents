@@ -193,13 +193,19 @@ def select_ready_tasks(
 
 
 def apply_failure(task: Task, failure: FailureKind | str, reason: str = "") -> Task:
-    """Retry only bounded repairable failures; block quota/config/permission issues."""
+    """Retry bounded repairable failures; defer cooldowns without consuming attempts."""
     validate_task(task)
     try:
         kind = FailureKind(failure)
     except (TypeError, ValueError):
         kind = FailureKind.UNKNOWN
 
+    if kind is FailureKind.COOLDOWN:
+        # No provider request was made and no task attempt was consumed.
+        return replace(
+            task, status=TaskStatus.QUEUED, owner=None,
+            last_error="All configured free models are temporarily cooling down",
+        )
     if kind in (FailureKind.TRANSIENT, FailureKind.INVALID_OUTPUT):
         attempts = task.attempts + 1
         status = TaskStatus.FAILED if attempts >= task.max_attempts else TaskStatus.QUEUED

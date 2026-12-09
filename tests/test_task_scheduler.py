@@ -1,5 +1,7 @@
 import unittest
 
+from openfooty_agents.providers.routing import FailureKind
+
 from openfooty_agents.coordinator.scheduler import (
     Task, TaskStatus, WorkItem, apply_failure, checkpoint_task,
     select_ready_tasks, split_task, validate_task,
@@ -43,6 +45,14 @@ class TaskSchedulerTests(unittest.TestCase):
         self.assertEqual(selected, ())
         selected = select_ready_tasks((waiting, running, locked), completed_ids=("upstream",), max_concurrent=2)
         self.assertEqual([task.task_id for task in selected], ["waiting"])
+
+    def test_cooldown_keeps_task_queued_without_consuming_attempt(self):
+        task = make_task("cooldown")
+        cooled = apply_failure(task, FailureKind.COOLDOWN, "all models cooling")
+        self.assertEqual(cooled.status, TaskStatus.QUEUED)
+        self.assertEqual(cooled.attempts, 0)
+        self.assertIsNone(cooled.owner)
+        self.assertEqual(cooled.attempt_history, task.attempt_history)
 
     def test_transient_failure_is_bounded(self):
         task = make_task("retry")

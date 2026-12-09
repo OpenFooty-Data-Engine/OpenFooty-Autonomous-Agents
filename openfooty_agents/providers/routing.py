@@ -9,6 +9,7 @@ from typing import Iterable
 class FailureKind(str, Enum):
     TRANSIENT = "transient"
     QUOTA_EXHAUSTED = "quota_exhausted"
+    COOLDOWN = "cooldown"
     CONFIGURATION = "configuration"
     INVALID_OUTPUT = "invalid_output"
     REFUSAL = "refusal"
@@ -90,6 +91,13 @@ def choose_next(
         return RoutingDecision(None, None, True, "refusal is terminal; do not route around safety")
     if kind is FailureKind.UNKNOWN:
         return RoutingDecision(None, None, True, "unknown failure requires operator diagnosis")
+
+    if kind is FailureKind.COOLDOWN:
+        current_index = ordered.index(current_provider)
+        for provider in ordered[current_index + 1:]:
+            if attempts.get(provider, 0) == 0:
+                return RoutingDecision(provider, 1, False, "fallback while current provider is cooling down")
+        return RoutingDecision(None, None, True, "all configured providers are unavailable or cooling down")
 
     if kind is FailureKind.TRANSIENT and current_attempt < max_transient_attempts:
         return RoutingDecision(current_provider, current_attempt + 1, False, "bounded transient retry")

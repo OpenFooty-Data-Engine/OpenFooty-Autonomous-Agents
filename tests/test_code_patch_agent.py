@@ -192,6 +192,19 @@ class CodePatchAgentTests(unittest.TestCase):
         self.assertEqual(raised.exception.kind, FailureKind.TRANSIENT)
 
     @patch("openfooty_agents.providers.http_adapters.generate_with_fallback")
+    def test_cooldown_is_preserved_as_recoverable_provider_failure(self, generate):
+        from openfooty_agents.providers.http_adapters import ProviderError
+        from openfooty_agents.providers.routing import FailureKind
+        generate.side_effect = [
+            ProviderError("gemini", FailureKind.COOLDOWN, retry_after_seconds=45),
+            ProviderError("cloudflare", FailureKind.COOLDOWN, retry_after_seconds=30),
+        ]
+        with self.assertRaises(ProviderError) as raised:
+            generate_code_patch_proposal(**self.inputs())
+        self.assertEqual(raised.exception.kind, FailureKind.COOLDOWN)
+        self.assertEqual([call.args[0] for call in generate.call_args_list], [("gemini",), ("cloudflare",)])
+
+    @patch("openfooty_agents.providers.http_adapters.generate_with_fallback")
     def test_provider_refusal_is_not_routed_around(self, generate):
         from openfooty_agents.providers.http_adapters import ProviderError
         from openfooty_agents.providers.routing import FailureKind

@@ -296,12 +296,22 @@ def choose_gemini_model(
     if preferred_model and preferred_model in order:
         ordered.remove(preferred_model)
         ordered.insert(0, preferred_model)
+    cooling_until = []
+    current = now or datetime.now(timezone.utc)
     for rank, model in enumerate(ordered):
         if model not in allowed:
             continue
-        if ledger is not None and ledger.unavailable_until(model, now):
+        unavailable = ledger.unavailable_until(model, now) if ledger is not None else None
+        if unavailable is not None:
+            cooling_until.append(unavailable)
             continue
         return ModelChoice(model=model, task=task, rank=rank)
+    if cooling_until:
+        next_available = min(cooling_until)
+        retry_after = max(0.0, (next_available - current).total_seconds())
+        raise ProviderError("gemini", FailureKind.COOLDOWN, retry_after_seconds=retry_after)
+    if not allowed:
+        raise ProviderError("gemini", FailureKind.CONFIGURATION)
     raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
 
 
@@ -329,13 +339,23 @@ def generate_gemini_with_model_fallback(
     # and allowlisted; only then use task-ranked free fallbacks.
     preferred_model = os.environ.get("GEMINI_MODEL", "").strip()
     if not candidates:
-        raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
+        raise ProviderError("gemini", FailureKind.CONFIGURATION)
     config_env = dict(os.environ)
     config_env["GEMINI_MODEL"] = preferred_model if preferred_model in candidates else candidates[0]
     base = load_provider_config("gemini", config_env)
     attempted: set[str] = set()
+    transient_cooldowns: list[datetime] = []
+    daily_quota_failures = 0
     while True:
         remaining = tuple(model for model in candidates if model not in attempted)
+        if not remaining:
+            if transient_cooldowns:
+                next_available = min(transient_cooldowns)
+                retry_after = max(0.0, (next_available - datetime.now(timezone.utc)).total_seconds())
+                raise ProviderError("gemini", FailureKind.COOLDOWN, retry_after_seconds=retry_after)
+            if daily_quota_failures:
+                raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED, daily_quota_exhausted=True)
+            raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
         choice = choose_gemini_model(
             task, remaining, ledger, preferred_model=preferred_model,
         )
@@ -372,6 +392,7 @@ def generate_gemini_with_model_fallback(
             if exc.kind in (FailureKind.QUOTA_EXHAUSTED, FailureKind.TRANSIENT):
                 if exc.kind is FailureKind.QUOTA_EXHAUSTED and exc.daily_quota_exhausted:
                     ledger.mark_daily_exhausted(choice.model)
+                    daily_quota_failures += 1
                 else:
                     # A transient 5xx/timeout should not immediately push a
                     # structured code-patch task to a provider that cannot
@@ -379,8 +400,9 @@ def generate_gemini_with_model_fallback(
                     # briefly and try the next allowlisted Gemini text model.
                     # The failed and successful model IDs remain visible in
                     # the secret-safe diagnostics.
-                    ledger.mark_temporarily_unavailable(
+                    expiry = ledger.mark_temporarily_unavailable(
                         choice.model, exc.retry_after_seconds or 60,
                     )
+                    transient_cooldowns.append(expiry)
                 continue
             raise
