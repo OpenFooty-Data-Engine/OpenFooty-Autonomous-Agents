@@ -1,53 +1,50 @@
-"""Disposable Docker execution boundary for untrusted model-proposed patches.
+"""Disposable Docker test boundary for host-prepared model-proposed patches.
 
-The caller owns repository checkout and trusted policy selection. This module
-passes only the checkout, proposal and test policy into a no-network container;
-it never forwards host environment variables or GitHub/provider credentials.
+The caller owns repository checkout, patch application and trusted policy
+selection. This module mounts the prepared checkout read-only into a no-network
+container and forwards no proposal, host environment variables, or credentials.
 """
 from __future__ import annotations
 
 import argparse
 from dataclasses import asdict
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
-import sys
 import tempfile
 
-from openfooty_agents.execution.sandbox import CheckResult, ExecutionResult, execute_patch_in_checkout
-from openfooty_agents.providers.code_patch import parse_patch_proposal
+from openfooty_agents.execution.sandbox import (
+    CheckResult, ExecutionResult, prepare_patch_in_checkout,
+    run_trusted_tests_on_prepared_checkout, verify_prepared_checkout,
+)
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _MAX_INPUT_BYTES = 128_000
 
 
 def build_docker_command(
-    *, checkout: str | Path, proposal_file: str | Path, policy_file: str | Path,
+    *, checkout: str | Path, policy_file: str | Path,
     expected_base_sha: str, image: str, uid: int, gid: int,
 ) -> list[str]:
-    """Build a hardened docker-run argv; never interpolate through a shell."""
+    """Build a hardened, read-only docker-run argv; never interpolate through a shell."""
     if not _SHA.fullmatch(expected_base_sha or ""):
         raise ValueError("A full expected base SHA is required")
     if not isinstance(image, str) or not image.strip():
-        raise ValueError("A pinned execution image is required")
+        raise ValueError("An execution image is required")
     if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in (uid, gid)):
         raise ValueError("Container user and group IDs must be non-negative integers")
     root = Path(checkout).resolve(strict=True)
-    proposal = Path(proposal_file).resolve(strict=True)
     policy = Path(policy_file).resolve(strict=True)
-    if not root.is_dir() or not proposal.is_file() or not policy.is_file():
-        raise ValueError("Checkout, proposal and policy paths must exist")
+    if not root.is_dir() or not policy.is_file():
+        raise ValueError("Checkout and policy paths must exist")
     return [
         "docker", "run", "--rm",
         "--network", "none",
         "--read-only",
         "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m,mode=1777",
-        "--mount", f"type=bind,source={root},target=/workspace",
-        "--mount", f"type=bind,source={proposal},target=/input/proposal.json,readonly",
+        "--mount", f"type=bind,source={root},target=/workspace,readonly",
         "--mount", f"type=bind,source={policy},target=/input/policy.json,readonly",
         "--workdir", "/workspace",
         "--user", f"{uid}:{gid}",
@@ -62,20 +59,25 @@ def build_docker_command(
         "python", "-m", "openfooty_agents.execution.isolated_worker",
         "--execute",
         "--checkout", "/workspace",
-        "--proposal", "/input/proposal.json",
         "--policy", "/input/policy.json",
         "--expected-base-sha", expected_base_sha,
     ]
 
 
-def _validate_policy(payload: object) -> tuple[tuple[str, ...], tuple[tuple[str, ...], ...], int]:
+def _validate_policy(payload: object) -> tuple[
+    tuple[str, ...], tuple[tuple[str, ...], ...], int, str, str, tuple[str, ...],
+]:
     if not isinstance(payload, dict) or set(payload) != {
         "allowed_paths", "trusted_test_commands", "command_timeout_seconds",
+        "expected_tree_sha", "expected_patch_sha256", "expected_changed_paths",
     }:
         raise ValueError("Execution policy schema is invalid")
     paths = payload["allowed_paths"]
     commands = payload["trusted_test_commands"]
     timeout = payload["command_timeout_seconds"]
+    tree_sha = payload["expected_tree_sha"]
+    patch_sha = payload["expected_patch_sha256"]
+    changed_paths = payload["expected_changed_paths"]
     if (
         not isinstance(paths, list) or not paths
         or any(not isinstance(path, str) or not path for path in paths)
@@ -93,7 +95,21 @@ def _validate_policy(payload: object) -> tuple[tuple[str, ...], tuple[tuple[str,
         raise ValueError("Trusted test commands are invalid")
     if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 900:
         raise ValueError("Execution command timeout is invalid")
-    return tuple(paths), tuple(tuple(command) for command in commands), timeout
+    if not isinstance(tree_sha, str) or not _SHA.fullmatch(tree_sha):
+        raise ValueError("Expected prepared tree SHA is invalid")
+    if not isinstance(patch_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", patch_sha):
+        raise ValueError("Expected patch digest is invalid")
+    if (
+        not isinstance(changed_paths, list) or not changed_paths
+        or any(not isinstance(path, str) or not path for path in changed_paths)
+        or changed_paths != sorted(set(changed_paths))
+        or set(changed_paths) - set(paths)
+    ):
+        raise ValueError("Expected changed paths are invalid")
+    return (
+        tuple(paths), tuple(tuple(command) for command in commands), timeout,
+        tree_sha, patch_sha, tuple(changed_paths),
+    )
 
 
 def run_isolated_patch(
@@ -101,43 +117,45 @@ def run_isolated_patch(
     allowed_paths, trusted_test_commands, image: str = "openfooty-agent-executor:latest",
     docker_executable: str = "docker", container_timeout_seconds: int = 1020,
 ) -> ExecutionResult:
-    """Run patch application/tests in an ephemeral no-network Docker container.
+    """Prepare the patch on the host, then test it in a read-only no-network container.
 
-    allowed_paths and trusted_test_commands must come from reviewed repository
-    policy, never from the task issue or model response.
+    Only the host applies the model diff. The container receives a read-only
+    checkout and policy-owned test commands; it receives no proposal, Git
+    metadata write access, credentials, or provider configuration.
     """
     if not _SHA.fullmatch(expected_base_sha or ""):
         raise ValueError("A full expected base SHA is required")
-    if not isinstance(container_timeout_seconds, int) or not 1 <= container_timeout_seconds <= 1200:
+    if isinstance(container_timeout_seconds, bool) or not isinstance(container_timeout_seconds, int) or not 1 <= container_timeout_seconds <= 1200:
         raise ValueError("Container timeout must be between 1 and 1200 seconds")
     proposal_payload = {
         "summary": proposal.summary, "patch": proposal.patch, "tests": list(proposal.tests),
     }
+    if len(json.dumps(proposal_payload).encode("utf-8")) > _MAX_INPUT_BYTES:
+        raise ValueError("Patch proposal exceeds the isolated worker input limit")
+    prepared = prepare_patch_in_checkout(
+        proposal, checkout=checkout, expected_base_sha=expected_base_sha,
+        allowed_paths=allowed_paths,
+    )
+    if not prepared.success:
+        return prepared
     policy_payload = {
         "allowed_paths": list(allowed_paths),
         "trusted_test_commands": [list(command) for command in trusted_test_commands],
         "command_timeout_seconds": min(900, container_timeout_seconds - 1),
+        "expected_tree_sha": prepared.result_tree_sha,
+        "expected_patch_sha256": prepared.patch_sha256,
+        "expected_changed_paths": list(prepared.changed_paths),
     }
-    # Validate before creating files or starting a container.
     _validate_policy(policy_payload)
-    if len(json.dumps(proposal_payload).encode("utf-8")) > _MAX_INPUT_BYTES:
-        raise ValueError("Patch proposal exceeds the isolated worker input limit")
     with tempfile.TemporaryDirectory(prefix="openfooty-isolated-input-") as temp:
         root = Path(temp)
-        # Never mount the publisher's checkout into an untrusted test container.
-        # The container gets a disposable copy, including its own isolated .git.
-        isolated_checkout = root / "checkout"
-        shutil.copytree(Path(checkout).resolve(strict=True), isolated_checkout, symlinks=True)
-        proposal_file = root / "proposal.json"
         policy_file = root / "policy.json"
-        proposal_file.write_text(json.dumps(proposal_payload), encoding="utf-8")
         policy_file.write_text(json.dumps(policy_payload), encoding="utf-8")
-        proposal_file.chmod(0o444)
         policy_file.chmod(0o444)
         uid = os.getuid() if hasattr(os, "getuid") else 65532
         gid = os.getgid() if hasattr(os, "getgid") else 65532
         command = build_docker_command(
-            checkout=isolated_checkout, proposal_file=proposal_file, policy_file=policy_file,
+            checkout=checkout, policy_file=policy_file,
             expected_base_sha=expected_base_sha, image=image, uid=uid, gid=gid,
         )
         command[0] = docker_executable
@@ -174,113 +192,44 @@ def run_isolated_patch(
         )
         if result.success != (completed.returncode == 0):
             raise RuntimeError("Isolated worker exit code did not match its attestation")
-        if not result.success:
-            return result
-
-        _apply_and_verify_host_patch(
-            checkout=checkout,
-            patch=proposal.patch,
-            expected_base_sha=expected_base_sha,
-            result=result,
-        )
-        return result
-
-
-
-def _apply_and_verify_host_patch(*, checkout, patch, expected_base_sha, result) -> None:
-    """Apply a container-tested patch only after independent host-side tree verification."""
-    host_root = Path(checkout).resolve(strict=True)
-    host_env = {
-        "PATH": os.environ.get("PATH", ""),
-        "HOME": os.environ.get("HOME", str(host_root)),
-        "LANG": "C.UTF-8",
-        "GIT_CONFIG_NOSYSTEM": "1",
-    }
-    status = subprocess.run(
-        ("git", "status", "--porcelain", "--untracked-files=all"),
-        cwd=str(host_root), env=host_env, capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=20, check=False,
-    )
-    base = subprocess.run(
-        ("git", "rev-parse", "HEAD"), cwd=str(host_root), env=host_env,
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=20, check=False,
-    )
-    if (
-        status.returncode or status.stdout.strip() or base.returncode
-        or base.stdout.strip() != expected_base_sha
-        or result.base_sha != expected_base_sha
-    ):
-        raise RuntimeError("Pristine host checkout failed independent base verification")
-    patch_check = subprocess.run(
-        ("git", "apply", "--check", "--index", "--whitespace=error", "-"),
-        cwd=str(host_root), env=host_env, input=patch,
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=30, check=False,
-    )
-    if patch_check.returncode:
-        raise RuntimeError("Host-side patch verification failed")
-    applied = subprocess.run(
-        ("git", "apply", "--index", "--whitespace=error", "-"),
-        cwd=str(host_root), env=host_env, input=patch,
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=30, check=False,
-    )
-    if applied.returncode:
-        raise RuntimeError("Host-side patch application failed")
-    try:
-        host_changed = subprocess.run(
-            ("git", "diff", "--cached", "--name-only", "-z"),
-            cwd=str(host_root), env=host_env, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=20, check=False,
-        )
-        host_tree = subprocess.run(
-            ("git", "write-tree"), cwd=str(host_root), env=host_env,
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=20, check=False,
-        )
-        expected_paths = tuple(sorted(set(result.changed_paths)))
-        actual_paths = tuple(sorted(item for item in host_changed.stdout.split("\x00") if item))
-        patch_digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
         if (
-            host_changed.returncode or host_tree.returncode
-            or actual_paths != expected_paths
-            or host_tree.stdout.strip() != result.result_tree_sha
-            or patch_digest != result.patch_sha256
+            result.base_sha != prepared.base_sha
+            or result.patch_sha256 != prepared.patch_sha256
+            or result.result_tree_sha != prepared.result_tree_sha
+            or result.changed_paths != prepared.changed_paths
         ):
-            raise RuntimeError("Container attestation did not match independently verified host patch tree")
-    except Exception:
-        subprocess.run(
-            ("git", "reset", "--hard", expected_base_sha), cwd=str(host_root),
-            env=host_env, capture_output=True, text=True, timeout=20, check=False,
+            raise RuntimeError("Isolated worker attestation did not match the host-prepared patch tree")
+        if not verify_prepared_checkout(checkout, prepared):
+            raise RuntimeError("Host checkout changed during read-only isolated testing")
+        return ExecutionResult(
+            result.success, prepared.changed_paths, result.checks, result.failure,
+            prepared.base_sha, prepared.patch_sha256, prepared.result_tree_sha,
         )
-        subprocess.run(
-            ("git", "clean", "-fd"), cwd=str(host_root), env=host_env,
-            capture_output=True, text=True, timeout=20, check=False,
-        )
-        raise
 
 
 def _execute_cli(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Execute a patch inside the isolated worker container")
+    parser = argparse.ArgumentParser(description="Run policy-owned tests inside the isolated worker container")
     parser.add_argument("--execute", action="store_true", required=True)
     parser.add_argument("--checkout", required=True)
-    parser.add_argument("--proposal", required=True)
     parser.add_argument("--policy", required=True)
     parser.add_argument("--expected-base-sha", required=True)
     args = parser.parse_args(argv)
     try:
-        proposal_path, policy_path = Path(args.proposal), Path(args.policy)
-        if proposal_path.stat().st_size > _MAX_INPUT_BYTES or policy_path.stat().st_size > 16_384:
-            raise ValueError("Worker input exceeds size limits")
-        proposal = parse_patch_proposal(
-            proposal_path.read_text(encoding="utf-8"),
-            _validate_policy(json.loads(policy_path.read_text(encoding="utf-8")))[0],
+        policy_path = Path(args.policy)
+        if policy_path.stat().st_size > 16_384:
+            raise ValueError("Worker policy exceeds size limits")
+        paths, commands, timeout, tree_sha, patch_sha, changed_paths = _validate_policy(
+            json.loads(policy_path.read_text(encoding="utf-8"))
         )
-        paths, commands, timeout = _validate_policy(json.loads(policy_path.read_text(encoding="utf-8")))
-        result = execute_patch_in_checkout(
-            proposal, checkout=args.checkout, expected_base_sha=args.expected_base_sha,
-            allowed_paths=paths, trusted_test_commands=commands,
+        if set(changed_paths) - set(paths):
+            raise ValueError("Expected changed paths exceed the task allowlist")
+        result = run_trusted_tests_on_prepared_checkout(
+            args.checkout,
+            expected_base_sha=args.expected_base_sha,
+            expected_tree_sha=tree_sha,
+            expected_patch_sha256=patch_sha,
+            expected_changed_paths=changed_paths,
+            trusted_test_commands=commands,
             command_timeout_seconds=timeout,
         )
     except (OSError, UnicodeDecodeError, ValueError, KeyError, TypeError):
