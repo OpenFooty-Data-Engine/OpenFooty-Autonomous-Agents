@@ -4,6 +4,26 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 import json
+from typing import Callable, TypeVar
+
+
+class LedgerStoreError(RuntimeError):
+    """Base class for durable ledger storage failures."""
+
+
+class LedgerConflictError(LedgerStoreError):
+    """A compare-and-swap write lost to another ledger writer."""
+
+
+class LedgerAccessError(LedgerStoreError):
+    """The ledger backend rejected authentication or permissions."""
+
+
+class LedgerTransportError(LedgerStoreError):
+    """The ledger backend could not be reached or returned invalid data."""
+
+
+_T = TypeVar("_T")
 
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, validate_task
 
@@ -66,6 +86,43 @@ def validate_snapshot(snapshot: LedgerSnapshot) -> None:
         raise ValueError("A task cannot have multiple simultaneous claims")
 
 
+def mutate_snapshot(
+    store,
+    mutation: Callable[[LedgerSnapshot], tuple[LedgerSnapshot, _T]],
+    *,
+    max_attempts: int = 8,
+):
+    """Apply a pure, revalidated ledger mutation with bounded CAS conflict retries.
+
+    The mutation is re-run against the latest snapshot after every conflict. It
+    must contain no external side effects and must re-check task state, leases,
+    dependencies and path locks on every invocation.
+    """
+    if not callable(mutation):
+        raise TypeError("A pure ledger mutation callback is required")
+    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+        raise ValueError("Ledger mutation retry count must be a positive integer")
+    for attempt in range(max_attempts):
+        version = store.load()
+        result = mutation(version.snapshot)
+        if not isinstance(result, tuple) or len(result) != 2:
+            raise TypeError("Ledger mutation must return (snapshot, result)")
+        updated, value = result
+        if not isinstance(updated, LedgerSnapshot):
+            raise TypeError("Ledger mutation must return a LedgerSnapshot")
+        validate_snapshot(updated)
+        if updated == version.snapshot:
+            return version, value, False
+        try:
+            saved = store.save(updated, expected_blob_sha=version.blob_sha)
+        except LedgerConflictError:
+            if attempt + 1 >= max_attempts:
+                raise
+            continue
+        return saved, value, True
+    raise LedgerConflictError("Ledger mutation retry budget exhausted")
+
+
 def recover_expired_claims(snapshot: LedgerSnapshot, now: datetime) -> LedgerSnapshot:
     validate_snapshot(snapshot)
     current = _aware(now)
@@ -110,6 +167,17 @@ def claim_task(
         raise ValueError("Task does not exist")
     if task.status is not TaskStatus.QUEUED:
         raise ValueError("Only queued tasks can be claimed")
+    target_paths = {
+        path for item in task.work_items for path in item.paths
+    }
+    active_paths = {
+        path
+        for other in recovered.tasks
+        if other.repository == task.repository and other.status is TaskStatus.RUNNING
+        for item in other.work_items for path in item.paths
+    }
+    if target_paths & active_paths:
+        raise ValueError("Task paths conflict with an active claim in the same repository")
     claim = TaskClaim(
         task_id=task_id,
         owner=owner.strip(),
