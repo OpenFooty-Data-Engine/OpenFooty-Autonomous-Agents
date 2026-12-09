@@ -197,6 +197,25 @@ class AuditorRepairLoopTests(unittest.TestCase):
         self.assertEqual(result.pending_task_ids, ("task-original",))
         self.assertFalse(result.repair_task_ids)
 
+    def test_merged_pr_without_exact_head_auditor_evidence_is_blocked(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(
+                    pr_state="closed", merged=True,
+                    review_decision="", review_reviewer_id="",
+                    review_reviewed_sha="", review_findings=(),
+                )
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertFalse(result.pending_task_ids)
+        self.assertFalse(result.repair_task_ids)
+        blocked = store.snapshot.tasks[0]
+        self.assertEqual(blocked.status, TaskStatus.BLOCKED)
+        self.assertIn("operator reconciliation required", blocked.last_error)
+
     def test_end_to_end_rejection_reconnaissance_repair_and_fresh_approval(self):
         original = waiting_task()
         store = MemoryStore(LedgerSnapshot((original,)))
