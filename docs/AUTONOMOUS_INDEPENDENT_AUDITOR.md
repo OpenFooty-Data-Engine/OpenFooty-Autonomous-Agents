@@ -1,30 +1,24 @@
 # Autonomous independent PR auditor
 
-The coordinator's merge-only reconciliation can request a model-backed review and
-submit the result through a dedicated GitHub reviewer identity. The reviewer
-identity is not a publisher, executor, merge actor, or PR author.
+The merge-only reconciliation workflow uses a dedicated GitHub reviewer identity
+and model-backed review. This reviewer is separate from the task publisher,
+executor, central ledger writer, and merge actor.
 
-## Primary reviewer and optional backup
+## Required one-time setup
 
-The primary reviewer is the separately installed GitHub App
-`openfooty-independent-auditor[bot]`. It is in the trusted auditor allowlist
-and reviews independently; GitHub does not support requesting bot reviews
-through the normal requested-reviewers endpoint. The merge gate still requires
-a real exact-head APPROVED review from that App or another allowlisted auditor.
-If the App is unavailable or has not approved, the merge remains blocked.
+Create an Actions secret named `OPENFOOTY_AUDITOR_TOKEN` using a fine-grained
+GitHub token for the independent account `CyGhJa002`. Grant it access to the
+three allowlisted target repositories and only the permissions needed to read
+pull requests and submit pull-request reviews. Do not reuse the publisher,
+read-only, central-ledger, or merge token.
 
-An optional automated backup is the `CyGhJa002` account. To enable model-backed
-backup reviews, create an Actions secret named `OPENFOOTY_AUDITOR_TOKEN` with a
-fine-grained token for `CyGhJa002`. Grant access to the allowlisted target
-repositories and only the permissions required to read pull requests and
-submit pull-request reviews. Do not reuse the publisher, read-only,
-central-ledger, or merge token.
+Then run **Actions → Verify required independent auditor credential → Run workflow**.
+It must report `CyGhJa002`. Missing or mismatched credentials fail the
+verification workflow. The token is never printed or persisted.
 
-Run **Actions → Verify independent auditor credential → Run workflow**. The
-workflow must report `CyGhJa002`. It never prints the token. This secret is
-optional when the installed Auditor App is active; without it the workflow
-does not request a human backup reviewer. If the identity
-does not match, stop and replace the secret.
+The repository's available GitHub App installations do not currently establish
+an installed independent-auditor App, so the system does not assume one exists.
+It will not silently delegate approval to an unverified bot identity.
 
 ## Model review policy
 
@@ -37,14 +31,13 @@ does not match, stop and replace the secret.
 - Reviews are submitted against the exact current PR head. A new commit needs
   a fresh review.
 
-The model review is not the merge authority. The guarded merge gate independently
+The model review is not the merge authority. The guarded merge gate separately
 checks the task-ledger checkpoint, exact-head required checks, tested/published
-tree, current reviewer identity, unresolved threads, and branch protection
-through GitHub's normal merge API.
+tree, reviewer identity, unresolved threads, and GitHub's normal merge API.
 
 ## Activation boundaries
 
-The scheduled merge-only workflow remains separate from production task
-dispatch. Production dispatch continues to require both existing
-owner-controlled enablement variables. The auditor does not bypass branch
-protection or approve work authored by the auditor, publisher, or executor.
+The scheduled merge-only workflow is separate from production task dispatch.
+Production dispatch continues to require both existing owner-controlled
+enablement variables. The auditor cannot approve work authored by the auditor,
+publisher, or executor, and cannot bypass branch protection.
