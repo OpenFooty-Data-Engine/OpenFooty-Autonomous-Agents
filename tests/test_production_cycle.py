@@ -8,6 +8,7 @@ from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
     _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
+    _validate_sandbox_acceptance_patch,
     select_sandbox_settled_tasks,
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
@@ -702,6 +703,98 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertTrue(api.requests[0][1].endswith("/pulls/155/update-branch"))
         self.assertEqual(api.requests[0][2], {"expected_head_sha": head})
         self.assertEqual(store.saves, 0)
+
+
+    def test_sandbox_acceptance_contract_rejects_generic_noop_assertion_and_accepts_json_round_trip(self):
+        from types import SimpleNamespace
+
+        task = SimpleNamespace(
+            repository="OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
+            work_items=(SimpleNamespace(item_id="sandbox-acceptance-tests-retry-18"),),
+        )
+        before = """import unittest
+
+
+class AgentSandboxAcceptanceTests(unittest.TestCase):
+    def test_sandbox_is_ready_for_controlled_agent_work(self):
+        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+        invalid = before.replace(
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
+            '    def test_json_round_trip_preserves_nested_data(self):\n'
+            '        self.assertTrue(True)\n',
+        )
+        valid = before.replace("import unittest\n", "import json\nimport unittest\n").replace(
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
+            '    def test_json_round_trip_preserves_nested_data(self):\n'
+            '        data = {"match": {"home": "A", "away": "B"}, "goals": [1, 2], "metadata": {"round": 1}}\n'
+            '        encoded = json.dumps(data, sort_keys=True)\n'
+            '        decoded = json.loads(encoded)\n'
+            '        self.assertEqual(decoded, data)\n',
+        )
+        self.assertFalse(_validate_sandbox_acceptance_patch(task, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": invalid}))
+        self.assertTrue(_validate_sandbox_acceptance_patch(task, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": valid}))
+
+    def test_closed_unmerged_review_pr_requeues_task_with_bounded_attempt_and_clears_checkpoint(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint, reconcile_review_once
+        from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=repository, pull_request=2, tested_base_sha="a" * 40,
+            tested_tree_sha="b" * 40, required_checks=("sandbox-tests",),
+            auditor_logins=("CyGhJa002",),
+        ))
+        task = Task(
+            task_id="issue-153", repository=repository,
+            title="Eighteenth bounded sandbox acceptance attempt",
+            priority=1,
+            work_items=(WorkItem(
+                item_id="sandbox-acceptance-tests-retry-18",
+                title="Add nested JSON round-trip test",
+                paths=("tests/test_agent_sandbox.py",),
+                acceptance_criteria=("Add the required nested JSON round-trip test",),
+            ),),
+            acceptance_criteria=("Add the required nested JSON round-trip test",),
+            status=TaskStatus.AWAITING_REVIEW, attempts=1, max_attempts=3,
+            checkpoint=checkpoint,
+            attempt_history=("attempt=1;failure=invalid_output",),
+        )
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot((task,), ())
+                self.version = 0
+
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha=f"blob-{self.version}")
+
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.version += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha=f"blob-{self.version}")
+
+        class Evidence:
+            def read(self, **kwargs):
+                return SimpleNamespace(pr_state="closed", merged=False)
+
+        store = Store()
+        result = reconcile_review_once(store, Evidence())
+        updated = store.snapshot.tasks[0]
+        self.assertEqual(result.pending_task_ids, ())
+        self.assertEqual(updated.status, TaskStatus.QUEUED)
+        self.assertEqual(updated.attempts, 2)
+        self.assertEqual(updated.checkpoint, "")
+        self.assertIsNone(updated.owner)
+        self.assertEqual(updated.attempt_history[-1], "attempt=2;failure=invalid_output")
 
 
 if __name__ == "__main__":
