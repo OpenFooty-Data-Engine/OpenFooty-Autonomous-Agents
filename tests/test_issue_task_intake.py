@@ -1,6 +1,12 @@
+import io
+import json
 import unittest
+from unittest.mock import patch
 
-from openfooty_agents.coordinator.issue_intake import parse_issue_task
+from openfooty_agents.coordinator.issue_intake import (
+    _refresh_authoritative_issue_authorization,
+    parse_issue_task,
+)
 
 
 WORK_ITEMS = """[
@@ -63,6 +69,39 @@ class IssueTaskIntakeTests(unittest.TestCase):
         )
         task = parse_issue_task(body)
         self.assertEqual(task.repository, "OpenFooty-Data-Engine/OpenFooty-Data-Engine")
+
+    def test_refreshes_stale_issue_author_association_from_github(self):
+        submitted = event()
+        submitted["issue"]["author_association"] = "NONE"
+        submitted["issue"]["user"] = {"login": "jacksonader003-ship-it"}
+        metadata = {
+            "number": 51,
+            "author_association": "MEMBER",
+            "user": {"login": "jacksonader003-ship-it"},
+        }
+        with patch(
+            "openfooty_agents.coordinator.issue_intake.urlopen",
+            return_value=io.BytesIO(json.dumps(metadata).encode("utf-8")),
+        ):
+            refreshed = _refresh_authoritative_issue_authorization(submitted, "test-token")
+        self.assertEqual(refreshed["issue"]["author_association"], "MEMBER")
+        self.assertEqual(refreshed["issue"]["user"]["login"], "jacksonader003-ship-it")
+        self.assertEqual(submitted["issue"]["author_association"], "NONE")
+
+    def test_rejects_author_mismatch_during_authorization_refresh(self):
+        submitted = event()
+        submitted["issue"]["user"] = {"login": "unexpected-user"}
+        metadata = {
+            "number": 51,
+            "author_association": "MEMBER",
+            "user": {"login": "different-user"},
+        }
+        with patch(
+            "openfooty_agents.coordinator.issue_intake.urlopen",
+            return_value=io.BytesIO(json.dumps(metadata).encode("utf-8")),
+        ):
+            with self.assertRaisesRegex(ValueError, "author changed"):
+                _refresh_authoritative_issue_authorization(submitted, "test-token")
 
     def test_rejects_issue_author_without_repository_access(self):
         malformed = event()
