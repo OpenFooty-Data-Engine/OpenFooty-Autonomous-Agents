@@ -202,7 +202,7 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
     fingerprint = hashlib.sha256(material.encode()).hexdigest()
     check_evidence = tuple(sorted(
         f"{check.name}|{check.head_sha}|{check.status}|{check.conclusion}"
-        for check in evidence.checks if check.name in policy.required_checks
+        for check in evidence.checks if high_risk or check.name in policy.required_checks
     ))
     review_evidence = tuple(sorted(
         f"{review.login}|{review.state}|{review.commit_sha}|{review.submitted_at}"
