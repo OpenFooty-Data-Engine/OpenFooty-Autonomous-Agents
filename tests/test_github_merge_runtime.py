@@ -1,4 +1,5 @@
 import unittest
+from urllib.error import HTTPError, URLError
 import json
 import tempfile
 from pathlib import Path
@@ -55,6 +56,22 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
     def test_missing_token_is_rejected(self):
         with self.assertRaises(ValueError):
             GitHubAPI("")
+
+    def test_github_http_errors_are_normalized_without_response_content(self):
+        def reject(request, timeout=30):
+            raise HTTPError(request.full_url, 403, "private response details", None, None)
+
+        api = GitHubAPI("token", opener=reject)
+        with self.assertRaisesRegex(RuntimeError, "^github_api_http_403$"):
+            api.get("/user")
+
+    def test_github_transport_errors_are_normalized_without_host_details(self):
+        def reject(request, timeout=30):
+            raise URLError("private network details")
+
+        api = GitHubAPI("token", opener=reject)
+        with self.assertRaisesRegex(RuntimeError, "^github_api_transport_error$"):
+            api.get("/user")
 
     def test_execution_requires_explicit_owner_opt_in_before_network(self):
         with self.assertRaisesRegex(RuntimeError, "enabled=true and dry_run=false"):
