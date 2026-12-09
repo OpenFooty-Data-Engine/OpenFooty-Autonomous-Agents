@@ -530,14 +530,10 @@ def _run_guarded_merge_reconciliation(
                     publisher_logins=publisher_logins,
                 )
             elif execute:
-                decisions.append({
-                    "task_id": task.task_id,
-                    "repository": checkpoint.repository,
-                    "pull_request": checkpoint.pull_request,
-                    "status": "blocked",
-                    "reason": "independent_auditor_credential_missing",
-                })
-                continue
+                # Existing real exact-head approvals can still pass the merge gate.
+                # New PRs cannot receive autonomous approval until the separate
+                # reviewer token is configured and identity-verified.
+                audit_result = {"status": "existing_exact_head_approval_only"}
             result = execute_gate(
                 api, checkpoint.repository, checkpoint.pull_request, policy,
                 execute=execute, ledger_token=ledger_token,
@@ -571,12 +567,12 @@ def main(argv: list[str] | None = None) -> int:
         ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
         merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
         auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
-        if not ledger_token or not merge_token or not auditor_token:
-            print(json.dumps({"ok": False, "error": "central_ledger_merge_and_independent_auditor_credentials_required"}))
+        if not ledger_token or not merge_token:
+            print(json.dumps({"ok": False, "error": "central_ledger_and_dedicated_merge_credentials_required"}))
             return 2
         configured = [ledger_token, merge_token, auditor_token]
         if len(configured) != len(set(configured)):
-            print(json.dumps({"ok": False, "error": "ledger_merge_and_independent_auditor_credentials_must_be_distinct"}))
+            print(json.dumps({"ok": False, "error": "ledger_merge_and_optional_auditor_credentials_must_be_distinct"}))
             return 2
         try:
             store = GitHubContentsLedgerStore(token=ledger_token)
