@@ -52,18 +52,40 @@ jobs:
           load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Verify publisher identity and export expected login
+        if: steps.queue.outputs.needs_executor == 'true'
+        env:
+          TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${TARGET_REPOSITORY_PUBLISHER_TOKEN}" ]]; then
+            echo "::error::TARGET_REPOSITORY_PUBLISHER_TOKEN is not configured"
+            exit 1
+          fi
+          profile="$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer ${TARGET_REPOSITORY_PUBLISHER_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/user)"
+          login="$(python -c 'import json,sys; print(json.load(sys.stdin).get("login", ""))' <<< "${profile}")"
+          if [[ -z "${login}" ]]; then
+            echo "::error::GitHub did not return an authenticated publisher login"
+            exit 1
+          fi
+          echo "OPENFOOTY_EXPECTED_PUBLISHER_LOGIN=${login}" >> "$GITHUB_ENV"
+          echo "OPENFOOTY_TASK_EXECUTOR_LOGIN=${login}" >> "$GITHUB_ENV"
+          echo "Publisher identity verified and supplied to the repair coordinator."
       - name: Execute auditor repair tasks only
+        if: steps.queue.outputs.needs_executor == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
           TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
           CYBER_GHORST_PUBLISHER_TOKEN: ${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}
-          OPENFOOTY_EXPECTED_PUBLISHER_LOGIN: ${{ vars.OPENFOOTY_TASK_EXECUTOR_LOGIN }}
           OPENFOOTY_REQUIRE_PUBLISHER_IDENTITY: 'true'
           OPENFOOTY_MERGE_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN }}
           OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}
           OPENFOOTY_EXPECTED_AUDITOR_LOGIN: CyGhJa002
-          OPENFOOTY_TASK_EXECUTOR_LOGIN: ${{ vars.OPENFOOTY_TASK_EXECUTOR_LOGIN }}
           OPENFOOTY_WORKER_ID: "review-repair-1"
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON || secrets.OPENFOOTY_RUNTIME_POLICY_JSON }}
           OPENFOOTY_EXECUTOR_IMAGE: openfooty-agent-executor:runtime
@@ -75,6 +97,10 @@ jobs:
           CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
           CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
         run: python -m openfooty_agents.coordinator.production_cycle --review-repairs-only
+      - name: Report idle repair queue without initializing an executor
+        if: steps.queue.outputs.needs_executor != 'true'
+        run: |
+          echo '{"ok":true,"status":"idle_no_ready_repair_tasks","repair_execution_started":false}'
       - name: Publish task health alerts even after a failed cycle
         if: always()
         env:
