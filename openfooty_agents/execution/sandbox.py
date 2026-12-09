@@ -198,27 +198,32 @@ def run_trusted_tests_on_prepared_checkout(
     prepared = ExecutionResult(
         True, changed, (), "", expected_base_sha, expected_patch_sha256, expected_tree_sha,
     )
+    def outcome(success: bool, checks: Sequence[CheckResult], failure: str = "") -> ExecutionResult:
+        return ExecutionResult(
+            success, changed, tuple(checks), failure,
+            expected_base_sha, expected_patch_sha256, expected_tree_sha,
+        )
     root = Path(checkout).resolve(strict=True)
     if not verify_prepared_checkout(root, prepared):
-        return ExecutionResult(False, changed, (), "Read-only worker checkout did not match the host-prepared tree")
+        return outcome(False, (), "Read-only worker checkout did not match the host-prepared tree")
     checks: list[CheckResult] = []
     with tempfile.TemporaryDirectory(prefix="openfooty-agent-test-home-") as home:
         env = _safe_environment(home)
         for command in trusted_test_commands:
             argv = tuple(command)
             if not argv or Path(argv[0]).name not in _ALLOWED_TEST_EXECUTABLES:
-                return ExecutionResult(False, changed, tuple(checks), "Test command is not in the trusted executable allowlist")
+                return outcome(False, checks, "Test command is not in the trusted executable allowlist")
             try:
                 result = _run(argv, cwd=root, timeout=command_timeout_seconds, env=env)
             except subprocess.TimeoutExpired:
-                return ExecutionResult(False, changed, tuple(checks), "Trusted test command timed out")
+                return outcome(False, checks, "Trusted test command timed out")
             checks.append(CheckResult(argv, result.returncode, result.stdout[-_MAX_OUTPUT:]))
             if result.returncode:
-                return ExecutionResult(False, changed, tuple(checks), "A trusted test command failed")
+                return outcome(False, checks, "A trusted test command failed")
         if not checks:
-            return ExecutionResult(False, changed, (), "At least one trusted test command is required")
+            return outcome(False, (), "At least one trusted test command is required")
     if not verify_prepared_checkout(root, prepared):
-        return ExecutionResult(False, changed, tuple(checks), "Tests modified the prepared checkout")
+        return outcome(False, checks, "Tests modified the prepared checkout")
     return ExecutionResult(
         True, changed, tuple(checks), "", expected_base_sha,
         expected_patch_sha256, expected_tree_sha,
