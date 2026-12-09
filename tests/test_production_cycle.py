@@ -724,19 +724,19 @@ if __name__ == "__main__":
     unittest.main()
 """
         invalid = before.replace(
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\\n',
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\\n\\n'
-            '    def test_json_round_trip_preserves_nested_data(self):\\n'
-            '        self.assertTrue(True)\\n',
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
+            '    def test_json_round_trip_preserves_nested_data(self):\n'
+            '        self.assertTrue(True)\n',
         )
-        valid = before.replace("import unittest\\n", "import json\\nimport unittest\\n").replace(
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\\n',
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\\n\\n'
-            '    def test_json_round_trip_preserves_nested_data(self):\\n'
-            '        data = {"match": {"home": "A", "away": "B"}, "goals": [1, 2], "metadata": {"round": 1}}\\n'
-            '        encoded = json.dumps(data, sort_keys=True)\\n'
-            '        decoded = json.loads(encoded)\\n'
-            '        self.assertEqual(decoded, data)\\n',
+        valid = before.replace("import unittest\n", "import json\nimport unittest\n").replace(
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
+            '    def test_json_round_trip_preserves_nested_data(self):\n'
+            '        data = {"match": {"home": "A", "away": "B"}, "goals": [1, 2], "metadata": {"round": 1}}\n'
+            '        encoded = json.dumps(data, sort_keys=True)\n'
+            '        decoded = json.loads(encoded)\n'
+            '        self.assertEqual(decoded, data)\n',
         )
         self.assertFalse(_validate_sandbox_acceptance_patch(task, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": invalid}))
         self.assertTrue(_validate_sandbox_acceptance_patch(task, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": valid}))
