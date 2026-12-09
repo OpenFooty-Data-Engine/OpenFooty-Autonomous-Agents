@@ -41,6 +41,26 @@ class ProviderReadinessTests(unittest.TestCase):
         self.assertFalse(result["providers"]["cloudflare"]["ready"])
         self.assertIn("CLOUDFLARE_ACCOUNT_ID", result["providers"]["cloudflare"]["missing_or_unconfirmed"])
 
+    def test_nvidia_remains_disabled_even_when_environment_is_populated(self):
+        result = inspect_provider_readiness({
+            "NVIDIA_API_KEY": "secret-value",
+            "NVIDIA_MODEL": "nemotron",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+        })
+        self.assertFalse(result["providers"]["nvidia"]["ready"])
+        self.assertIn("disabled_by_zero_cost_policy", result["providers"]["nvidia"]["missing_or_unconfirmed"])
+
+    def test_readiness_does_not_claim_account_billing_or_entitlement_verification(self):
+        result = inspect_provider_readiness({
+            "GEMINI_API_KEY": "secret-value",
+            "GEMINI_FREE_MODELS": "gemini-3.6-flash",
+            "GEMINI_ZERO_COST_CONFIRMED": "true",
+        })
+        self.assertFalse(result["account_entitlement_verified"])
+        self.assertFalse(result["paid_overage_state_verified"])
+        self.assertIn("does not verify account entitlement", result["message"])
+        self.assertNotIn("secret-value", str(result))
+
     def test_direct_paid_and_unverified_providers_are_always_disabled(self):
         values = {
             "KIMI_API_KEY": "secret", "KIMI_MODEL": "model",

@@ -32,14 +32,19 @@
   "owner_logins": [],
   "merge_method": "squash",
   "high_risk_paths": [
+    "requirements-live.txt",
     "scripts/production.py"
   ],
   "high_risk_prefixes": [
+    ".github/",
     ".github/workflows/",
     "config/",
+    "credentials/",
     "migrations/",
-    "secrets/",
-    "credentials/"
+    "openfooty_agents/",
+    "profiles/",
+    "scripts/",
+    "secrets/"
   ],
   "review_intake_repositories": [
     "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"

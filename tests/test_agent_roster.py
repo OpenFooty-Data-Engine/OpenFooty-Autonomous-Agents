@@ -45,6 +45,12 @@ class AgentRosterConfigTests(unittest.TestCase):
         self.assertIn("@cf/google/gemma-4-26b-a4b-it", model_ids)
         self.assertEqual(cloudflare["free_allowance"]["neurons_per_day"], 10000)
 
+    def test_gemini_roles_do_not_advertise_nvidia_model_families(self):
+        agents = {agent["id"]: agent for agent in self.data["agents"]}
+        for role in ("engineering", "e2e_readiness"):
+            self.assertEqual(agents[role]["primary"]["provider"], "gemini")
+            self.assertEqual(agents[role]["primary"]["model_family"], "Gemini Flash")
+
     def test_live_api_is_optional_and_separate_from_code_generation(self):
         live = self.data["providers"]["gemini"]["live_api"]
         self.assertEqual(
