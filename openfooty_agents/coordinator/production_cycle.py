@@ -667,8 +667,17 @@ class ProductionExecutor:
             )
         except PublishError as exc:
             message = str(exc)
-            kind = FailureKind.TRANSIENT if "Base branch moved" in message or "HTTP 5" in message else FailureKind.UNKNOWN
-            return ExecutionOutcome(False, kind, "PR publication failed; no task completion was recorded")
+            kind = exc.kind
+            if kind is FailureKind.UNKNOWN and (
+                "Base branch moved" in message or "HTTP 5" in message
+            ):
+                kind = FailureKind.TRANSIENT
+            return ExecutionOutcome(
+                False, kind,
+                "PR publication was rate limited; the task will be safely deferred"
+                if kind is FailureKind.COOLDOWN
+                else "PR publication failed; no task completion was recorded",
+            )
         except Exception as exc:  # noqa: BLE001 - never persist exception contents
             kind = getattr(exc, "kind", FailureKind.UNKNOWN)
             try:

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import base64
+import time
 import unittest
+from email.message import Message
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, encode_snapshot
@@ -11,6 +14,7 @@ from openfooty_agents.integrations.github_ledger import (
     DEFAULT_REPOSITORY,
     GitHubContentsLedgerStore,
     LedgerConflictError,
+    LedgerRateLimitError,
     LedgerStoreError,
 )
 
@@ -58,6 +62,24 @@ class GitHubContentsLedgerStoreTests(unittest.TestCase):
             with self.assertRaises(LedgerConflictError):
                 self.store.save(self.snapshot, "old-blob-sha")
         request.assert_called_once()
+
+    def test_primary_rate_limit_403_is_classified_as_deferred_rate_limit(self):
+        headers = Message()
+        headers["X-RateLimit-Remaining"] = "0"
+        headers["X-RateLimit-Reset"] = str(int(time.time()) + 90)
+        error = HTTPError("https://api.github.com", 403, "rate limited", headers, None)
+        with patch("openfooty_agents.integrations.github_ledger.urlopen", side_effect=error):
+            with self.assertRaises(LedgerRateLimitError) as caught:
+                self.store.load()
+        self.assertGreater(caught.exception.retry_after_seconds, 0)
+
+    def test_422_validation_failure_is_not_retried_as_a_cas_conflict(self):
+        headers = Message()
+        error = HTTPError("https://api.github.com", 422, "validation failed", headers, None)
+        with patch("openfooty_agents.integrations.github_ledger.urlopen", side_effect=error):
+            with self.assertRaises(LedgerStoreError) as caught:
+                self.store.save(self.snapshot, "old-blob-sha")
+        self.assertNotIsInstance(caught.exception, LedgerConflictError)
 
     def test_restricts_storage_to_private_central_repository(self):
         with self.assertRaises(ValueError):
