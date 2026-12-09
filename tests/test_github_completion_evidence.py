@@ -90,8 +90,8 @@ class GitHubCompletionEvidenceRepairTests(unittest.TestCase):
 
     def test_reads_structured_exact_head_findings_from_review_body_when_no_inline_comments(self):
         body = (
-            "Independent automated review on exact head.\\n"
-            "Findings:\\n"
+            "Independent automated review on exact head.\n"
+            "Findings:\n"
             "- [high] .github/workflows/agent-task-intake.yml:37 — "
             "Keep authorization policy sourced from controlled repository variables."
         )
