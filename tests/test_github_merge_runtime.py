@@ -135,7 +135,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertEqual(result["failure"], "merge_api_RuntimeError")
         merge_calls = [call for call in api.calls if call[0] == "PUT"]
         self.assertEqual(len(merge_calls), 1)
-        outcome_comment = next(call[2]["body"] for call in api.calls if call[0] == "POST")
+        outcome_comment = next(call[2]["body"] for call in api.calls if call[0] == "POST" and "body" in call[2])
         self.assertIn("merge_api_RuntimeError", outcome_comment)
         self.assertNotIn("private response body", outcome_comment)
 
