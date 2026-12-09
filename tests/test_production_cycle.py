@@ -594,6 +594,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                     return [{"filename": ".github/workflows/example.yml"}]
                 return []
             def get(self, path):
+                if path.endswith("/branches/main"):
+                    return {"commit": {"sha": base}}
                 if path.endswith("/pulls/155"):
                     return {
                         "state": "open", "draft": False, "merged": False, "mergeable": True,
@@ -605,10 +607,14 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                         "head_sha": head,
                         "pull_requests": [{"number": 155, "base": {"sha": base}}],
                     }]}
+                if path.endswith("/actions/runs/123"):
+                    return {"path": ".github/workflows/auditor-review-reconciliation.yml"}
                 if path.endswith("/check-runs?per_page=100"):
-                    return {"total_count": 2, "check_runs": [
+                    return {"total_count": 3, "check_runs": [
                         {"name": "unit-tests", "head_sha": head, "status": "completed", "conclusion": "success"},
                         {"name": "offline-runtime-acceptance", "head_sha": head, "status": "completed", "conclusion": "success"},
+                        {"name": "reconcile", "head_sha": head, "status": "in_progress",
+                         "details_url": "https://github.com/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/actions/runs/123/job/456"},
                     ]}
                 if path.endswith(f"/commits/{head}"):
                     return {"commit": {"tree": {"sha": tree}}}
@@ -636,6 +642,67 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(repeated[0]["status"], "already_registered")
         self.assertEqual(store.saves, 1)
 
+    def test_external_pr_review_intake_keeps_untrusted_reconcile_checks_blocking(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        head, base = "d" * 40, "b" * 40
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot(())
+                self.saves = 0
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.saves += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha="new-ledger-blob")
+
+        class API:
+            def pages(self, path):
+                if path.endswith("/pulls?state=open&base=main&per_page=100"):
+                    return [{"number": 155}]
+                if path.endswith("/pulls/155/files?per_page=100"):
+                    return [{"filename": ".github/workflows/example.yml"}]
+                return []
+            def get(self, path):
+                if path.endswith("/branches/main"):
+                    return {"commit": {"sha": base}}
+                if path.endswith("/pulls/155"):
+                    return {
+                        "state": "open", "draft": False, "merged": False, "mergeable": True,
+                        "base": {"ref": "main", "sha": base},
+                        "head": {"sha": head},
+                    }
+                if "/actions/runs?" in path:
+                    return {"workflow_runs": [{
+                        "head_sha": head,
+                        "pull_requests": [{"number": 155, "base": {"sha": base}}],
+                    }]}
+                if path.endswith("/actions/runs/123"):
+                    return {"path": ".github/workflows/untrusted-reconcile.yml"}
+                if path.endswith("/check-runs?per_page=100"):
+                    return {"total_count": 3, "check_runs": [
+                        {"name": "unit-tests", "head_sha": head, "status": "completed", "conclusion": "success"},
+                        {"name": "offline-runtime-acceptance", "head_sha": head, "status": "completed", "conclusion": "success"},
+                        {"name": "reconcile", "head_sha": head, "status": "in_progress",
+                         "details_url": "https://github.com/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/actions/runs/123/job/456"},
+                    ]}
+                if path.endswith(f"/commits/{head}"):
+                    return {"commit": {"tree": {"sha": "c" * 40}}}
+                raise AssertionError(f"Unexpected API path: {path}")
+
+        store = Store()
+        result = _register_external_review_candidates(
+            store, API(), Path("config/merge_policy.json"),
+        )
+        self.assertEqual(result[0]["status"], "high_risk_checks_not_all_terminal")
+        self.assertEqual(store.saves, 0)
+        self.assertEqual(store.snapshot.tasks, ())
+
+
     def test_external_pr_review_intake_does_not_register_failed_or_stale_checks(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
@@ -659,6 +726,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                     return [{"number": 155}]
                 return [{"filename": "src/example.py"}] if "/files?" in path else []
             def get(self, path):
+                if path.endswith("/branches/main"):
+                    return {"commit": {"sha": base}}
                 if path.endswith("/pulls/155"):
                     return {"state": "open", "draft": False, "merged": False,
                             "base": {"ref": "main", "sha": base},
@@ -732,6 +801,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def pages(self, path):
                 return [{"number": 155}] if path.endswith("/pulls?state=open&base=main&per_page=100") else []
             def get(self, path):
+                if path.endswith("/branches/main"):
+                    return {"commit": {"sha": current_base}}
                 if path.endswith("/pulls/155"):
                     return {"state": "open", "draft": False, "merged": False, "mergeable": True,
                             "base": {"ref": "main", "sha": current_base},
@@ -752,6 +823,52 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertTrue(api.requests[0][1].endswith("/pulls/155/update-branch"))
         self.assertEqual(api.requests[0][2], {"expected_head_sha": head})
         self.assertEqual(store.saves, 0)
+
+
+    def test_external_pr_review_intake_updates_same_repo_branch_when_pr_base_snapshot_is_behind_main(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+        head, current_base, stale_base = "d" * 40, "c" * 40, "b" * 40
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot(())
+                self.saves = 0
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.saves += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha="new-ledger-blob")
+
+        class API:
+            def __init__(self):
+                self.requests = []
+            def pages(self, path):
+                return [{"number": 155}] if path.endswith("/pulls?state=open&base=main&per_page=100") else []
+            def get(self, path):
+                if path.endswith("/pulls/155"):
+                    return {
+                        "state": "open", "draft": False, "merged": False, "mergeable": True,
+                        "base": {"ref": "main", "sha": stale_base},
+                        "head": {"sha": head, "repo": {"full_name": "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"}},
+                    }
+                if path.endswith("/branches/main"):
+                    return {"commit": {"sha": current_base}}
+                raise AssertionError(f"Unexpected API path: {path}")
+            def request(self, method, url, payload):
+                self.requests.append((method, url, payload))
+                return ({}, {})
+
+        store, api = Store(), API()
+        result = _register_external_review_candidates(store, api, Path("config/merge_policy.json"))
+        self.assertEqual(result[0]["status"], "base_update_requested")
+        self.assertEqual(api.requests[0][0], "POST")
+        self.assertTrue(api.requests[0][1].endswith("/pulls/155/update-branch"))
+        self.assertEqual(api.requests[0][2], {"expected_head_sha": head})
+        self.assertEqual(store.saves, 0)
+        self.assertEqual(store.snapshot.tasks, ())
 
 
     def test_sandbox_acceptance_contract_rejects_generic_noop_assertion_and_accepts_json_round_trip(self):

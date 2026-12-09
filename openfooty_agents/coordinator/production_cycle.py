@@ -15,6 +15,7 @@ import logging
 import sys
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 import subprocess
 import tempfile
 from typing import Any
@@ -727,6 +728,40 @@ def _summarize_coordinator_outcome(snapshot, cycles: list[dict[str, Any]], attem
 
 
 
+_CONTROL_PLANE_RECONCILIATION_WORKFLOWS = {
+    ".github/workflows/auditor-review-reconciliation.yml",
+    ".github/workflows/merge-reconciliation.yml",
+}
+
+
+def _is_control_plane_reconciliation_check(api: GitHubAPI, prefix: str, check: dict[str, Any]) -> bool:
+    """Exclude only trusted control-plane reconcile jobs from high-risk CI inventory.
+
+    These workflows run in response to reviews and PR changes. Counting their own
+    in-progress job as a prerequisite for reconciliation creates a circular gate.
+    Unknown workflows named "reconcile" remain ordinary checks and still block
+    intake until they reach a terminal successful/skipped state.
+    """
+    if check.get("name") != "reconcile":
+        return False
+    details_url = check.get("details_url", "")
+    if not isinstance(details_url, str):
+        return False
+    parsed = urlparse(details_url)
+    if parsed.scheme != "https" or parsed.netloc != "github.com":
+        return False
+    browser_repo_path = "/" + "/".join(prefix.split("/")[2:])
+    expected_prefix = browser_repo_path + "/actions/runs/"
+    if not parsed.path.startswith(expected_prefix):
+        return False
+    suffix = parsed.path[len(expected_prefix):]
+    run_id = suffix.split("/", 1)[0]
+    if not run_id.isdigit():
+        return False
+    run = api.get(f"{prefix}/actions/runs/{run_id}")
+    return run.get("path") in _CONTROL_PLANE_RECONCILIATION_WORKFLOWS
+
+
 def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Path) -> list[dict[str, Any]]:
     """Create ledger checkpoints only from independently verifiable exact-head GitHub evidence.
 
@@ -761,6 +796,30 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                     base = (pr.get("base") or {}).get("sha", "")
                     if (not isinstance(head, str) or len(head) != 40
                         or not isinstance(base, str) or len(base) != 40):
+                        continue
+                    live_base = api.get(f"{prefix}/branches/main").get("commit", {}).get("sha", "")
+                    if not isinstance(live_base, str) or len(live_base) != 40:
+                        results.append({
+                            "repository": repository, "pull_request": number,
+                            "status": "current_base_unavailable",
+                        })
+                        continue
+                    if base != live_base:
+                        head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
+                        if head_repository == repository and pr.get("mergeable") is True:
+                            api.request(
+                                "POST", f"{API}{prefix}/pulls/{number}/update-branch",
+                                {"expected_head_sha": head},
+                            )
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "base_update_requested",
+                            })
+                        else:
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "waiting_for_current_base",
+                            })
                         continue
                     existing = store.load().snapshot
                     matching = []
@@ -817,9 +876,14 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                         or check_data["total_count"] != len(raw_checks)):
                         results.append({"repository": repository, "pull_request": number, "status": "incomplete_check_inventory"})
                         continue
+                    validation_checks = [
+                        item for item in raw_checks
+                        if isinstance(item, dict)
+                        and not _is_control_plane_reconciliation_check(api, prefix, item)
+                    ]
                     latest_checks = {}
                     for item in sorted(
-                        (item for item in raw_checks if isinstance(item, dict)),
+                        validation_checks,
                         key=lambda item: item.get("completed_at") or item.get("started_at") or item.get("created_at") or "",
                         reverse=True,
                     ):
