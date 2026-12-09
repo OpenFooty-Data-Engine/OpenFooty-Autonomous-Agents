@@ -229,6 +229,11 @@ def _patch_repair_feedback(execution) -> str:
     return ""
 
 
+_SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK = (
+    "The previous patch did not meet the deterministic sandbox acceptance contract. Re-read every acceptance criterion and the supplied test file; preserve the existing readiness test byte-for-byte, add exactly one nested JSON round-trip test, and make only the requested file change. Do not weaken or bypass any acceptance check."
+)
+
+
 
 def _validate_sandbox_acceptance_patch(task, original_files: dict[str, str], changed_files: dict[str, str]) -> bool:
     """Enforce the deterministic semantic contract for the nested-JSON sandbox task.
@@ -489,6 +494,31 @@ class ProductionExecutor:
                         ),
                     )
                     if execution.success:
+                        changed_files = {}
+                        for relative in execution.changed_paths:
+                            path = checkout.joinpath(*relative.split("/"))
+                            if path.is_symlink() or not path.is_file():
+                                return ExecutionOutcome(
+                                    False, FailureKind.PERMISSION,
+                                    "Validated patch produced a non-regular file",
+                                )
+                            changed_files[relative] = path.read_text(encoding="utf-8")
+                        if not _validate_sandbox_acceptance_patch(task, source_files, changed_files):
+                            logging.getLogger(__name__).info(
+                                "OPENFOOTY_SEMANTIC_VALIDATION_DIAGNOSTIC %s",
+                                json.dumps({
+                                    "event": "sandbox_acceptance_validation_failed",
+                                    "attempt": proposal_attempt + 1,
+                                    "changed_paths": list(execution.changed_paths),
+                                }, sort_keys=True),
+                            )
+                            if proposal_attempt == 0:
+                                repair_feedback = _SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK
+                                continue
+                            return ExecutionOutcome(
+                                False, FailureKind.INVALID_OUTPUT,
+                                "Patch did not satisfy the deterministic sandbox acceptance criteria after one repair",
+                            )
                         break
                     diagnostic = _isolated_execution_diagnostic(execution)
                     logging.getLogger(__name__).info(
@@ -507,22 +537,6 @@ class ProductionExecutor:
                         False, FailureKind.INVALID_OUTPUT,
                         "Isolated patch validation or trusted tests did not pass",
                     )
-                changed_files = {}
-                for relative in execution.changed_paths:
-                    path = checkout.joinpath(*relative.split("/"))
-                    if path.is_symlink() or not path.is_file():
-                        return ExecutionOutcome(
-                            False, FailureKind.PERMISSION,
-                            "Validated patch produced a non-regular file",
-                        )
-                    changed_files[relative] = path.read_text(encoding="utf-8")
-
-                if not _validate_sandbox_acceptance_patch(task, source_files, changed_files):
-                    return ExecutionOutcome(
-                        False, FailureKind.INVALID_OUTPUT,
-                        "Patch did not satisfy the deterministic sandbox acceptance criteria",
-                    )
-
                 checks = tuple(repository_policy["required_checks"])
                 auditors = tuple(policy["auditor_logins"])
                 # Validate the complete checkpoint shape before creating a PR.

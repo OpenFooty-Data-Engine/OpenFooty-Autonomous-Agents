@@ -19,6 +19,7 @@ _MAX_TASK_TEXT = 4_000
 _REPAIR_FEEDBACK = frozenset({
     "The previous diff applied no file changes. Produce a real, non-empty change to the requested file.",
     "The previous diff did not apply to the exact base revision. Rebuild it using exact source lines and correct unified-diff hunk line numbers.",
+    "The previous patch did not meet the deterministic sandbox acceptance contract. Re-read every acceptance criterion and the supplied test file; preserve the existing readiness test byte-for-byte, add exactly one nested JSON round-trip test, and make only the requested file change. Do not weaken or bypass any acceptance check.",
 })
 _LOGGER = logging.getLogger(__name__)
 _PARSER_REJECTION_CATEGORIES = {
