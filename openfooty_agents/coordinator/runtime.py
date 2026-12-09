@@ -18,7 +18,7 @@ from openfooty_agents.coordinator.review import (
     ReviewReconcileResult,
     reconcile_review_once,
 )
-from openfooty_agents.coordinator.ledger import LedgerSnapshot, validate_snapshot
+from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
 from openfooty_agents.coordinator.scheduler import TaskStatus, attach_reconnaissance, select_ready_tasks
 from openfooty_agents.coordinator.worker import (
     DispatchResult,
@@ -93,20 +93,21 @@ def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner) -> Reconnai
         raise ValueError("Reconnaissance report does not prove the required safe scan policy")
     if report.get("inventory_truncated") is not False:
         raise ValueError("Reconnaissance inventory must be complete before dispatch")
-    scanned = attach_reconnaissance(task, scan_id, base_sha)
-    if (
-        scanned.reconnaissance_sha == task.reconnaissance_sha
-        and scanned.reconnaissance_base_sha == task.reconnaissance_base_sha
-    ):
-        return ReconnaissanceResult(task.task_id, scan_id, base_sha, False)
-    updated_tasks = tuple(
-        scanned if item.task_id == task.task_id else item
-        for item in snapshot.tasks
-    )
-    updated = LedgerSnapshot(updated_tasks, snapshot.claims)
-    validate_snapshot(updated)
-    store.save(updated, expected_blob_sha=version.blob_sha)
-    return ReconnaissanceResult(task.task_id, scan_id, base_sha, True)
+    def attach(snapshot_now: LedgerSnapshot):
+        current = next((item for item in snapshot_now.tasks if item.task_id == task.task_id), None)
+        if current is None or current.status is not TaskStatus.QUEUED:
+            return snapshot_now, False
+        if current.reconnaissance_sha and current.reconnaissance_base_sha == base_sha:
+            return snapshot_now, False
+        scanned = attach_reconnaissance(current, scan_id, base_sha)
+        updated_tasks = tuple(
+            scanned if item.task_id == task.task_id else item
+            for item in snapshot_now.tasks
+        )
+        return LedgerSnapshot(updated_tasks, snapshot_now.claims), True
+
+    _, updated, _ = mutate_snapshot(store, attach, max_attempts=8)
+    return ReconnaissanceResult(task.task_id, scan_id, base_sha, updated)
 
 
 @dataclass(frozen=True)
@@ -134,9 +135,9 @@ def run_cycle(
     back through patch generation while it awaits checks or trusted review. The
     scanner must return a clean, complete, read-only report for the exact task
     repository and current commit before dispatch is allowed.
-    Ledger conflicts and storage failures propagate; this function never retries
-    stale writes. Production callers must serialize invocations across workers
-    using a shared GitHub Actions concurrency group or equivalent lock.
+    Ledger mutations use bounded CAS retries and revalidate the task remains queued
+    before attaching scan evidence. Duplicate read-only scans are harmless; only
+    one exact snapshot is persisted.
     """
     review_result = reconcile_review_once(store, evidence_reader)
     reconnaissance_result = scan_next_ready_task_once(store, reconnaissance)
