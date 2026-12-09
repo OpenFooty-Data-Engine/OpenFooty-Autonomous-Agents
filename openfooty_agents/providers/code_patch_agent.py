@@ -19,6 +19,7 @@ _MAX_TASK_TEXT = 4_000
 _REPAIR_FEEDBACK = frozenset({
     "The previous diff applied no file changes. Produce a real, non-empty change to the requested file.",
     "The previous diff did not apply to the exact base revision. Rebuild it using exact source lines and correct unified-diff hunk line numbers.",
+    "The previous patch applied and passed trusted tests but failed the task-specific sandbox acceptance contract. Re-read every acceptance criterion and the exact source file. Preserve the existing readiness test byte-for-byte; add exactly one test_json_round_trip_preserves_nested_data method with a single module-level json import, nested match/goals/metadata data, json.dumps(data, sort_keys=True), json.loads(encoded), and self.assertEqual(decoded, data). Change no other file or test method.",
 })
 _LOGGER = logging.getLogger(__name__)
 _PARSER_REJECTION_CATEGORIES = {
