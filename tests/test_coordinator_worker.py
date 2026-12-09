@@ -6,7 +6,7 @@ import unittest
 import time
 
 from openfooty_agents.coordinator.completion import CheckEvidence, CompletionEvidence, IndependentReview
-from openfooty_agents.coordinator.ledger import LedgerSnapshot, claim_task, decode_snapshot, encode_snapshot
+from openfooty_agents.coordinator.ledger import LedgerConflictError, LedgerSnapshot, claim_task, decode_snapshot, encode_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, attach_reconnaissance
 from openfooty_agents.coordinator.worker import (
     ExecutionOutcome, LeaseHeartbeatExecutor, dispatch_once,
@@ -46,7 +46,7 @@ class MemoryStore:
 
     def save(self, snapshot, expected_blob_sha):
         if expected_blob_sha != self.blob_sha:
-            raise RuntimeError("CAS conflict")
+            raise LedgerConflictError("CAS conflict")
         self.snapshot = decode_snapshot(encode_snapshot(snapshot))
         self.saves += 1
         self.blob_sha = f"v{self.saves + 1}"
@@ -87,6 +87,101 @@ class DispatchOnceTests(unittest.TestCase):
             owner="worker-a", now=NOW, clock=lambda: NOW,
         )
         self.assertEqual(result.status, "idle")
+
+    def test_cas_conflict_reselects_next_task_after_another_worker_claims_first(self):
+        first = queued_task()
+        second = Task(
+            task_id="task-2", repository=first.repository, title="Independent task",
+            priority=2,
+            work_items=(WorkItem("item-2", "Edit a different module", ("other.py",), ("Tests pass",)),),
+            acceptance_criteria=("Verified result",),
+        )
+        second = attach_reconnaissance(second, SCAN, SCAN_BASE)
+        initial = LedgerSnapshot((first, second))
+        other_worker_snapshot = claim_task(initial, "task-1", "worker-b", NOW, 300)
+
+        class ConflictOnceStore(MemoryStore):
+            def __init__(self):
+                super().__init__(initial)
+                self.conflicted = False
+            def save(self, snapshot, expected_blob_sha):
+                if not self.conflicted:
+                    self.conflicted = True
+                    self.snapshot = other_worker_snapshot
+                    self.blob_sha = "external-v2"
+                    raise LedgerConflictError("CAS conflict")
+                return super().save(snapshot, expected_blob_sha)
+
+        store = ConflictOnceStore()
+        executed = []
+        result = dispatch_once(
+            store,
+            lambda selected: (executed.append(selected.task_id) or ExecutionOutcome(True, completion=valid_completion())),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(executed, ["task-2"])
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.RUNNING)
+        self.assertEqual(store.snapshot.claims[0].owner, "worker-b")
+        self.assertEqual(store.snapshot.tasks[1].status, TaskStatus.COMPLETED)
+
+    def test_heartbeat_retries_cas_conflict_and_preserves_other_worker_update(self):
+        first = queued_task()
+        second = replace(queued_task(), task_id="task-2", last_error="")
+        class ConflictOnceHeartbeatStore(MemoryStore):
+            def __init__(self):
+                super().__init__(LedgerSnapshot((first, second)))
+                self.conflicted = False
+            def save(self, snapshot, expected_blob_sha):
+                if self.saves >= 1 and snapshot.claims and not self.conflicted:
+                    self.conflicted = True
+                    changed = replace(self.snapshot.tasks[1], last_error="concurrent update")
+                    self.snapshot = LedgerSnapshot((self.snapshot.tasks[0], changed), self.snapshot.claims)
+                    self.blob_sha = "external-v2"
+                    raise LedgerConflictError("CAS conflict")
+                return super().save(snapshot, expected_blob_sha)
+
+        store = ConflictOnceHeartbeatStore()
+        def executor(_):
+            time.sleep(1.2)
+            return ExecutionOutcome(True, completion=valid_completion())
+        now = datetime.now(timezone.utc)
+        result = dispatch_once(
+            store, executor, owner="worker-a", now=now,
+            lease_seconds=4, heartbeat_interval_seconds=1,
+        )
+        self.assertEqual(result.status, "completed")
+        self.assertTrue(store.conflicted)
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
+        self.assertEqual(store.snapshot.tasks[1].last_error, "concurrent update")
+
+    def test_settlement_retries_cas_conflict_without_overwriting_concurrent_update(self):
+        first = queued_task()
+        second = replace(queued_task(), task_id="task-2", last_error="")
+        class ConflictOnceSettlementStore(MemoryStore):
+            def __init__(self):
+                super().__init__(LedgerSnapshot((first, second)))
+                self.conflicted = False
+            def save(self, snapshot, expected_blob_sha):
+                if (self.saves >= 1 and snapshot.tasks[0].status is TaskStatus.COMPLETED
+                    and not self.conflicted):
+                    self.conflicted = True
+                    changed = replace(self.snapshot.tasks[1], last_error="concurrent settlement")
+                    self.snapshot = LedgerSnapshot((self.snapshot.tasks[0], changed), self.snapshot.claims)
+                    self.blob_sha = "external-v2"
+                    raise LedgerConflictError("CAS conflict")
+                return super().save(snapshot, expected_blob_sha)
+
+        store = ConflictOnceSettlementStore()
+        result = dispatch_once(
+            store,
+            lambda _: ExecutionOutcome(True, completion=valid_completion()),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.status, "completed")
+        self.assertTrue(store.conflicted)
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
+        self.assertEqual(store.snapshot.tasks[1].last_error, "concurrent settlement")
 
     def test_dispatches_and_persists_success(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
