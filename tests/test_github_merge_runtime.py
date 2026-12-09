@@ -154,6 +154,45 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertIs(collect.call_args.kwargs["evidence_api"], evidence_api)
         persist.assert_called_once_with(evidence_api, "owner/repo", 5, audit_json)
 
+    def test_verified_publisher_fallback_handles_merge_token_forbidden(self):
+        class FakeAPI:
+            def __init__(self, fail=False):
+                self.calls = []
+                self.fail = fail
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                if method == "PUT" and self.fail:
+                    raise RuntimeError("github_api_http_403")
+                if method == "PUT":
+                    return ({"merged": True, "sha": "f" * 40}, {})
+                return ({}, {})
+
+        merge_api = FakeAPI(fail=True)
+        publisher_api = FakeAPI()
+        evidence_api = object()
+        policy = make_policy(enabled=True, dry_run=False)
+        audit_json = json.dumps({"decision": {"audit_id": "audit-fallback"}})
+        with (
+            patch("openfooty_agents.coordinator.github_merge_runtime.request_auditor_review"),
+            patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
+                  return_value=make_evidence()) as collect,
+            patch("openfooty_agents.coordinator.github_merge_runtime.evaluate_merge",
+                  return_value=__import__("types").SimpleNamespace(should_merge=True, audit_id="audit-fallback")),
+            patch("openfooty_agents.coordinator.github_merge_runtime.serialize_merge_audit",
+                  return_value=audit_json),
+            patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"),
+        ):
+            result = execute_gate(
+                merge_api, "owner/repo", 5, policy, True,
+                evidence_api=evidence_api, review_api=publisher_api,
+                merge_fallback_api=publisher_api,
+            )
+        self.assertTrue(result["merged"])
+        self.assertTrue(result["merge_credential_fallback"])
+        self.assertEqual(sum(call[0] == "PUT" for call in merge_api.calls), 1)
+        self.assertEqual(sum(call[0] == "PUT" for call in publisher_api.calls), 1)
+        self.assertEqual(collect.call_count, 2)
+
     def test_non_execute_invocation_is_always_dry_run(self):
         policy = make_policy(enabled=True, dry_run=False)
         fake_api = object()
