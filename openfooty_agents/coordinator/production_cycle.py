@@ -693,6 +693,49 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
     return results
 
 
+def _has_exact_head_auditor_approval(
+    api: GitHubAPI, repository: str, number: int, policy, *,
+    executor_login: str = "", publisher_logins: tuple[str, ...] = (),
+) -> bool:
+    """Return true only for a latest, independent, allowlisted approval on the live PR head.
+
+    This avoids making an already-completed human auditor review depend on the
+    availability of the model-review credential. execute_gate re-collects all
+    evidence and remains the sole merge authority.
+    """
+    owner, name = repository.split("/", 1)
+    pr = api.get(f"/repos/{owner}/{name}/pulls/{number}")
+    head_sha = (pr.get("head") or {}).get("sha", "")
+    if pr.get("state") != "open" or pr.get("draft") is True or pr.get("merged") is True:
+        return False
+    if not isinstance(head_sha, str) or len(head_sha) != 40:
+        return False
+    merge_profile = api.get("/user") or {}
+    merge_login = merge_profile.get("login", "")
+    excluded = {
+        str((pr.get("user") or {}).get("login", "")).casefold(),
+        executor_login.casefold(),
+        str(merge_login).casefold(),
+    }
+    excluded.update(login.casefold() for login in publisher_logins if isinstance(login, str))
+    reviews = api.pages(f"/repos/{owner}/{name}/pulls/{number}/reviews?per_page=100")
+    latest = {}
+    for review in reviews:
+        login = str((review.get("user") or {}).get("login", "")).casefold()
+        submitted = review.get("submitted_at") or ""
+        if not login or not submitted:
+            continue
+        if login not in latest or submitted >= (latest[login].get("submitted_at") or ""):
+            latest[login] = review
+    trusted = {login.casefold() for login in policy.auditor_logins}
+    return any(
+        login in trusted and login not in excluded
+        and review.get("state") == "APPROVED"
+        and review.get("commit_id") == head_sha
+        for login, review in latest.items()
+    )
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -733,7 +776,16 @@ def _run_guarded_merge_reconciliation(
             policy = load_merge_policy(str(policy_path), checkpoint.repository)
             execute = policy.enabled is True and policy.dry_run is False
             audit_result = None
-            if execute and auditor_api is not None:
+            if execute and _has_exact_head_auditor_approval(
+                api, checkpoint.repository, checkpoint.pull_request, policy,
+                executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
+                publisher_logins=publisher_logins,
+            ):
+                # A valid existing approval is already the required independent
+                # review. Do not make it contingent on a second model call or
+                # on the reviewer token being available at reconciliation time.
+                audit_result = {"status": "existing_exact_head_approval_only"}
+            elif execute and auditor_api is not None:
                 audit_result = audit_and_submit_review(
                     api, auditor_api, checkpoint.repository, checkpoint.pull_request,
                     policy, expected_auditor_login=expected_auditor,
@@ -741,10 +793,7 @@ def _run_guarded_merge_reconciliation(
                     publisher_logins=publisher_logins,
                 )
             elif execute:
-                # Existing real exact-head approvals can still pass the merge gate.
-                # New PRs cannot receive autonomous approval until the separate
-                # reviewer token is configured and identity-verified.
-                audit_result = {"status": "existing_exact_head_approval_only"}
+                audit_result = {"status": "auditor_credential_unavailable"}
             result = execute_gate(
                 api, checkpoint.repository, checkpoint.pull_request, policy,
                 execute=execute, ledger_token=ledger_token,
