@@ -32,7 +32,7 @@ jobs:
       - name: Validate benchmark script syntax
         run: python -m py_compile scripts/nvidia_model_benchmark.py
       - name: Run offline benchmark-scoring tests
-        run: python -m unittest tests.test_nvidia_model_benchmark -v
+        run: python -m unittest discover -s tests -p 'test_nvidia_model_benchmark.py' -v
 
   benchmark:
     if: ${{ inputs.run_live_benchmark == true && vars.NVIDIA_BENCHMARK_ENABLED == 'true' && vars.NVIDIA_ZERO_COST_CONFIRMED == 'true' }}
