@@ -737,6 +737,21 @@ def _has_exact_head_auditor_approval(
     )
 
 
+def _configure_publisher_identity(publisher_token: str) -> str:
+    """Verify the publisher token and bind its identity to auditor independence checks."""
+    if not isinstance(publisher_token, str) or not publisher_token.strip():
+        raise RuntimeConfigurationError("A target-repository publisher credential is required")
+    profile = GitHubAPI(publisher_token).get("/user") or {}
+    login = profile.get("login", "")
+    if not isinstance(login, str) or not login.strip():
+        raise RuntimeConfigurationError("Publisher credential identity is unavailable")
+    expected = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
+    if expected and expected.casefold() != login.casefold():
+        raise RuntimeConfigurationError("Publisher credential does not match the verified workflow identity")
+    os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = login
+    return login
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -776,10 +791,40 @@ def _run_guarded_merge_reconciliation(
             checkpoint = decode_review_checkpoint(task.checkpoint)
             policy = load_merge_policy(str(policy_path), checkpoint.repository)
             execute = policy.enabled is True and policy.dry_run is False
+
+            # Ledger checkpoints can outlive their pull requests. Never ask for
+            # reviews or attempt a merge on a PR that GitHub has already closed:
+            # GitHub rejects reviewer requests on closed PRs with HTTP 403.
+            live_pr = review_api.get(
+                f"/repos/{checkpoint.repository.split('/', 1)[0]}/"
+                f"{checkpoint.repository.split('/', 1)[1]}/pulls/{checkpoint.pull_request}"
+            )
+            if live_pr.get("merged") is True:
+                decisions.append({
+                    "task_id": task.task_id,
+                    "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "already_merged",
+                    "merged": True,
+                })
+                continue
+            if live_pr.get("state") != "open":
+                decisions.append({
+                    "task_id": task.task_id,
+                    "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "closed_without_merge",
+                    "merged": False,
+                    "reason": "pull_request_closed_without_merge",
+                })
+                continue
+
             audit_result = None
             if execute and _has_exact_head_auditor_approval(
                 review_api, checkpoint.repository, checkpoint.pull_request, policy,
-                merge_api=api,
+                # Use the verified publisher identity for read-side independence
+                # checks; reserve the dedicated merge token for the final PUT.
+                merge_api=review_api,
                 executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
                 publisher_logins=publisher_logins,
             ):
@@ -789,7 +834,7 @@ def _run_guarded_merge_reconciliation(
                 audit_result = {"status": "existing_exact_head_approval_only"}
             elif execute and auditor_api is not None:
                 audit_result = audit_and_submit_review(
-                    api, auditor_api, checkpoint.repository, checkpoint.pull_request,
+                    review_api, auditor_api, checkpoint.repository, checkpoint.pull_request,
                     policy, expected_auditor_login=expected_auditor,
                     executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
                     publisher_logins=publisher_logins,
@@ -928,8 +973,8 @@ def main(argv: list[str] | None = None) -> int:
     run_id = os.environ.get("GITHUB_RUN_ID", "manual-coordinator-cycle")
     worker_id = os.environ.get("OPENFOOTY_WORKER_ID", "1").strip() or "1"
     owner = f"{run_id}-worker-{worker_id}"
-    if not read_token or not github_token:
-        print(json.dumps({"ok": False, "error": "required_github_credentials_missing"}))
+    if not read_token or not github_token or not publisher_token:
+        print(json.dumps({"ok": False, "error": "required_read_ledger_and_publisher_credentials_missing"}))
         return 2
     configured_credentials = [
         token for token in (
@@ -941,6 +986,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": "read_ledger_publish_and_merge_credentials_must_be_distinct"}))
         return 2
     try:
+        # The publisher identity must be known before audit exclusions are
+        # computed. Never let a merge token stand in for the executor identity.
+        _configure_publisher_identity(publisher_token)
         store = GitHubContentsLedgerStore(token=github_token)
         evidence_reader = GitHubCompletionEvidenceReader(read_token)
         reconnaissance_reports: dict[str, Any] = {}
@@ -965,7 +1013,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             merge_decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=github_token, target_token=merge_token,
-                auditor_token=auditor_token,
+                auditor_token=auditor_token, review_token=publisher_token,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
             cycles.append({
