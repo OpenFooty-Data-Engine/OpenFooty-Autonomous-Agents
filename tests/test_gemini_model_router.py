@@ -99,23 +99,17 @@ class GeminiModelRouterTests(unittest.TestCase):
 
     def test_evidence_review_uses_only_documented_structured_output_models(self):
         order = TASK_MODEL_ORDER["evidence_review"]
-        self.assertEqual(
-            order,
-            ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"),
-        )
+        self.assertEqual(order, ("gemini-3.1-flash-lite",))
         self.assertNotIn("gemma-4-31b-it", order)
         self.assertNotIn("gemma-4-26b-a4b-it", order)
 
     def test_evidence_review_honours_configured_preferred_model(self):
         choice = choose_gemini_model(
             "evidence_review",
-            {
-                "gemini-3.8-flash", "gemini-3.5-flash-lite",
-                "gemini-3.1-flash-lite", "gemma-4-31b-it",
-            },
-            preferred_model="gemini-3.5-flash-lite",
+            {"gemini-3.1-flash-lite", "gemma-4-31b-it"},
+            preferred_model="gemini-3.1-flash-lite",
         )
-        self.assertEqual(choice.model, "gemini-3.5-flash-lite")
+        self.assertEqual(choice.model, "gemini-3.1-flash-lite")
 
     def test_evidence_review_never_falls_back_to_gemma(self):
         with self.assertRaises(ProviderError):
