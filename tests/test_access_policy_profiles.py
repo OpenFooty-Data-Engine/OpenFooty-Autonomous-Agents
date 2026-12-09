@@ -1,8 +1,10 @@
 import unittest
+from pathlib import Path
+import tempfile
 
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, parse_targets, requires_owner_signoff,
-    safe_relative, safe_target,
+    safe_relative, safe_target, resolve_scoped_path,
 )
 
 
@@ -55,6 +57,27 @@ class AccessPolicyProfileTests(unittest.TestCase):
             parse_targets("tests/test_a.py,tests/test_a.py", "test_only", APP_PROFILE)
         with self.assertRaises(ValueError):
             parse_targets(",".join(f"tests/test_{i}.py" for i in range(6)), "test_only", APP_PROFILE)
+
+    def test_scoped_path_resolution_rejects_symlinked_files_and_parent_directories(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
+            root = Path(directory)
+            outside_root = Path(outside)
+            (outside_root / "test_agent_sandbox.py").write_text("SECRET = True\n", encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "tests" / "test_agent_sandbox.py").write_text("SAFE = True\n", encoding="utf-8")
+            resolved = resolve_scoped_path(root, "tests/test_agent_sandbox.py", SANDBOX_PROFILE)
+            self.assertEqual(resolved.read_text(encoding="utf-8"), "SAFE = True\n")
+
+            (root / "tests" / "test_agent_sandbox.py").unlink()
+            (root / "tests" / "test_agent_sandbox.py").symlink_to(outside_root / "test_agent_sandbox.py")
+            with self.assertRaises(ValueError):
+                resolve_scoped_path(root, "tests/test_agent_sandbox.py", SANDBOX_PROFILE)
+
+            (root / "tests" / "test_agent_sandbox.py").unlink()
+            (root / "tests").rmdir()
+            (root / "tests").symlink_to(outside_root, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                resolve_scoped_path(root, "tests/test_agent_sandbox.py", SANDBOX_PROFILE)
 
     def test_unknown_modes_and_empty_lists_fail_closed(self):
         with self.assertRaises(ValueError):
