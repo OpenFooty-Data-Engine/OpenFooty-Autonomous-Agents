@@ -70,8 +70,8 @@ def load_policy(path: str, repository: str) -> MergePolicy:
         allowed_base_branches=tuple(raw.get("allowed_base_branches", [])),
         required_checks=tuple(required), auditor_logins=tuple(raw.get("auditor_logins", [])),
         owner_logins=tuple(raw.get("owner_logins", [])),
-        owner_signoff_paths=tuple(raw.get("owner_signoff_paths", [])),
-        owner_signoff_prefixes=tuple(raw.get("owner_signoff_prefixes", [])),
+        high_risk_paths=tuple(raw.get("high_risk_paths", [])),
+        high_risk_prefixes=tuple(raw.get("high_risk_prefixes", [])),
         merge_method=raw.get("merge_method", "squash"))
 
 def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, ledger_token: str | None = None) -> MergeEvidence:
@@ -95,9 +95,15 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     tree = api.get(f"{prefix}/commits/{head}")["commit"]["tree"]["sha"]
     check_data = api.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
+    raw_checks = check_data.get("check_runs", [])
     checks = tuple(MergeCheck(c.get("name", ""), c.get("head_sha", ""),
                               c.get("status", ""), c.get("conclusion") or "")
-                   for c in check_data.get("check_runs", []))
+                   for c in raw_checks if isinstance(c, dict))
+    check_inventory_complete = (
+        isinstance(raw_checks, list)
+        and isinstance(check_data.get("total_count"), int)
+        and check_data.get("total_count") == len(raw_checks)
+    )
     runs = api.get(f"{prefix}/actions/runs?head_sha={head}&event=pull_request&per_page=100")
     matching_base = any(run.get("head_sha") == head and
         any(item.get("base", {}).get("sha") == base for item in run.get("pull_requests", []))
@@ -147,7 +153,8 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
         checkpoint_owner_signoff_required=checkpoint.owner_signoff_required,
         checkpoint_owner_logins=checkpoint.owner_logins,
         changed_paths=tuple(item["filename"] for item in files),
-        checks=checks, reviews=reviews, threads=tuple(threads))
+        checks=checks, reviews=reviews, threads=tuple(threads),
+        check_inventory_complete=check_inventory_complete)
 
 def persist_audit(api: GitHubAPI, repository: str, number: int, audit_json: str) -> None:
     audit = json.loads(audit_json)
@@ -158,10 +165,33 @@ def persist_audit(api: GitHubAPI, repository: str, number: int, audit_json: str)
     body = "<!-- " + marker + " -->\n### OpenFooty merge-gate audit\n\nJSON record:\n\n" + json.dumps(audit, sort_keys=True, indent=2) + "\n\nAppend-only; no credentials or secret values are recorded."
     api.request("POST", f"{API}/repos/{owner}/{name}/issues/{number}/comments", {"body": body})
 
+def request_auditor_review(api: GitHubAPI, repository: str, number: int, policy: MergePolicy) -> tuple[str, ...]:
+    """Request exact independent reviewers automatically; never approve on their behalf."""
+    owner, name = repository.split("/", 1)
+    prefix = f"/repos/{owner}/{name}"
+    pr = api.get(f"{prefix}/pulls/{number}")
+    author = (pr.get("user") or {}).get("login", "")
+    executor = os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip()
+    excluded = {author.casefold(), executor.casefold()}
+    eligible = tuple(login for login in policy.auditor_logins
+                     if login.casefold() not in excluded)
+    if not eligible:
+        raise RuntimeError("No independent trusted auditor is eligible to review this PR")
+    already = {item.get("login", "").casefold()
+               for item in pr.get("requested_reviewers", []) if isinstance(item, dict)}
+    missing = tuple(login for login in eligible if login.casefold() not in already)
+    if missing:
+        api.request("POST", f"{API}{prefix}/pulls/{number}/requested_reviewers",
+                    {"reviewers": list(missing)})
+    return missing
+
+
 def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None) -> dict:
     if execute and (not policy.enabled or policy.dry_run):
         raise RuntimeError("Execution refused: policy must explicitly set enabled=true and dry_run=false")
     effective = policy if execute else replace(policy, dry_run=True)
+    if execute:
+        request_auditor_review(api, repository, number, effective)
     evidence = collect_evidence(api, repository, number, effective, ledger_token=ledger_token)
     decision = evaluate_merge(evidence, effective)
     audit = serialize_merge_audit(decision)
