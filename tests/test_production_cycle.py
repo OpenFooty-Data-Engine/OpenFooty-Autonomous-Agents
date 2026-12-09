@@ -334,6 +334,55 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertTrue(gate.call_args.kwargs["execute"])
         audit.assert_not_called()
 
+    def test_guarded_reconciliation_keeps_merge_token_out_of_auditor_reads(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=46, tested_base_sha="a" * 40,
+            tested_tree_sha="b" * 40, required_checks=("unit-tests",),
+            auditor_logins=("trusted-auditor",),
+        ))
+        task = SimpleNamespace(task_id="task-credentials", status=TaskStatus.AWAITING_REVIEW, checkpoint=checkpoint)
+        store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
+        policy = SimpleNamespace(enabled=True, dry_run=False, auditor_logins=("trusted-auditor",))
+        publisher_api, merge_api, auditor_api = Mock(), Mock(), Mock()
+        publisher_api.get.return_value = {"state": "open", "merged": False}
+        api_by_token = {
+            "publisher-token": publisher_api,
+            "merge-token": merge_api,
+            "auditor-token": auditor_api,
+        }
+        result_payload = {"decision": {"decision": {
+            "eligible": False, "audit_id": "audit-credentials", "reasons": ["pending checks"],
+        }}, "merged": False}
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI",
+                  side_effect=lambda token: api_by_token[token]),
+            patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
+            patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval",
+                  return_value=False) as preflight,
+            patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review",
+                  return_value={"status": "submitted"}) as audit,
+            patch("openfooty_agents.coordinator.production_cycle.execute_gate",
+                  return_value=result_payload) as gate,
+        ):
+            _run_guarded_merge_reconciliation(
+                store, ledger_token="central-ledger-token", target_token="merge-token",
+                auditor_token="auditor-token", review_token="publisher-token",
+                policy_path=Path("config/merge_policy.json"),
+            )
+
+        self.assertIs(preflight.call_args.args[0], publisher_api)
+        self.assertIs(preflight.call_args.kwargs["merge_api"], publisher_api)
+        self.assertIs(audit.call_args.args[0], publisher_api)
+        self.assertIs(audit.call_args.args[1], auditor_api)
+        self.assertIs(gate.call_args.args[0], merge_api)
+        self.assertIs(gate.call_args.kwargs["evidence_api"], publisher_api)
+        self.assertIs(gate.call_args.kwargs["merge_fallback_api"], publisher_api)
+
     def test_closed_or_merged_pull_requests_are_skipped_before_review_or_merge(self):
         from types import SimpleNamespace
         from unittest.mock import patch
