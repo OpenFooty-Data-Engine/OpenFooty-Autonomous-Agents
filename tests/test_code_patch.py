@@ -34,6 +34,23 @@ class PatchProposalTests(unittest.TestCase):
         with self.assertRaises(PatchProposalError):
             parse_patch_proposal(self.proposal(deletion), ["src/a.py"])
 
+    def test_rejects_empty_or_excessive_test_descriptions(self):
+        patch = "diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n"
+        with self.assertRaises(PatchProposalError):
+            parse_patch_proposal(json.dumps({
+                "summary": "A change", "patch": patch, "tests": [],
+            }), ["src/a.py"])
+        with self.assertRaises(PatchProposalError):
+            parse_patch_proposal(json.dumps({
+                "summary": "A change", "patch": patch,
+                "tests": ["x"] * 21,
+            }), ["src/a.py"])
+        with self.assertRaises(PatchProposalError):
+            parse_patch_proposal(json.dumps({
+                "summary": "A change", "patch": patch,
+                "tests": ["x" * 1_001],
+            }), ["src/a.py"])
+
     def test_rejects_extra_fields_and_non_json(self):
         patch = "diff --git a/src/a.py b/src/a.py\n"
         with self.assertRaises(PatchProposalError):
