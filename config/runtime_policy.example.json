@@ -1,7 +1,6 @@
 {
   "auditor_logins": [
-    "CyGhJa002",
-    "jacksonader003-ship-it"
+    "CyGhJa002"
   ],
   "repositories": {
     "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox": {
@@ -20,10 +19,8 @@
         ]
       ],
       "command_timeout_seconds": 300,
-      "owner_signoff_required": true,
-      "owner_logins": [
-        "jacksonader003-ship-it"
-      ]
+      "owner_signoff_required": false,
+      "owner_logins": []
     }
   }
 }

@@ -8,7 +8,7 @@ from typing import Protocol
 
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, Role
 from openfooty_agents.coordinator.completion import completion_evidence_errors
-from openfooty_agents.coordinator.ledger import LedgerSnapshot, validate_snapshot
+from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, validate_task
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
@@ -252,77 +252,82 @@ def _same_repair_definition(existing: Task, proposed: Task) -> bool:
 
 
 def reconcile_review_once(store, evidence_reader: EvidenceReader) -> ReviewReconcileResult:
-    """Complete approved tasks or enqueue idempotent, bounded auditor repair work."""
-    version = store.load()
-    snapshot = version.snapshot
-    tasks = {task.task_id: task for task in snapshot.tasks}
-    completed, pending, blocked, repairs = [], [], [], []
-    changed = False
-    for task in snapshot.tasks:
-        if task.status is not TaskStatus.AWAITING_REVIEW:
-            continue
-        try:
-            checkpoint = decode_review_checkpoint(task.checkpoint)
-        except ValueError:
-            tasks[task.task_id] = replace(
-                task, status=TaskStatus.BLOCKED, owner=None,
-                last_error="Review checkpoint is invalid; operator repair required",
-            )
-            blocked.append(task.task_id)
-            changed = True
-            continue
-        try:
-            evidence = evidence_reader.read(
-                repository=checkpoint.repository, pull_request=checkpoint.pull_request,
-                tested_base_sha=checkpoint.tested_base_sha,
-                tested_tree_sha=checkpoint.tested_tree_sha,
-                required_checks=checkpoint.required_checks,
-                auditor_logins=checkpoint.auditor_logins,
-                owner_signoff_required=checkpoint.owner_signoff_required,
-                owner_logins=checkpoint.owner_logins,
-            )
-        except Exception:
-            pending.append(task.task_id)
-            continue
-        if not _evidence_matches_checkpoint(evidence, checkpoint):
-            pending.append(task.task_id)
-            continue
-
-        if getattr(evidence, "review_decision", "") == "changes_requested":
+    """Complete approved tasks or enqueue idempotent repairs with CAS revalidation."""
+    def reconcile(snapshot: LedgerSnapshot):
+        tasks = {task.task_id: task for task in snapshot.tasks}
+        completed, pending, blocked, repairs = [], [], [], []
+        changed = False
+        for task in snapshot.tasks:
+            if task.status is not TaskStatus.AWAITING_REVIEW:
+                continue
             try:
-                repair = _build_repair_task(task, checkpoint, evidence, tasks)
-                existing = tasks.get(repair.task_id)
-                if existing is not None and not _same_repair_definition(existing, repair):
-                    raise ValueError("Repair task identity conflicts with existing ledger history")
-                if existing is None:
-                    tasks[repair.task_id] = repair
-                    changed = True
-                repairs.append(repair.task_id)
-            except ValueError as exc:
+                checkpoint = decode_review_checkpoint(task.checkpoint)
+            except ValueError:
                 tasks[task.task_id] = replace(
                     task, status=TaskStatus.BLOCKED, owner=None,
-                    last_error=str(exc)[:1000],
+                    last_error="Review checkpoint is invalid; operator repair required",
                 )
                 blocked.append(task.task_id)
                 changed = True
-            continue
+                continue
+            try:
+                evidence = evidence_reader.read(
+                    repository=checkpoint.repository, pull_request=checkpoint.pull_request,
+                    tested_base_sha=checkpoint.tested_base_sha,
+                    tested_tree_sha=checkpoint.tested_tree_sha,
+                    required_checks=checkpoint.required_checks,
+                    auditor_logins=checkpoint.auditor_logins,
+                    owner_signoff_required=checkpoint.owner_signoff_required,
+                    owner_logins=checkpoint.owner_logins,
+                )
+            except Exception:
+                pending.append(task.task_id)
+                continue
+            if not _evidence_matches_checkpoint(evidence, checkpoint):
+                pending.append(task.task_id)
+                continue
 
-        if completion_evidence_errors(evidence):
-            pending.append(task.task_id)
-            continue
-        tasks[task.task_id] = replace(
-            task, status=TaskStatus.COMPLETED, owner=None, last_error="",
-        )
-        completed.append(task.task_id)
-        changed = True
-    if changed:
+            if getattr(evidence, "review_decision", "") == "changes_requested":
+                try:
+                    repair = _build_repair_task(task, checkpoint, evidence, tasks)
+                    existing = tasks.get(repair.task_id)
+                    if existing is not None and not _same_repair_definition(existing, repair):
+                        raise ValueError("Repair task identity conflicts with existing ledger history")
+                    if existing is None:
+                        tasks[repair.task_id] = repair
+                        changed = True
+                    repairs.append(repair.task_id)
+                except ValueError as exc:
+                    tasks[task.task_id] = replace(
+                        task, status=TaskStatus.BLOCKED, owner=None,
+                        last_error=str(exc)[:1000],
+                    )
+                    blocked.append(task.task_id)
+                    changed = True
+                continue
+
+            if completion_evidence_errors(evidence):
+                pending.append(task.task_id)
+                continue
+            tasks[task.task_id] = replace(
+                task, status=TaskStatus.COMPLETED, owner=None, last_error="",
+            )
+            completed.append(task.task_id)
+            changed = True
+
+        if not changed:
+            return snapshot, ReviewReconcileResult(
+                tuple(completed), tuple(pending), tuple(blocked), tuple(repairs),
+            )
+        original_ids = {item.task_id for item in snapshot.tasks}
         updated = LedgerSnapshot(
             tuple(tasks[item.task_id] for item in snapshot.tasks) +
-            tuple(tasks[key] for key in tasks if key not in {item.task_id for item in snapshot.tasks}),
+            tuple(tasks[key] for key in tasks if key not in original_ids),
             snapshot.claims,
         )
-        validate_snapshot(updated)
-        store.save(updated, expected_blob_sha=version.blob_sha)
-    return ReviewReconcileResult(
-        tuple(completed), tuple(pending), tuple(blocked), tuple(repairs),
-    )
+        return updated, ReviewReconcileResult(
+            tuple(completed), tuple(pending), tuple(blocked), tuple(repairs),
+        )
+
+    _, result, _ = mutate_snapshot(store, reconcile, max_attempts=8)
+    return result

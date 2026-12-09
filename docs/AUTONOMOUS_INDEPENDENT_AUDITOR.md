@@ -1,0 +1,47 @@
+# Autonomous independent PR auditor
+
+The merge-only reconciliation workflow uses a dedicated GitHub reviewer identity
+and model-backed review. This reviewer is separate from the task publisher,
+executor, central ledger writer, and merge actor.
+
+## Required one-time setup
+
+For fully automatic approval of new PRs, create an Actions secret named
+`OPENFOOTY_AUDITOR_TOKEN` using a fine-grained GitHub token for the independent
+account `CyGhJa002`. Grant it access to the three allowlisted target repositories
+and only the permissions needed to read pull requests and submit pull-request
+reviews. Do not reuse the publisher, read-only, central-ledger, or merge token.
+
+Then run **Actions → Verify required independent auditor credential → Run workflow**.
+It must report `CyGhJa002`. Missing or mismatched credentials fail the
+verification workflow. The token is never printed or persisted.
+
+Without this secret, the merge-only workflow may merge a PR that already has a
+real exact-head approval from `CyGhJa002`, but it cannot automatically approve
+new PRs. It never treats a missing credential or an unverified App as approval.
+
+The repository's available GitHub App installations do not currently establish
+an installed independent-auditor App, so the system does not assume one exists.
+It will not silently delegate approval to an unverified bot identity.
+
+## Model review policy
+
+- Low-risk PRs receive one review from the configured auditor provider order.
+- High-risk PRs require both Cloudflare and Gemini review passes.
+- Provider configuration must explicitly confirm zero-cost use; Gemini models
+  must be present in `GEMINI_FREE_MODELS`.
+- A model finding, malformed response, missing provider, incomplete diff, or
+  identity collision prevents approval.
+- Reviews are submitted against the exact current PR head. A new commit needs
+  a fresh review.
+
+The model review is not the merge authority. The guarded merge gate separately
+checks the task-ledger checkpoint, exact-head required checks, tested/published
+tree, reviewer identity, unresolved threads, and GitHub's normal merge API.
+
+## Activation boundaries
+
+The scheduled merge-only workflow is separate from production task dispatch.
+Production dispatch continues to require both existing owner-controlled
+enablement variables. The auditor cannot approve work authored by the auditor,
+publisher, or executor, and cannot bypass branch protection.

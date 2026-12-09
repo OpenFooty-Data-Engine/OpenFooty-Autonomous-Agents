@@ -1,0 +1,51 @@
+name: Agent Eligible Auto Merge
+
+on:
+  schedule:
+    - cron: "5-59/10 * * * *"
+  workflow_run:
+    workflows:
+      - Agent Role - Independent Auditor
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
+concurrency:
+  group: central-pr-auto-merge-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: ${{ github.event_name == 'schedule' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: read
+    steps:
+      - name: Check out trusted default-branch merge controller
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Merge only an independently approved exact head
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -f openfooty_agents/coordinator/central_pr_automation.py ]; then
+            echo "Bootstrap change: trusted merge controller activates after this PR is merged."
+            exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            python -m openfooty_agents.coordinator.central_pr_automation merge-open
+          else
+            python -m openfooty_agents.coordinator.central_pr_automation merge
+          fi

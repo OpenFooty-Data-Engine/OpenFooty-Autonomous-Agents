@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 
-from openfooty_agents.coordinator.ledger import LedgerSnapshot, validate_snapshot
+from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, split_task, validate_task
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE,
@@ -128,7 +128,8 @@ def enqueue_task(
     The intake boundary never accepts reconnaissance evidence; the coordinator
     must create a fresh repository/commit-bound scan immediately before dispatch.
     Existing identical queued tasks are idempotent. Conflicting IDs or partial
-    chunk duplicates fail closed. CAS conflicts propagate without blind retry.
+    chunk duplicates fail closed. CAS conflicts reload and revalidate the full
+    task identity before a bounded retry.
     """
     _validate_new_task(task)
     if (
@@ -145,17 +146,17 @@ def enqueue_task(
     if len(task_ids) != len(set(task_ids)):
         raise ValueError("Task splitting produced duplicate task IDs")
 
-    version = store.load()
-    existing = {item.task_id: item for item in version.snapshot.tasks}
-    present = tuple(task_id for task_id in task_ids if task_id in existing)
-    if present:
-        if len(present) == len(task_ids) and all(
-            existing[chunk.task_id] == chunk for chunk in chunks
-        ):
-            return TaskIntakeResult(task_ids, False, len(chunks))
-        raise ValueError("Task ID already exists with different content or lifecycle state")
+    def enqueue(snapshot: LedgerSnapshot):
+        existing = {item.task_id: item for item in snapshot.tasks}
+        present = tuple(task_id for task_id in task_ids if task_id in existing)
+        if present:
+            if len(present) == len(task_ids) and all(
+                existing[chunk.task_id] == chunk for chunk in chunks
+            ):
+                return snapshot, TaskIntakeResult(task_ids, False, len(chunks))
+            raise ValueError("Task ID already exists with different content or lifecycle state")
+        updated = LedgerSnapshot(snapshot.tasks + chunks, snapshot.claims)
+        return updated, TaskIntakeResult(task_ids, True, len(chunks))
 
-    updated = LedgerSnapshot(version.snapshot.tasks + chunks, version.snapshot.claims)
-    validate_snapshot(updated)
-    store.save(updated, expected_blob_sha=version.blob_sha)
-    return TaskIntakeResult(task_ids, True, len(chunks))
+    _, result, _ = mutate_snapshot(store, enqueue, max_attempts=8)
+    return result

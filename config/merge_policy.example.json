@@ -1,25 +1,39 @@
 {
-  "version": "merge-policy-v1",
+  "version": "merge-policy-v2",
   "enabled": false,
   "dry_run": true,
   "allowed_repositories": [
     "OpenFooty-Data-Engine/football-prediction-app",
-    "OpenFooty-Data-Engine/OpenFooty-Data-Engine"
+    "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
+    "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
   ],
-  "allowed_base_branches": ["main"],
+  "allowed_base_branches": [
+    "main"
+  ],
   "required_checks_by_repository": {
-    "OpenFooty-Data-Engine/football-prediction-app": ["Python 3.11 checks"],
-    "OpenFooty-Data-Engine/OpenFooty-Data-Engine": ["test"]
+    "OpenFooty-Data-Engine/football-prediction-app": [
+      "Python 3.11 checks"
+    ],
+    "OpenFooty-Data-Engine/OpenFooty-Data-Engine": [
+      "test"
+    ],
+    "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox": [
+      "sandbox-tests"
+    ]
   },
-  "auditor_logins": ["REPLACE_WITH_INDEPENDENT_AUDITOR"],
-  "owner_logins": ["REPLACE_WITH_REPOSITORY_OWNER"],
-  "owner_signoff_paths": [
+  "auditor_logins": [
+    "CyGhJa002"
+  ],
+  "owner_logins": [],
+  "merge_method": "squash",
+  "high_risk_paths": [
+    "scripts/production.py"
+  ],
+  "high_risk_prefixes": [
     ".github/workflows/",
     "config/",
     "migrations/",
     "secrets/",
-    "credentials/",
-    "scripts/production.py"
-  ],
-  "merge_method": "squash"
+    "credentials/"
+  ]
 }

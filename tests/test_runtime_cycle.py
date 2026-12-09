@@ -9,9 +9,9 @@ import unittest
 from openfooty_agents.coordinator.completion import (
     CheckEvidence, CompletionEvidence, IndependentReview,
 )
-from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
+from openfooty_agents.coordinator.ledger import LedgerConflictError, LedgerSnapshot, decode_snapshot, encode_snapshot
 from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
-from openfooty_agents.coordinator.runtime import run_cycle
+from openfooty_agents.coordinator.runtime import run_cycle, scan_next_ready_task_once
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, attach_reconnaissance
 from openfooty_agents.coordinator.worker import ExecutionOutcome
 from openfooty_agents.providers.routing import FailureKind
@@ -34,7 +34,7 @@ class MemoryStore:
 
     def save(self, snapshot, expected_blob_sha):
         if expected_blob_sha != self.blob_sha:
-            raise RuntimeError("CAS conflict")
+            raise LedgerConflictError("CAS conflict")
         self.snapshot = decode_snapshot(encode_snapshot(snapshot))
         self.saves += 1
         self.blob_sha = f"v{self.saves + 1}"
@@ -156,23 +156,55 @@ class RuntimeCycleTests(unittest.TestCase):
         self.assertEqual(result.review.completed_task_ids, ("task-review",))
         self.assertEqual(result.dispatch.status, "idle")
 
-    def test_ledger_conflict_stops_cycle_without_dispatch_retry(self):
+    def test_review_reconciliation_retries_cas_without_losing_another_worker_update(self):
         waiting = task("task-review", 1, TaskStatus.AWAITING_REVIEW, checkpoint())
+        concurrent = task("task-concurrent", 2)
 
-        class ConflictStore(MemoryStore):
+        class ConflictOnceStore(MemoryStore):
+            def __init__(self):
+                super().__init__(LedgerSnapshot((waiting,)))
+                self.conflicted = False
             def save(self, snapshot, expected_blob_sha):
-                raise RuntimeError("CAS conflict")
+                if not self.conflicted:
+                    self.conflicted = True
+                    self.snapshot = LedgerSnapshot((waiting, concurrent))
+                    self.blob_sha = "external-v2"
+                    raise LedgerConflictError("CAS conflict")
+                return super().save(snapshot, expected_blob_sha)
 
-        store = ConflictStore(LedgerSnapshot((waiting,)))
+        store = ConflictOnceStore()
         class Reader:
             def read(self, **kwargs):
                 return valid_evidence()
 
-        with self.assertRaisesRegex(RuntimeError, "CAS conflict"):
-            run_cycle(
-                store, lambda _: self.fail("must not dispatch after CAS conflict"),
-                Reader(), lambda selected: self.fail("review conflict must stop before scanning"), owner="worker-a", now=NOW, clock=lambda: NOW,
-            )
+        from openfooty_agents.coordinator.review import reconcile_review_once
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.completed_task_ids, ("task-review",))
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
+        self.assertEqual(store.snapshot.tasks[1].task_id, "task-concurrent")
+        self.assertEqual(store.snapshot.tasks[1].status, TaskStatus.QUEUED)
+
+    def test_scan_attachment_retries_cas_and_keeps_concurrent_task(self):
+        unscanned = replace(task("task-new", 1), reconnaissance_sha="", reconnaissance_base_sha="")
+        concurrent = task("task-concurrent", 2)
+        class ConflictOnceStore(MemoryStore):
+            def __init__(self):
+                super().__init__(LedgerSnapshot((unscanned,)))
+                self.conflicted = False
+            def save(self, snapshot, expected_blob_sha):
+                if not self.conflicted:
+                    self.conflicted = True
+                    self.snapshot = LedgerSnapshot((unscanned, concurrent))
+                    self.blob_sha = "external-v2"
+                    raise LedgerConflictError("CAS conflict")
+                return super().save(snapshot, expected_blob_sha)
+
+        store = ConflictOnceStore()
+        result = scan_next_ready_task_once(store, lambda selected: scan_report(head_sha="e" * 40))
+        self.assertTrue(result.updated)
+        self.assertEqual(len(store.snapshot.tasks), 2)
+        self.assertEqual(store.snapshot.tasks[0].reconnaissance_base_sha, "e" * 40)
+        self.assertEqual(store.snapshot.tasks[1].task_id, "task-concurrent")
 
 
 

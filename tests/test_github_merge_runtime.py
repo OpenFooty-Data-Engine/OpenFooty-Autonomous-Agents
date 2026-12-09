@@ -6,7 +6,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from openfooty_agents.coordinator.github_merge_runtime import (
-    GitHubAPI, execute_gate, load_policy,
+    GitHubAPI, execute_gate, load_policy, request_auditor_review,
 )
 from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
@@ -60,6 +60,70 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "enabled=true and dry_run=false"):
             execute_gate(object(), "owner/repo", 5, make_policy(), True)
 
+    def test_merge_execution_requests_only_independent_trusted_auditors(self):
+        class RequestAPI:
+            def __init__(self):
+                self.calls = []
+            def get(self, path):
+                return {"user": {"login": "author"}, "requested_reviewers": [], "head": {"sha": HEAD}}
+            def pages(self, path):
+                return []
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                return ({}, {})
+
+        api = RequestAPI()
+        with patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor", "OPENFOOTY_AUDITOR_TOKEN": "backup-auditor-token"}):
+            requested = request_auditor_review(
+                api, "owner/repo", 5,
+                make_policy(auditor_logins=("auditor", "author", "executor")),
+            )
+        self.assertEqual(requested, ("auditor",))
+        self.assertEqual(api.calls[0][0], "POST")
+        self.assertEqual(api.calls[0][2], {"reviewers": ["auditor"]})
+
+    def test_verified_independent_auditor_backup_is_requested(self):
+        class RequestAPI:
+            def __init__(self):
+                self.calls = []
+            def get(self, path):
+                return {"user": {"login": "publisher"}, "requested_reviewers": [], "head": {"sha": HEAD}}
+            def pages(self, path):
+                return []
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                return ({}, {})
+
+        api = RequestAPI()
+        with patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor", "OPENFOOTY_AUDITOR_TOKEN": "backup-auditor-token"}):
+            requested = request_auditor_review(
+                api, "owner/repo", 5,
+                make_policy(auditor_logins=("CyGhJa002", "executor")),
+            )
+        self.assertEqual(requested, ("CyGhJa002",))
+        self.assertEqual(api.calls[0][2], {"reviewers": ["CyGhJa002"]})
+
+    def test_missing_auditor_token_does_not_request_an_unverified_reviewer(self):
+        class RequestAPI:
+            def __init__(self):
+                self.calls = []
+            def get(self, path):
+                return {"user": {"login": "publisher"}, "requested_reviewers": [], "head": {"sha": HEAD}}
+            def pages(self, path):
+                return []
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                return ({}, {})
+
+        api = RequestAPI()
+        with patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor"}, clear=True):
+            requested = request_auditor_review(
+                api, "owner/repo", 5,
+                make_policy(auditor_logins=("openfooty-independent-auditor[bot]", "CyGhJa002", "executor")),
+            )
+        self.assertEqual(requested, ())
+        self.assertEqual(api.calls, [])
+
     def test_non_execute_invocation_is_always_dry_run(self):
         policy = make_policy(enabled=True, dry_run=False)
         fake_api = object()
@@ -75,6 +139,10 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         class FakeAPI:
             def __init__(self):
                 self.calls = []
+            def get(self, path):
+                return {"user": {"login": "author"}, "requested_reviewers": [], "head": {"sha": HEAD}}
+            def pages(self, path):
+                return []
             def request(self, method, url, payload=None):
                 self.calls.append((method, url, payload))
                 return ({"merged": True, "sha": "f" * 40}, {})
@@ -94,6 +162,10 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         class FakeAPI:
             def __init__(self):
                 self.calls = []
+            def get(self, path):
+                return {"user": {"login": "author"}, "requested_reviewers": [], "head": {"sha": HEAD}}
+            def pages(self, path):
+                return []
             def request(self, method, url, payload=None):
                 self.calls.append((method, url, payload))
                 if method == "PUT":
@@ -111,7 +183,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertEqual(result["failure"], "merge_api_RuntimeError")
         merge_calls = [call for call in api.calls if call[0] == "PUT"]
         self.assertEqual(len(merge_calls), 1)
-        outcome_comment = next(call[2]["body"] for call in api.calls if call[0] == "POST")
+        outcome_comment = next(call[2]["body"] for call in api.calls if call[0] == "POST" and "body" in call[2])
         self.assertIn("merge_api_RuntimeError", outcome_comment)
         self.assertNotIn("private response body", outcome_comment)
 
@@ -119,6 +191,10 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         class FakeAPI:
             def __init__(self):
                 self.calls = []
+            def get(self, path):
+                return {"user": {"login": "author"}, "requested_reviewers": [], "head": {"sha": HEAD}}
+            def pages(self, path):
+                return []
             def request(self, method, url, payload=None):
                 self.calls.append((method, url, payload))
                 return ({}, {})
@@ -140,6 +216,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertTrue(policy.dry_run)
         raw = json.loads(Path("config/merge_policy.example.json").read_text())
         raw["enabled"] = True
+        raw["auditor_logins"] = ["REPLACE_AUDITOR"]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "policy.json"
             path.write_text(json.dumps(raw))

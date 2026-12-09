@@ -8,7 +8,7 @@ from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
     _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
-    _run_guarded_merge_reconciliation, _summarize_coordinator_outcome,
+    _run_guarded_merge_reconciliation, _summarize_coordinator_outcome, main,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -45,7 +45,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         )
         self.assertEqual(deployed, example)
         parsed = load_runtime_policy(json.dumps(example))
-        self.assertEqual(parsed["auditor_logins"], ["CyGhJa002", "jacksonader003-ship-it"])
+        self.assertEqual(parsed["auditor_logins"], ["CyGhJa002"])
         self.assertEqual(
             set(parsed["repositories"]),
             {"OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"},
@@ -56,8 +56,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             sandbox["trusted_test_commands"],
             [["python", "-m", "unittest", "discover", "-s", "tests", "-v"]],
         )
-        self.assertTrue(sandbox["owner_signoff_required"])
-        self.assertEqual(sandbox["owner_logins"], ["jacksonader003-ship-it"])
+        self.assertFalse(sandbox["owner_signoff_required"])
+        self.assertEqual(sandbox["owner_logins"], [])
 
     def test_rejects_unapproved_repository_and_missing_auditor(self):
         invalid_repo = policy()
@@ -220,9 +220,11 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         }}, "merged": False}
         with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api, \
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
-             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate:
+             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate, \
+             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}):
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
+                auditor_token="independent-auditor-token",
                 policy_path=Path("config/merge_policy.json"),
             )
         self.assertEqual(result[0]["audit_id"], "audit-1")
@@ -230,7 +232,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertFalse(gate.call_args.kwargs["execute"])
         self.assertEqual(gate.call_args.kwargs["ledger_token"], "central-ledger-token")
 
-    def test_guarded_merge_reconciliation_only_requests_execution_after_explicit_policy_opt_in(self):
+    def test_existing_exact_head_approval_can_merge_without_auditor_token(self):
         from types import SimpleNamespace
         from unittest.mock import patch
         from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
@@ -239,7 +241,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         checkpoint = encode_review_checkpoint(ReviewCheckpoint(
             repository=REPOSITORY, pull_request=43, tested_base_sha="a" * 40,
             tested_tree_sha="b" * 40, required_checks=("unit-tests",),
-            auditor_logins=("trusted-auditor",),
+            auditor_logins=("stale-owner-login",),
         ))
         task = SimpleNamespace(task_id="task-2", status=TaskStatus.COMPLETED, checkpoint=checkpoint)
         store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
@@ -249,13 +251,17 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         }}, "merged": True}
         with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"), \
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
+             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit, \
              patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate:
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
+                auditor_token="",
                 policy_path=Path("config/merge_policy.json"),
             )
         self.assertTrue(result[0]["merged"])
+        self.assertEqual(result[0]["autonomous_review"]["status"], "existing_exact_head_approval_only")
         self.assertTrue(gate.call_args.kwargs["execute"])
+        audit.assert_not_called()
 
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(
@@ -268,6 +274,36 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertEqual(result.failure_kind, FailureKind.CONFIGURATION)
 
+
+    def test_checked_in_sandbox_policy_does_not_require_manual_owner_signoff(self):
+        parsed = load_runtime_policy(Path("config/runtime_policy.json").read_text(encoding="utf-8"))
+        sandbox = parsed["repositories"]["OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"]
+        self.assertFalse(sandbox["owner_signoff_required"])
+        self.assertEqual(sandbox["owner_logins"], [])
+        self.assertEqual(parsed["auditor_logins"], ["CyGhJa002"])
+
+    def test_merge_only_cli_runs_without_enabling_task_dispatch(self):
+        from unittest.mock import patch
+        from io import StringIO
+        import contextlib
+
+        output = StringIO()
+        with patch.dict("os.environ", {
+            "GITHUB_TOKEN": "central-ledger-token",
+            "OPENFOOTY_MERGE_TOKEN": "dedicated-merge-token",
+            "OPENFOOTY_AUDITOR_TOKEN": "dedicated-auditor-token",
+        }, clear=True), \
+             patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore") as store, \
+             patch("openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation",
+                   return_value=[{"merged": False, "eligible": False}]) as reconcile, \
+             contextlib.redirect_stdout(output):
+            code = main(["--reconcile-merges-only"])
+        self.assertEqual(code, 0)
+        self.assertIn("merge_reconciliation_only", output.getvalue())
+        reconcile.assert_called_once()
+        self.assertEqual(reconcile.call_args.kwargs["ledger_token"], "central-ledger-token")
+        self.assertEqual(reconcile.call_args.kwargs["target_token"], "dedicated-merge-token")
+        self.assertEqual(reconcile.call_args.kwargs["auditor_token"], "dedicated-auditor-token")
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,8 @@ on:
           - gemini-3.8-flash
           - gemini-2.5-flash-lite
         default: gemini-3.5-flash-lite
+  schedule:
+    - cron: "*/30 * * * *"
 
 permissions:
   contents: write
@@ -34,7 +36,7 @@ concurrency:
 
 jobs:
   sandbox-cycle:
-    if: ${{ inputs.confirm_sandbox_only == true && inputs.confirm_zero_cost_provider == true }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.confirm_sandbox_only == true && inputs.confirm_zero_cost_provider == true) || (github.event_name == 'schedule' && vars.OPENFOOTY_SANDBOX_AUTONOMOUS_ENABLED == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -50,11 +52,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: Validate the one-task sandbox boundary and $0 provider
+        id: preflight
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ inputs.gemini_model }}
+          GEMINI_MODEL: ${{ inputs.gemini_model || vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
           GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -82,7 +85,6 @@ jobs:
                   raise SystemExit("Refusing run: selected Gemini model is not in the owner-maintained free-model allowlist")
 
           sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
-          owner = "jacksonader003-ship-it"
           raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
           if not raw:
               raw = Path("config/runtime_policy.json").read_text(encoding="utf-8")
@@ -90,10 +92,10 @@ jobs:
           if set(policy["repositories"]) != {sandbox}:
               raise SystemExit("Refusing run: runtime policy is not sandbox-only")
           target_policy = policy["repositories"][sandbox]
-          if not target_policy.get("owner_signoff_required") or owner not in target_policy.get("owner_logins", []):
-              raise SystemExit("Refusing run: sandbox owner sign-off is not configured")
-          if owner not in policy["auditor_logins"]:
-              raise SystemExit("Refusing run: trusted owner/auditor is not configured")
+          if policy["auditor_logins"] != ["CyGhJa002"]:
+              raise SystemExit("Refusing run: runtime policy must use the independent CyGhJa002 auditor identity")
+          if target_policy.get("owner_signoff_required") is not False or target_policy.get("owner_logins", []) != []:
+              raise SystemExit("Refusing run: owner approval must not be a routine merge requirement")
 
           roster = json.loads(Path("config/agent_roster.json").read_text(encoding="utf-8"))
           costs = roster.get("cost_policy", {})
@@ -109,18 +111,45 @@ jobs:
           if snapshot.claims:
               raise SystemExit("Refusing run: an unexpected task claim is active")
           history = [item for item in snapshot.tasks if item.status is TaskStatus.FAILED]
+          stale_reviews = [item for item in snapshot.tasks if item.status is TaskStatus.AWAITING_REVIEW]
+          completed = [item for item in snapshot.tasks if item.status is TaskStatus.COMPLETED]
           queued = [item for item in snapshot.tasks if item.status is TaskStatus.QUEUED]
           history_ids = {item.task_id for item in history}
           if (
               "issue-75" not in history_ids
               or "issue-80" not in history_ids
               or not history
-              or len(queued) != 1
-              or len(snapshot.tasks) != len(history) + 1
+              or not any(item.task_id == "issue-138" for item in stale_reviews + completed)
+              or len(queued) > 1
+              or len(snapshot.tasks) != len(history) + len(stale_reviews) + len(completed) + len(queued)
           ):
-              raise SystemExit("Refusing run: expected preserved failed sandbox history plus exactly one fresh queued repair task")
-          task = queued[0]
+              raise SystemExit("Refusing run: expected preserved failed history, immutable issue-138 checkpoint, accepted sandbox tasks and at most one fresh queued task")
           approved_path = ("tests/test_agent_sandbox.py",)
+          for settled in stale_reviews + completed:
+              settled_paths = tuple(path for item in settled.work_items for path in item.paths)
+              if (
+                  not settled.task_id.startswith("issue-")
+                  or settled.repository != sandbox
+                  or settled.role != "engineering"
+                  or not settled.checkpoint
+                  or settled_paths != approved_path
+              ):
+                  raise SystemExit("Refusing run: a settled sandbox task has invalid scope or missing checkpoint")
+          if not queued:
+              print(json.dumps({
+                  "status": "sandbox_idle",
+                  "repository": sandbox,
+                  "preserved_failed_tasks": len(history),
+                  "review_pending_tasks": [item.task_id for item in stale_reviews],
+                  "completed_tasks": [item.task_id for item in completed],
+                  "production_dispatch_flags_changed": False,
+              }, sort_keys=True))
+              output_path = os.environ.get("GITHUB_OUTPUT")
+              if output_path:
+                  with open(output_path, "a", encoding="utf-8") as stream:
+                      stream.write("task_available=false\n")
+              raise SystemExit(0)
+          task = queued[0]
           for prior in history:
               prior_paths = tuple(path for item in prior.work_items for path in item.paths)
               if (
@@ -168,17 +197,22 @@ jobs:
               "eligible_zero_cost_providers": eligible if task.status is TaskStatus.QUEUED else [],
               "production_dispatch_flags_changed": False,
           }, sort_keys=True))
+          output_path = os.environ.get("GITHUB_OUTPUT")
+          if output_path:
+              with open(output_path, "a", encoding="utf-8") as stream:
+                  stream.write("task_available=true\n")
           PY
       - name: Check whether the task needs an executor
+        if: steps.preflight.outputs.task_available == 'true'
         id: queue
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python -m openfooty_agents.coordinator.production_cycle --check-queued
       - name: Set up cached Docker builder
-        if: steps.queue.outputs.needs_executor == 'true'
+        if: steps.preflight.outputs.task_available == 'true' && steps.queue.outputs.needs_executor == 'true'
         uses: docker/setup-buildx-action@v3
       - name: Build disposable isolated executor only when needed
-        if: steps.queue.outputs.needs_executor == 'true'
+        if: steps.preflight.outputs.task_available == 'true' && steps.queue.outputs.needs_executor == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -187,15 +221,19 @@ jobs:
           load: true
           cache-from: type=gha
       - name: Execute or reconcile the single sandbox task
+        if: steps.preflight.outputs.task_available == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
           TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
+          CYBER_GHORST_PUBLISHER_TOKEN: ${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}
+          OPENFOOTY_EXPECTED_PUBLISHER_LOGIN: ${{ vars.OPENFOOTY_TASK_EXECUTOR_LOGIN }}
+          OPENFOOTY_REQUIRE_PUBLISHER_IDENTITY: 'true'
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
           OPENFOOTY_EXECUTOR_IMAGE: openfooty-agent-executor:runtime
           OPENFOOTY_ENGINEERING_PROVIDER_ORDER: gemini,cloudflare
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ inputs.gemini_model }}
+          GEMINI_MODEL: ${{ inputs.gemini_model || vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
           GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

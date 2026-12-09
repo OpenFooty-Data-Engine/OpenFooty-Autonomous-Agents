@@ -19,7 +19,7 @@ from typing import Any
 
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.policies.access_policy import (
-    APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, requires_owner_signoff, safe_relative,
+    APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
 )
 from openfooty_agents.coordinator.review import ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint
 from openfooty_agents.coordinator.runtime import run_cycle
@@ -36,6 +36,7 @@ from openfooty_agents.providers.code_patch_agent import generate_code_patch_prop
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.coordinator.github_merge_runtime import GitHubAPI, execute_gate, load_policy as load_merge_policy
+from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review
 from openfooty_agents.recon.scanner import scan_repository
 
 
@@ -271,13 +272,10 @@ class ProductionExecutor:
                 recon_report, expected_scan_id=task.reconnaissance_sha,
                 expected_base_sha=task.reconnaissance_base_sha,
             )
-            owner_required = (
-                requires_owner_signoff(allowed_paths, profile)
-                or repository_policy.get("owner_signoff_required", False)
-            )
-            if owner_required and not repository_policy.get("owner_signoff_required", False):
-                return ExecutionOutcome(False, FailureKind.CONFIGURATION,
-                    "This path scope requires an explicit owner-signoff policy")
+            # The owner has explicitly authorised unattended merges for every risk tier.
+            # Sensitive paths are classified by the merge gate and require the complete
+            # exact-head check inventory plus independent auditor approval instead.
+            owner_required = False
 
             with tempfile.TemporaryDirectory(prefix="openfooty-agent-task-") as temp:
                 repair_feedback = ""
@@ -495,9 +493,10 @@ def _run_guarded_merge_reconciliation(
     *,
     ledger_token: str,
     target_token: str,
+    auditor_token: str,
     policy_path: Path,
 ) -> list[dict[str, Any]]:
-    """Evaluate all retained PR checkpoints; merge only under explicit owner opt-in."""
+    """Audit PRs independently, then run the exact-head guarded merge gate."""
     if not target_token.strip():
         return [{"status": "skipped", "reason": "target_merge_credential_missing"}]
     try:
@@ -511,11 +510,30 @@ def _run_guarded_merge_reconciliation(
     ]
     decisions: list[dict[str, Any]] = []
     api = GitHubAPI(target_token)
+    auditor_api = GitHubAPI(auditor_token) if auditor_token.strip() else None
+    expected_auditor = os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
+    publisher_logins = tuple(filter(None, (
+        os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip(),
+        "Cyber-Ghorst",
+    )))
     for task in candidates:
         try:
             checkpoint = decode_review_checkpoint(task.checkpoint)
             policy = load_merge_policy(str(policy_path), checkpoint.repository)
             execute = policy.enabled is True and policy.dry_run is False
+            audit_result = None
+            if execute and auditor_api is not None:
+                audit_result = audit_and_submit_review(
+                    api, auditor_api, checkpoint.repository, checkpoint.pull_request,
+                    policy, expected_auditor_login=expected_auditor,
+                    executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
+                    publisher_logins=publisher_logins,
+                )
+            elif execute:
+                # Existing real exact-head approvals can still pass the merge gate.
+                # New PRs cannot receive autonomous approval until the separate
+                # reviewer token is configured and identity-verified.
+                audit_result = {"status": "existing_exact_head_approval_only"}
             result = execute_gate(
                 api, checkpoint.repository, checkpoint.pull_request, policy,
                 execute=execute, ledger_token=ledger_token,
@@ -527,6 +545,7 @@ def _run_guarded_merge_reconciliation(
                 "pull_request": checkpoint.pull_request,
                 "eligible": bool(decision.get("eligible")),
                 "merged": bool(result.get("merged")),
+                "autonomous_review": audit_result,
                 "audit_id": str(decision.get("audit_id", "")),
                 "reasons": list(decision.get("reasons", ())),
             })
@@ -544,6 +563,32 @@ def main(argv: list[str] | None = None) -> int:
     # output in the controlled CLI so those diagnostics reach workflow logs.
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments == ["--reconcile-merges-only"]:
+        ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
+        merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
+        auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
+        if not ledger_token or not merge_token:
+            print(json.dumps({"ok": False, "error": "central_ledger_and_dedicated_merge_credentials_required"}))
+            return 2
+        configured = [ledger_token, merge_token, auditor_token]
+        if len(configured) != len(set(configured)):
+            print(json.dumps({"ok": False, "error": "ledger_merge_and_optional_auditor_credentials_must_be_distinct"}))
+            return 2
+        try:
+            store = GitHubContentsLedgerStore(token=ledger_token)
+            decisions = _run_guarded_merge_reconciliation(
+                store, ledger_token=ledger_token, target_token=merge_token,
+                auditor_token=auditor_token,
+                policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
+            )
+            print(json.dumps({
+                "ok": True, "mode": "merge_reconciliation_only",
+                "merge_decisions": decisions,
+            }, sort_keys=True))
+            return 0
+        except Exception as exc:  # noqa: BLE001 - emit only safe exception class
+            print(json.dumps({"ok": False, "error": f"merge_reconciliation_failed_{type(exc).__name__}"}))
+            return 1
     if arguments == ["--check-queued"]:
         token = os.environ.get("GITHUB_TOKEN", "")
         try:
@@ -582,6 +627,7 @@ def main(argv: list[str] | None = None) -> int:
     publisher_token = os.environ.get("TARGET_REPOSITORY_PUBLISHER_TOKEN", "")
     secondary_publisher_token = os.environ.get("CYBER_GHORST_PUBLISHER_TOKEN", "").strip()
     merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
+    auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
     github_token = os.environ.get("GITHUB_TOKEN", "")
     policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
     if not policy_raw:
@@ -591,14 +637,16 @@ def main(argv: list[str] | None = None) -> int:
         except OSError:
             policy_raw = ""
     image = os.environ.get("OPENFOOTY_EXECUTOR_IMAGE", "openfooty-agent-executor:runtime")
-    owner = os.environ.get("GITHUB_RUN_ID", "manual-coordinator-cycle")
+    run_id = os.environ.get("GITHUB_RUN_ID", "manual-coordinator-cycle")
+    worker_id = os.environ.get("OPENFOOTY_WORKER_ID", "1").strip() or "1"
+    owner = f"{run_id}-worker-{worker_id}"
     if not read_token or not github_token:
         print(json.dumps({"ok": False, "error": "required_github_credentials_missing"}))
         return 2
     configured_credentials = [
         token for token in (
             read_token, github_token, publisher_token,
-            secondary_publisher_token, merge_token,
+            secondary_publisher_token, merge_token, auditor_token,
         ) if token
     ]
     if len(configured_credentials) != len(set(configured_credentials)):
@@ -629,6 +677,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             merge_decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=github_token, target_token=merge_token,
+                auditor_token=auditor_token,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
             cycles.append({
@@ -643,10 +692,16 @@ def main(argv: list[str] | None = None) -> int:
                 "dispatch_task": result.dispatch.task_id,
                 "detail": result.dispatch.detail[:300],
             })
-            if result.dispatch.status == "idle" or result.dispatch.task_id is None:
-                break
             if result.dispatch.status == "lease_lost":
                 raise RuntimeError("task_lease_lost")
+            if result.dispatch.status == "ledger_conflict":
+                continue
+            if result.dispatch.status == "idle" and result.reconnaissance.task_id is not None:
+                # Another worker may have claimed the scanned task while this
+                # worker was scanning; continue so we can scan the next ready task.
+                continue
+            if result.dispatch.status == "idle" or result.dispatch.task_id is None:
+                break
     except Exception as exc:  # noqa: BLE001 - emit only safe exception class
         print(json.dumps({
             "ok": False, "error": f"coordinator_cycle_failed_{type(exc).__name__}",
