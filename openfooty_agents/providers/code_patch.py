@@ -9,6 +9,9 @@ _FORBIDDEN_PARTS = {".git", "secrets", "credentials"}
 _FORBIDDEN_NAMES = {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519"}
 _MAX_PATCH_BYTES = 64_000
 _MAX_SUMMARY = 2_000
+_MAX_TEST_DESCRIPTIONS = 20
+_MAX_TEST_DESCRIPTION_CHARS = 1_000
+_MAX_TEST_DESCRIPTION_BYTES = 8_000
 @dataclass(frozen=True)
 class CodePatchProposal:
     summary: str
@@ -48,8 +51,17 @@ def parse_patch_proposal(raw: str, allowed_paths: Iterable[str]) -> CodePatchPro
         raise PatchProposalError("Patch exceeds the size limit")
     if "\x00" in patch or "GIT binary patch" in patch or "new file mode 120000" in patch:
         raise PatchProposalError("Binary and symlink changes are not accepted")
-    if not isinstance(tests, list) or any(not isinstance(item, str) or not item.strip() for item in tests):
-        raise PatchProposalError("Tests must be a list of non-empty descriptions")
+    if (
+        not isinstance(tests, list) or not tests
+        or len(tests) > _MAX_TEST_DESCRIPTIONS
+        or any(
+            not isinstance(item, str) or not item.strip()
+            or len(item) > _MAX_TEST_DESCRIPTION_CHARS
+            for item in tests
+        )
+        or sum(len(item.encode("utf-8")) for item in tests) > _MAX_TEST_DESCRIPTION_BYTES
+    ):
+        raise PatchProposalError("Tests must be a bounded list of non-empty descriptions")
     allowlist = set(allowed_paths)
     if not allowlist or any(not _safe_path(path) for path in allowlist):
         raise PatchProposalError("Task path allowlist is invalid")
