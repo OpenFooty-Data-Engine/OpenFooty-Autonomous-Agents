@@ -20,7 +20,22 @@ _MAX_ACCEPTANCE_CRITERIA = 20
 _MAX_ACCEPTANCE_BYTES = 16_000
 _MAX_ALLOWED_PATHS = 20
 _MAX_PATCH_PROMPT_BYTES = 96_000
+SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK = (
+    "Implement the requested test in tests/test_agent_sandbox.py with this exact AST shape: "
+    "add one standalone module-level 'import json' (keep the existing unittest import); "
+    "inside AgentSandboxAcceptanceTests, append exactly one method named "
+    "test_json_round_trip_preserves_nested_data after the existing readiness test. "
+    "The new method must contain exactly four statements and no docstring or extra statements: "
+    "1) data = a dictionary with exactly the keys 'match', 'goals', and 'metadata', where match "
+    "and metadata are non-empty dictionaries and goals is a non-empty list of numeric literals; "
+    "2) encoded = json.dumps(data, sort_keys=True); "
+    "3) decoded = json.loads(encoded); "
+    "4) self.assertEqual(decoded, data). Preserve the existing readiness test source byte-for-byte. "
+    "Return a complete unified diff against the exact supplied file, with exact context and hunk counts. "
+    "Change no other file. Do not weaken or bypass any acceptance check."
+)
 _REPAIR_FEEDBACK = frozenset({
+    SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK,
     "The previous diff applied no file changes. Produce a real, non-empty change to the requested file.",
     "The previous diff did not apply to the exact base revision. Rebuild it using exact source lines and correct unified-diff hunk line numbers.",
     "The previous patch did not meet the deterministic sandbox acceptance contract. Re-read every acceptance criterion and the supplied test file; preserve the existing readiness test byte-for-byte, add exactly one nested JSON round-trip test, and make only the requested file change. Do not weaken or bypass any acceptance check.",
