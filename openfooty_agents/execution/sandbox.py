@@ -50,7 +50,7 @@ def _run(argv: Sequence[str], *, cwd: Path, timeout: int, env: dict[str, str]) -
 
 
 def _safe_environment(home: str) -> dict[str, str]:
-    env = {"HOME": home, "PATH": os.environ.get("PATH", ""), "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {"HOME": home, "PATH": os.environ.get("PATH", ""), "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "GIT_OPTIONAL_LOCKS": "0", "PYTEST_ADDOPTS": "-p no:cacheprovider"}
     for key in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP"):
         if key in os.environ:
             env[key] = os.environ[key]
@@ -69,26 +69,16 @@ def _changed_paths(root: Path, env: dict[str, str]) -> tuple[str, ...]:
     )))
 
 
-def execute_patch_in_checkout(
+def prepare_patch_in_checkout(
     proposal: CodePatchProposal,
     *,
     checkout: str | Path,
     expected_base_sha: str,
     allowed_paths: Sequence[str],
-    trusted_test_commands: Sequence[Sequence[str]],
-    command_timeout_seconds: int = 300,
 ) -> ExecutionResult:
-    """Apply a validated diff and run caller-supplied trusted test argv arrays.
-
-    The checkout must already be disposable and isolated by its caller. Test
-    commands come from trusted repository policy, never from model output.
-    No credentials, git push, PR creation, or task settlement occurs here.
-    """
-    if command_timeout_seconds < 1 or command_timeout_seconds > 900:
-        raise ValueError("Command timeout must be between 1 and 900 seconds")
+    """Apply a validated patch on the trusted host before the read-only test run."""
     if not isinstance(expected_base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_base_sha):
         raise ValueError("A full reconnaissance base commit SHA is required")
-    # Re-parse at the execution boundary; do not trust a caller-created object.
     proposal = parse_patch_proposal(
         __import__("json").dumps({
             "summary": proposal.summary, "patch": proposal.patch,
@@ -129,11 +119,91 @@ def execute_patch_in_checkout(
             return ExecutionResult(False, (), (), "Patch applied no file changes")
         if set(changed) - set(allowed_paths):
             return ExecutionResult(False, changed, (), "Applied patch changed paths outside the task allowlist")
-        # Freeze the exact staged tree that the trusted checks are about to test.
-        tree_before_tests = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
-        if tree_before_tests.returncode or not re.fullmatch(r"[0-9a-f]{40}", tree_before_tests.stdout.strip()):
-            return ExecutionResult(False, changed, (), "Could not capture the pre-test Git tree")
-        checks: list[CheckResult] = []
+        unstaged = _run(("git", "diff", "--quiet"), cwd=root, timeout=20, env=env)
+        tree = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
+        if unstaged.returncode or tree.returncode or not re.fullmatch(r"[0-9a-f]{40}", tree.stdout.strip()):
+            return ExecutionResult(False, changed, (), "Could not freeze the prepared patch tree")
+        prepared = ExecutionResult(
+            True, changed, (), "", base.stdout.strip(), patch_sha256, tree.stdout.strip(),
+        )
+        if not verify_prepared_checkout(root, prepared):
+            return ExecutionResult(False, changed, (), "Host-prepared patch tree failed independent verification")
+        return prepared
+
+
+def verify_prepared_checkout(checkout: str | Path, prepared: ExecutionResult) -> bool:
+    """Verify the staged tree and changed-file bytes against the host preparation."""
+    if not prepared.success or not prepared.base_sha or not prepared.result_tree_sha:
+        return False
+    try:
+        root = Path(checkout).resolve(strict=True)
+        with tempfile.TemporaryDirectory(prefix="openfooty-agent-verify-home-") as home:
+            env = _safe_environment(home)
+            base = _run(("git", "rev-parse", "HEAD"), cwd=root, timeout=20, env=env)
+            tree = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
+            changed = _changed_paths(root, env)
+            unstaged = _run(("git", "diff", "--quiet"), cwd=root, timeout=20, env=env)
+            if (
+                base.returncode or tree.returncode or unstaged.returncode
+                or base.stdout.strip() != prepared.base_sha
+                or tree.stdout.strip() != prepared.result_tree_sha
+                or changed != prepared.changed_paths
+            ):
+                return False
+            for relative in prepared.changed_paths:
+                path = root.joinpath(*relative.split("/"))
+                if path.is_symlink() or not path.is_file():
+                    return False
+                entry = _run(("git", "ls-files", "--stage", "--", relative), cwd=root, timeout=20, env=env)
+                parts = entry.stdout.strip().split(maxsplit=2)
+                if entry.returncode or len(parts) != 3 or not parts[2].startswith("0\t"):
+                    return False
+                mode, blob_sha = parts[0], parts[1]
+                actual_mode = "100755" if path.stat().st_mode & 0o111 else "100644"
+                if mode != actual_mode:
+                    return False
+                actual_blob = _run(
+                    ("git", "hash-object", f"--path={relative}", "--", relative),
+                    cwd=root, timeout=20, env=env,
+                )
+                if actual_blob.returncode or actual_blob.stdout.strip() != blob_sha:
+                    return False
+            return True
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        return False
+
+
+def run_trusted_tests_on_prepared_checkout(
+    checkout: str | Path,
+    *,
+    expected_base_sha: str,
+    expected_tree_sha: str,
+    expected_patch_sha256: str,
+    expected_changed_paths: Sequence[str],
+    trusted_test_commands: Sequence[Sequence[str]],
+    command_timeout_seconds: int = 300,
+) -> ExecutionResult:
+    """Run policy-owned tests against a host-prepared, read-only checkout."""
+    if isinstance(command_timeout_seconds, bool) or not isinstance(command_timeout_seconds, int) or not 1 <= command_timeout_seconds <= 900:
+        raise ValueError("Command timeout must be between 1 and 900 seconds")
+    if not re.fullmatch(r"[0-9a-f]{40}", expected_base_sha or ""):
+        raise ValueError("A full expected base SHA is required")
+    if not re.fullmatch(r"[0-9a-f]{40}", expected_tree_sha or ""):
+        raise ValueError("A full expected prepared tree SHA is required")
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_patch_sha256 or ""):
+        raise ValueError("A full expected patch digest is required")
+    changed = tuple(sorted(set(expected_changed_paths)))
+    if not changed or changed != tuple(expected_changed_paths):
+        raise ValueError("Expected changed paths must be a non-empty sorted unique list")
+    prepared = ExecutionResult(
+        True, changed, (), "", expected_base_sha, expected_patch_sha256, expected_tree_sha,
+    )
+    root = Path(checkout).resolve(strict=True)
+    if not verify_prepared_checkout(root, prepared):
+        return ExecutionResult(False, changed, (), "Read-only worker checkout did not match the host-prepared tree")
+    checks: list[CheckResult] = []
+    with tempfile.TemporaryDirectory(prefix="openfooty-agent-test-home-") as home:
+        env = _safe_environment(home)
         for command in trusted_test_commands:
             argv = tuple(command)
             if not argv or Path(argv[0]).name not in _ALLOWED_TEST_EXECUTABLES:
@@ -147,16 +217,35 @@ def execute_patch_in_checkout(
                 return ExecutionResult(False, changed, tuple(checks), "A trusted test command failed")
         if not checks:
             return ExecutionResult(False, changed, (), "At least one trusted test command is required")
-        final_changed = _changed_paths(root, env)
-        unstaged_check = _run(("git", "diff", "--quiet"), cwd=root, timeout=20, env=env)
-        if final_changed != changed or unstaged_check.returncode:
-            return ExecutionResult(False, final_changed, tuple(checks), "Tests modified the verified checkout")
-        tree = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
-        if tree.returncode or not re.fullmatch(r"[0-9a-f]{40}", tree.stdout.strip()):
-            return ExecutionResult(False, changed, tuple(checks), "Could not verify tested Git tree")
-        if tree.stdout.strip() != tree_before_tests.stdout.strip():
-            return ExecutionResult(False, final_changed, tuple(checks), "Tests modified the staged Git tree")
-        return ExecutionResult(
-            True, changed, tuple(checks), "", base.stdout.strip(),
-            patch_sha256, tree.stdout.strip(),
-        )
+    if not verify_prepared_checkout(root, prepared):
+        return ExecutionResult(False, changed, tuple(checks), "Tests modified the prepared checkout")
+    return ExecutionResult(
+        True, changed, tuple(checks), "", expected_base_sha,
+        expected_patch_sha256, expected_tree_sha,
+    )
+
+
+def execute_patch_in_checkout(
+    proposal: CodePatchProposal,
+    *,
+    checkout: str | Path,
+    expected_base_sha: str,
+    allowed_paths: Sequence[str],
+    trusted_test_commands: Sequence[Sequence[str]],
+    command_timeout_seconds: int = 300,
+) -> ExecutionResult:
+    """Apply a validated patch and run trusted checks in a prepared checkout."""
+    prepared = prepare_patch_in_checkout(
+        proposal, checkout=checkout, expected_base_sha=expected_base_sha,
+        allowed_paths=allowed_paths,
+    )
+    if not prepared.success:
+        return prepared
+    return run_trusted_tests_on_prepared_checkout(
+        checkout, expected_base_sha=prepared.base_sha,
+        expected_tree_sha=prepared.result_tree_sha,
+        expected_patch_sha256=prepared.patch_sha256,
+        expected_changed_paths=prepared.changed_paths,
+        trusted_test_commands=trusted_test_commands,
+        command_timeout_seconds=command_timeout_seconds,
+    )
