@@ -61,13 +61,14 @@ _PATCH_AGENT_VALUE_ERROR_CATEGORIES = {
     "Role provider override includes an unapproved provider": "unapproved_role_provider_override",
     "At least one explicitly configured provider is required": "missing_role_provider_order",
     "Task title is invalid": "invalid_patch_task_title",
-    "Acceptance criteria are invalid": "invalid_patch_acceptance_criteria",
-    "An explicit unique path allowlist is required": "invalid_patch_path_allowlist",
-    "Source file inputs must exactly match the task path allowlist": "patch_source_scope_mismatch",
+    "Acceptance criteria are invalid or exceed bounded count/size limits": "invalid_patch_acceptance_criteria",
+    "An explicit unique bounded path allowlist is required": "invalid_patch_path_allowlist",
+    "Source file inputs must be strings and exactly match the task path allowlist": "patch_source_scope_mismatch",
     "Source file inputs must be text keyed by path": "invalid_patch_source_types",
     "Scoped source context exceeds the size limit": "patch_source_context_too_large",
     "Repository reconnaissance context exceeds the size limit": "recon_context_too_large",
     "Patch repair feedback is not an approved fixed diagnostic": "unapproved_patch_repair_feedback",
+    "Complete patch prompt exceeds the bounded request size": "patch_prompt_too_large",
 }
 
 
