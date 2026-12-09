@@ -1,8 +1,8 @@
 """GitHub Contents API adapter for the private, durable task ledger.
 
 Writes are compare-and-swap updates: every save must present the exact blob SHA
-returned by the preceding load. A 409/422 is surfaced as a conflict and is never
-blindly overwritten. Concurrent production mutations use mutate_snapshot() to
+returned by the preceding load. A 409 is surfaced as a compare-and-swap conflict; 422 validation errors are
+not retried as conflicts, and rate limits are deferred safely. Concurrent production mutations use mutate_snapshot() to
 reload and revalidate leases, task state and path locks before bounded retries.
 """
 from __future__ import annotations
