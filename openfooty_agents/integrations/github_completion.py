@@ -13,6 +13,7 @@ from openfooty_agents.coordinator.completion import (
     CompletionEvidence,
     IndependentReview,
     ReviewFinding,
+    StaleReviewCheckpointError,
 )
 
 _API_ROOT = "https://api.github.com"
@@ -143,7 +144,7 @@ class GitHubCompletionEvidenceReader:
         if not isinstance(tree_sha, str) or not _SHA.fullmatch(tree_sha):
             raise CompletionReadError("GitHub PR commit omitted its tree SHA")
         if parent_shas != [tested_base_sha]:
-            raise CompletionReadError("PR commit parent does not match the tested base commit")
+            raise StaleReviewCheckpointError("PR commit parent does not match the tested base commit")
 
         checks_payload = self._request(f"{prefix}/commits/{head}/check-runs?per_page=100")
         if not isinstance(checks_payload, dict) or not isinstance(checks_payload.get("check_runs"), list):
