@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -123,6 +124,10 @@ def run_isolated_patch(
         raise ValueError("Patch proposal exceeds the isolated worker input limit")
     with tempfile.TemporaryDirectory(prefix="openfooty-isolated-input-") as temp:
         root = Path(temp)
+        # Never mount the publisher's checkout into an untrusted test container.
+        # The container gets a disposable copy, including its own isolated .git.
+        isolated_checkout = root / "checkout"
+        shutil.copytree(Path(checkout).resolve(strict=True), isolated_checkout, symlinks=True)
         proposal_file = root / "proposal.json"
         policy_file = root / "policy.json"
         proposal_file.write_text(json.dumps(proposal_payload), encoding="utf-8")
@@ -132,7 +137,7 @@ def run_isolated_patch(
         uid = os.getuid() if hasattr(os, "getuid") else 65532
         gid = os.getgid() if hasattr(os, "getgid") else 65532
         command = build_docker_command(
-            checkout=checkout, proposal_file=proposal_file, policy_file=policy_file,
+            checkout=isolated_checkout, proposal_file=proposal_file, policy_file=policy_file,
             expected_base_sha=expected_base_sha, image=image, uid=uid, gid=gid,
         )
         command[0] = docker_executable
@@ -169,7 +174,91 @@ def run_isolated_patch(
         )
         if result.success != (completed.returncode == 0):
             raise RuntimeError("Isolated worker exit code did not match its attestation")
+        if not result.success:
+            return result
+
+        _apply_and_verify_host_patch(
+            checkout=checkout,
+            patch=proposal.patch,
+            expected_base_sha=expected_base_sha,
+            result=result,
+        )
         return result
+
+
+
+def _apply_and_verify_host_patch(*, checkout, patch, expected_base_sha, result) -> None:
+    """Apply a container-tested patch only after independent host-side tree verification."""
+    host_root = Path(checkout).resolve(strict=True)
+    host_env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": os.environ.get("HOME", str(host_root)),
+        "LANG": "C.UTF-8",
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    status = subprocess.run(
+        ("git", "status", "--porcelain", "--untracked-files=all"),
+        cwd=str(host_root), env=host_env, capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=20, check=False,
+    )
+    base = subprocess.run(
+        ("git", "rev-parse", "HEAD"), cwd=str(host_root), env=host_env,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=20, check=False,
+    )
+    if (
+        status.returncode or status.stdout.strip() or base.returncode
+        or base.stdout.strip() != expected_base_sha
+        or result.base_sha != expected_base_sha
+    ):
+        raise RuntimeError("Pristine host checkout failed independent base verification")
+    patch_check = subprocess.run(
+        ("git", "apply", "--check", "--index", "--whitespace=error", "-"),
+        cwd=str(host_root), env=host_env, input=patch,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=30, check=False,
+    )
+    if patch_check.returncode:
+        raise RuntimeError("Host-side patch verification failed")
+    applied = subprocess.run(
+        ("git", "apply", "--index", "--whitespace=error", "-"),
+        cwd=str(host_root), env=host_env, input=patch,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=30, check=False,
+    )
+    if applied.returncode:
+        raise RuntimeError("Host-side patch application failed")
+    try:
+        host_changed = subprocess.run(
+            ("git", "diff", "--cached", "--name-only", "-z"),
+            cwd=str(host_root), env=host_env, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=20, check=False,
+        )
+        host_tree = subprocess.run(
+            ("git", "write-tree"), cwd=str(host_root), env=host_env,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=20, check=False,
+        )
+        expected_paths = tuple(sorted(set(result.changed_paths)))
+        actual_paths = tuple(sorted(item for item in host_changed.stdout.split("\x00") if item))
+        patch_digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
+        if (
+            host_changed.returncode or host_tree.returncode
+            or actual_paths != expected_paths
+            or host_tree.stdout.strip() != result.result_tree_sha
+            or patch_digest != result.patch_sha256
+        ):
+            raise RuntimeError("Container attestation did not match independently verified host patch tree")
+    except Exception:
+        subprocess.run(
+            ("git", "reset", "--hard", expected_base_sha), cwd=str(host_root),
+            env=host_env, capture_output=True, text=True, timeout=20, check=False,
+        )
+        subprocess.run(
+            ("git", "clean", "-fd"), cwd=str(host_root), env=host_env,
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+        raise
 
 
 def _execute_cli(argv: list[str] | None = None) -> int:
