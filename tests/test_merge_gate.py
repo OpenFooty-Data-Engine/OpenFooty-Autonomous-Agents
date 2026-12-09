@@ -35,6 +35,7 @@ def evidence(**changes):
         checks=(MergeCheck("unit-tests", HEAD, "completed", "success"),),
         reviews=(MergeReview("trusted-auditor", "APPROVED", HEAD, "2026-12-09T10:00:00Z"),),
         threads=(MergeThread("thread-1", True),),
+        live_base_sha=BASE,
     )
     return replace(value, **changes)
 
@@ -50,6 +51,17 @@ class SafeMergeGateTests(unittest.TestCase):
         self.assertFalse(evaluate_merge(evidence(checkpoint_repository=""), policy()).eligible)
         self.assertFalse(evaluate_merge(evidence(checkpoint_base_sha=""), policy()).eligible)
         self.assertTrue(evaluate_merge(evidence(checkpoint_auditor_logins=("jacksonader003-ship-it",)), policy()).eligible)
+
+    def test_missing_live_base_fails_closed(self):
+        decision = evaluate_merge(evidence(live_base_sha=""), policy())
+        self.assertFalse(decision.eligible)
+        self.assertIn("PR base SHA does not match live base branch head", decision.reasons)
+
+    def test_stale_pr_base_is_rejected_even_when_checkpoint_and_tests_match_that_old_base(self):
+        stale = evidence(live_base_sha="a" * 40)
+        decision = evaluate_merge(stale, policy())
+        self.assertFalse(decision.eligible)
+        self.assertIn("PR base SHA does not match live base branch head", decision.reasons)
 
     def test_repository_and_base_branch_are_allowlisted(self):
         self.assertFalse(evaluate_merge(evidence(repository="attacker/repo"), policy()).eligible)
@@ -133,10 +145,12 @@ class SafeMergeGateTests(unittest.TestCase):
         original = evaluate_merge(evidence(), policy())
         changed_check = evidence(checks=(MergeCheck("unit-tests", HEAD, "completed", "failure"),))
         changed_review = evidence(reviews=())
-        changed_base = evidence(base_sha="a" * 40, tested_base_sha="a" * 40)
+        changed_base = evidence(base_sha="a" * 40, tested_base_sha="a" * 40, live_base_sha="a" * 40)
+        changed_live_base = evidence(live_base_sha="a" * 40)
         self.assertNotEqual(original.audit_id, evaluate_merge(changed_check, policy()).audit_id)
         self.assertNotEqual(original.audit_id, evaluate_merge(changed_review, policy()).audit_id)
         self.assertNotEqual(original.audit_id, evaluate_merge(changed_base, policy()).audit_id)
+        self.assertNotEqual(original.audit_id, evaluate_merge(changed_live_base, policy()).audit_id)
         self.assertEqual(original.audit_id, original.evidence_fingerprint)
 
     def test_audit_is_machine_readable_and_contains_no_credentials(self):
@@ -145,6 +159,7 @@ class SafeMergeGateTests(unittest.TestCase):
         self.assertEqual(payload["decision"]["audit_id"],decision.audit_id)
         self.assertFalse(payload["decision"]["should_merge"])
         self.assertEqual(payload["decision"]["tested_base_sha"], BASE)
+        self.assertEqual(payload["decision"]["live_base_sha"], BASE)
         self.assertIn("unit-tests|" + HEAD + "|completed|success", payload["decision"]["check_evidence"])
         self.assertTrue(any(item.startswith("trusted-auditor|APPROVED|" + HEAD) for item in payload["decision"]["review_evidence"]))
         self.assertNotIn("token",serialize_merge_audit(decision).lower())

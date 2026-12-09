@@ -9,6 +9,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote
 from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
     evaluate_merge, serialize_merge_audit,
@@ -137,6 +138,9 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     checkpoint = checkpoints[0]
     pr = reader.get(f"{prefix}/pulls/{number}")
     head, base = pr["head"]["sha"], pr["base"]["sha"]
+    base_branch = pr["base"]["ref"]
+    live_base = reader.get(f"{prefix}/branches/{quote(base_branch, safe='')}")
+    live_base_sha = (live_base.get("commit") or {}).get("sha", "") if isinstance(live_base, dict) else ""
     tree = reader.get(f"{prefix}/commits/{head}")["commit"]["tree"]["sha"]
     check_data = reader.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
     raw_checks = check_data.get("check_runs", [])
@@ -205,7 +209,8 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
         checkpoint_owner_logins=checkpoint.owner_logins,
         changed_paths=tuple(item["filename"] for item in files),
         checks=checks, reviews=reviews, threads=tuple(threads),
-        check_inventory_complete=check_inventory_complete)
+        check_inventory_complete=check_inventory_complete,
+        live_base_sha=live_base_sha)
 
 def persist_audit(api: GitHubAPI, repository: str, number: int, audit_json: str) -> None:
     audit = json.loads(audit_json)
@@ -300,8 +305,8 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
     fresh_decision = evaluate_merge(fresh, effective)
     fresh_audit = serialize_merge_audit(fresh_decision)
     persist_audit(reviewer_api, repository, number, fresh_audit)
+    result["decision"] = json.loads(fresh_audit)
     if not fresh_decision.should_merge:
-        result["decision"] = json.loads(fresh_audit)
         result["merge_blocked_after_refresh"] = True
         return result
     owner, name = repository.split("/", 1)

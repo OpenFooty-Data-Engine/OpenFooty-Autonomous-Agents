@@ -40,6 +40,7 @@ def make_evidence():
         checks=(MergeCheck("unit-tests", HEAD, "completed", "success"),),
         reviews=(MergeReview("auditor", "APPROVED", HEAD, "2026-12-09T10:00:00Z"),),
         threads=(MergeThread("thread", True),),
+        live_base_sha=BASE,
     )
 
 
@@ -276,6 +277,47 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         merge_call = next(call for call in api.calls if call[0] == "PUT")
         self.assertEqual(merge_call[2]["sha"], HEAD)
 
+
+    def test_successful_merge_outcome_reports_fresh_revalidated_audit(self):
+        from types import SimpleNamespace
+
+        class FakeAPI:
+            def __init__(self):
+                self.calls = []
+
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                if method == "PUT":
+                    return ({"merged": True, "sha": "f" * 40}, {})
+                return ({}, {})
+
+        api = FakeAPI()
+        policy = make_policy(enabled=True, dry_run=False)
+        initial = SimpleNamespace(should_merge=True, audit_id="initial-audit")
+        fresh = SimpleNamespace(should_merge=True, audit_id="fresh-audit")
+        initial_json = json.dumps({"decision": {"audit_id": "initial-audit"}})
+        fresh_json = json.dumps({"decision": {"audit_id": "fresh-audit"}})
+        with (
+            patch("openfooty_agents.coordinator.github_merge_runtime.request_auditor_review"),
+            patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
+                  side_effect=[make_evidence(), make_evidence()]),
+            patch("openfooty_agents.coordinator.github_merge_runtime.evaluate_merge",
+                  side_effect=[initial, fresh]),
+            patch("openfooty_agents.coordinator.github_merge_runtime.serialize_merge_audit",
+                  side_effect=[initial_json, fresh_json]),
+            patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"),
+        ):
+            result = execute_gate(api, "owner/repo", 5, policy, True)
+
+        self.assertTrue(result["merged"])
+        self.assertEqual(result["decision"]["decision"]["audit_id"], "fresh-audit")
+        outcome = next(
+            call[2]["body"] for call in api.calls
+            if call[0] == "POST" and "body" in call[2]
+        )
+        self.assertIn("fresh-audit", outcome)
+        self.assertNotIn("initial-audit", outcome)
+
     def test_merge_api_failure_is_audited_without_retry_or_raw_error_text(self):
         class FakeAPI:
             def __init__(self):
@@ -327,6 +369,92 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertFalse(result["merged"])
         self.assertTrue(result["merge_blocked_after_refresh"])
         self.assertFalse(any(call[0] == "PUT" for call in api.calls))
+
+
+    def test_collect_evidence_reads_live_base_and_stale_base_blocks_merge(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        live_base = "a" * 40
+        checkpoint = ReviewCheckpoint(
+            repository=repository, pull_request=5, tested_base_sha=BASE,
+            tested_tree_sha=TREE, required_checks=("unit-tests",),
+            auditor_logins=("auditor",),
+        )
+        task = SimpleNamespace(
+            status=TaskStatus.AWAITING_REVIEW,
+            checkpoint=encode_review_checkpoint(checkpoint),
+        )
+
+        class FakeAPI:
+            token = "test-token"
+
+            def get(self, path):
+                if path.endswith("/pulls/5"):
+                    return {
+                        "state": "open", "draft": False, "merged": False,
+                        "base": {"ref": "main", "sha": BASE},
+                        "head": {"sha": HEAD}, "user": {"login": "author"},
+                    }
+                if path.endswith("/branches/main"):
+                    return {"commit": {"sha": live_base}}
+                if path.endswith(f"/commits/{HEAD}"):
+                    return {"commit": {"tree": {"sha": TREE}}}
+                if path.endswith(f"/commits/{HEAD}/check-runs?per_page=100"):
+                    return {
+                        "total_count": 1,
+                        "check_runs": [{
+                            "name": "unit-tests", "head_sha": HEAD,
+                            "status": "completed", "conclusion": "success",
+                        }],
+                    }
+                if "/actions/runs?head_sha=" in path:
+                    return {"workflow_runs": [{
+                        "head_sha": HEAD,
+                        "pull_requests": [{"base": {"sha": BASE}}],
+                    }]}
+                raise AssertionError(f"Unexpected GET: {path}")
+
+            def pages(self, path):
+                if path.endswith("/pulls/5/reviews?per_page=100"):
+                    return [{
+                        "user": {"login": "auditor"}, "state": "APPROVED",
+                        "commit_id": HEAD, "submitted_at": "2026-12-09T10:00:00Z",
+                    }]
+                if path.endswith("/pulls/5/files?per_page=100"):
+                    return [{"filename": "src/app.py"}]
+                raise AssertionError(f"Unexpected page request: {path}")
+
+            def graphql(self, query, variables):
+                return {"repository": {"pullRequest": {"reviewThreads": {
+                    "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None},
+                }}}}
+
+        api = FakeAPI()
+        policy = make_policy(
+            enabled=True, dry_run=False, allowed_repositories=(repository,),
+            auditor_logins=("auditor",),
+        )
+        with (
+            patch("openfooty_agents.coordinator.github_merge_runtime.GitHubContentsLedgerStore.load",
+                  return_value=SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,)))),
+            patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor"}),
+        ):
+            evidence = __import__(
+                "openfooty_agents.coordinator.github_merge_runtime",
+                fromlist=["collect_evidence"],
+            ).collect_evidence(api, repository, 5, policy, evidence_api=api)
+
+        self.assertEqual(evidence.base_sha, BASE)
+        self.assertEqual(evidence.live_base_sha, live_base)
+        decision = __import__(
+            "openfooty_agents.coordinator.merge_gate",
+            fromlist=["evaluate_merge"],
+        ).evaluate_merge(evidence, policy)
+        self.assertFalse(decision.should_merge)
+        self.assertIn("PR base SHA does not match live base branch head", decision.reasons)
 
     def test_disabled_example_policy_loads_but_placeholder_policy_cannot_be_enabled(self):
         policy = load_policy("config/merge_policy.example.json", "OpenFooty-Data-Engine/football-prediction-app")
