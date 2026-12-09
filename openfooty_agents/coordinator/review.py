@@ -129,10 +129,15 @@ def _evidence_matches_checkpoint(evidence, checkpoint: ReviewCheckpoint) -> bool
     head = getattr(evidence, "pr_head_sha", None)
     if not isinstance(head, str) or not _SHA.fullmatch(head):
         return False
+    pr_state = getattr(evidence, "pr_state", None)
+    merged = getattr(evidence, "merged", True)
+    valid_lifecycle = (
+        (pr_state == "open" and merged is False)
+        or (pr_state == "closed" and merged is True)
+    )
     if (
-        getattr(evidence, "pr_state", None) != "open"
+        not valid_lifecycle
         or getattr(evidence, "is_draft", True)
-        or getattr(evidence, "merged", True)
         or getattr(evidence, "published_tree_sha", None) != checkpoint.tested_tree_sha
     ):
         return False
