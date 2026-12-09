@@ -63,7 +63,7 @@ def _trusted_authors_from_policy(raw_policy: str) -> set[str]:
         policy = json.loads(raw_policy) if raw_policy else {}
     except json.JSONDecodeError:
         return set()
-    configured = policy.get("auditor_logins", []) if isinstance(policy, dict) else []
+    configured = policy.get("trusted_submitter_logins", []) if isinstance(policy, dict) else []
     if not isinstance(configured, list):
         return set()
     return {login.strip() for login in configured if isinstance(login, str) and login.strip()}
