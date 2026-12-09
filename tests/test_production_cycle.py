@@ -45,7 +45,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         )
         self.assertEqual(deployed, example)
         parsed = load_runtime_policy(json.dumps(example))
-        self.assertEqual(parsed["auditor_logins"], ["openfooty-independent-auditor[bot]", "CyGhJa002"])
+        self.assertEqual(parsed["auditor_logins"], ["CyGhJa002"])
         self.assertEqual(
             set(parsed["repositories"]),
             {"OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"},
@@ -232,7 +232,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertFalse(gate.call_args.kwargs["execute"])
         self.assertEqual(gate.call_args.kwargs["ledger_token"], "central-ledger-token")
 
-    def test_guarded_merge_reconciliation_only_requests_execution_after_explicit_policy_opt_in(self):
+    def test_guarded_merge_reconciliation_requires_real_auditor_token(self):
         from types import SimpleNamespace
         from unittest.mock import patch
         from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
@@ -241,27 +241,24 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         checkpoint = encode_review_checkpoint(ReviewCheckpoint(
             repository=REPOSITORY, pull_request=43, tested_base_sha="a" * 40,
             tested_tree_sha="b" * 40, required_checks=("unit-tests",),
-            auditor_logins=("trusted-auditor",),
+            auditor_logins=("CyGhJa002",),
         ))
         task = SimpleNamespace(task_id="task-2", status=TaskStatus.COMPLETED, checkpoint=checkpoint)
         store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
         policy = SimpleNamespace(enabled=True, dry_run=False)
-        result_payload = {"decision": {"decision": {
-            "eligible": True, "audit_id": "audit-2", "reasons": [],
-        }}, "merged": True}
         with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"), \
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
              patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit, \
-             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate:
+             patch("openfooty_agents.coordinator.production_cycle.execute_gate") as gate:
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="",
                 policy_path=Path("config/merge_policy.json"),
             )
-        self.assertTrue(result[0]["merged"])
-        self.assertEqual(result[0]["autonomous_review"]["status"], "delegated_to_configured_github_app_auditor")
-        self.assertTrue(gate.call_args.kwargs["execute"])
+        self.assertEqual(result[0]["status"], "blocked")
+        self.assertEqual(result[0]["reason"], "independent_auditor_credential_missing")
         audit.assert_not_called()
+        gate.assert_not_called()
 
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(
@@ -291,6 +288,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "GITHUB_TOKEN": "central-ledger-token",
             "OPENFOOTY_MERGE_TOKEN": "dedicated-merge-token",
+            "OPENFOOTY_AUDITOR_TOKEN": "dedicated-auditor-token",
         }, clear=True), \
              patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore") as store, \
              patch("openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation",
@@ -302,7 +300,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         reconcile.assert_called_once()
         self.assertEqual(reconcile.call_args.kwargs["ledger_token"], "central-ledger-token")
         self.assertEqual(reconcile.call_args.kwargs["target_token"], "dedicated-merge-token")
-        self.assertEqual(reconcile.call_args.kwargs["auditor_token"], "")
+        self.assertEqual(reconcile.call_args.kwargs["auditor_token"], "dedicated-auditor-token")
 
 if __name__ == "__main__":
     unittest.main()
