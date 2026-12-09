@@ -807,7 +807,9 @@ def _run_guarded_merge_reconciliation(
             audit_result = None
             if execute and _has_exact_head_auditor_approval(
                 review_api, checkpoint.repository, checkpoint.pull_request, policy,
-                merge_api=api,
+                # Use the verified publisher identity for read-side independence
+                # checks; reserve the dedicated merge token for the final PUT.
+                merge_api=review_api,
                 executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
                 publisher_logins=publisher_logins,
             ):
@@ -817,7 +819,7 @@ def _run_guarded_merge_reconciliation(
                 audit_result = {"status": "existing_exact_head_approval_only"}
             elif execute and auditor_api is not None:
                 audit_result = audit_and_submit_review(
-                    api, auditor_api, checkpoint.repository, checkpoint.pull_request,
+                    review_api, auditor_api, checkpoint.repository, checkpoint.pull_request,
                     policy, expected_auditor_login=expected_auditor,
                     executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
                     publisher_logins=publisher_logins,
