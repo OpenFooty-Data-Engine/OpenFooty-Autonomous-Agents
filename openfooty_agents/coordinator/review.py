@@ -252,14 +252,29 @@ def _same_repair_definition(existing: Task, proposed: Task) -> bool:
     ))
 
 
-def reconcile_review_once(store, evidence_reader: EvidenceReader) -> ReviewReconcileResult:
-    """Complete approved tasks or enqueue idempotent repairs with CAS revalidation."""
+def reconcile_review_once(
+    store, evidence_reader: EvidenceReader, *, repositories: tuple[str, ...] | None = None,
+) -> ReviewReconcileResult:
+    """Complete approved tasks or enqueue idempotent repairs with CAS revalidation.
+
+    An optional repository scope lets a sandbox-only workflow reconcile its own
+    closed review PRs without mutating unrelated control-plane review tasks.
+    """
+    if repositories is not None and (
+        not isinstance(repositories, tuple) or not repositories
+        or len(repositories) != len(set(repositories))
+        or any(repository not in ALLOWED_REPOSITORIES for repository in repositories)
+    ):
+        raise ValueError("Review repository scope must contain unique approved repositories")
+    selected_repositories = None if repositories is None else frozenset(repositories)
     def reconcile(snapshot: LedgerSnapshot):
         tasks = {task.task_id: task for task in snapshot.tasks}
         completed, pending, blocked, repairs = [], [], [], []
         changed = False
         for task in snapshot.tasks:
             if task.status is not TaskStatus.AWAITING_REVIEW:
+                continue
+            if selected_repositories is not None and task.repository not in selected_repositories:
                 continue
             try:
                 checkpoint = decode_review_checkpoint(task.checkpoint)

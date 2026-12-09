@@ -741,13 +741,15 @@ if __name__ == "__main__":
         self.assertFalse(_validate_sandbox_acceptance_patch(task, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": invalid}))
         self.assertTrue(_validate_sandbox_acceptance_patch(task, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": valid}))
 
-    def test_closed_unmerged_review_pr_requeues_task_with_bounded_attempt_and_clears_checkpoint(self):
+    def test_closed_unmerged_review_pr_requeues_only_the_scoped_repository_task(self):
+        from dataclasses import replace
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
         from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint, reconcile_review_once
         from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
 
         repository = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+        control_plane = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
         checkpoint = encode_review_checkpoint(ReviewCheckpoint(
             repository=repository, pull_request=2, tested_base_sha="a" * 40,
             tested_tree_sha="b" * 40, required_checks=("sandbox-tests",),
@@ -768,10 +770,14 @@ if __name__ == "__main__":
             checkpoint=checkpoint,
             attempt_history=("attempt=1;failure=invalid_output",),
         )
+        unrelated = replace(
+            task, task_id="external-pr-review-165", repository=control_plane,
+            checkpoint="", title="Unrelated control-plane review",
+        )
 
         class Store:
             def __init__(self):
-                self.snapshot = LedgerSnapshot((task,), ())
+                self.snapshot = LedgerSnapshot((task, unrelated), ())
                 self.version = 0
 
             def load(self):
@@ -783,18 +789,25 @@ if __name__ == "__main__":
                 return SimpleNamespace(snapshot=snapshot, blob_sha=f"blob-{self.version}")
 
         class Evidence:
+            def __init__(self):
+                self.calls = []
+
             def read(self, **kwargs):
+                self.calls.append(kwargs["repository"])
                 return SimpleNamespace(pr_state="closed", merged=False)
 
-        store = Store()
-        result = reconcile_review_once(store, Evidence())
-        updated = store.snapshot.tasks[0]
+        store, evidence = Store(), Evidence()
+        result = reconcile_review_once(store, evidence, repositories=(repository,))
+        updated = {item.task_id: item for item in store.snapshot.tasks}
+        self.assertEqual(evidence.calls, [repository])
         self.assertEqual(result.pending_task_ids, ())
-        self.assertEqual(updated.status, TaskStatus.QUEUED)
-        self.assertEqual(updated.attempts, 2)
-        self.assertEqual(updated.checkpoint, "")
-        self.assertIsNone(updated.owner)
-        self.assertEqual(updated.attempt_history[-1], "attempt=2;failure=invalid_output")
+        self.assertEqual(updated["issue-153"].status, TaskStatus.QUEUED)
+        self.assertEqual(updated["issue-153"].attempts, 2)
+        self.assertEqual(updated["issue-153"].checkpoint, "")
+        self.assertIsNone(updated["issue-153"].owner)
+        self.assertEqual(updated["issue-153"].attempt_history[-1], "attempt=2;failure=invalid_output")
+        self.assertEqual(updated["external-pr-review-165"].status, TaskStatus.AWAITING_REVIEW)
+        self.assertEqual(updated["external-pr-review-165"].checkpoint, "")
 
 
 if __name__ == "__main__":
