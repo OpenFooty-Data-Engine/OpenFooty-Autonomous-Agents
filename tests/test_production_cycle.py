@@ -720,6 +720,27 @@ class AgentSandboxAcceptanceTests(unittest.TestCase):
         self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")
 
 
+if __name__ == "__main__":
+    unittest.main()
+"""
+        invalid = before.replace(
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\\n',
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\\n\\n'
+            '    def test_json_round_trip_preserves_nested_data(self):\\n'
+            '        self.assertTrue(True)\\n',
+        )
+        valid = before.replace("import unittest\\n", "import json\\nimport unittest\\n").replace(
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\\n',
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\\n\\n'
+            '    def test_json_round_trip_preserves_nested_data(self):\\n'
+            '        data = {"match": {"home": "A", "away": "B"}, "goals": [1, 2], "metadata": {"round": 1}}\\n'
+            '        encoded = json.dumps(data, sort_keys=True)\\n'
+            '        decoded = json.loads(encoded)\\n'
+            '        self.assertEqual(decoded, data)\\n',
+        )
+        self.assertFalse(_validate_sandbox_acceptance_patch(task, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": invalid}))
+        self.assertTrue(_validate_sandbox_acceptance_patch(task, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": valid}))
+
     def test_closed_unmerged_review_pr_requeues_task_with_bounded_attempt_and_clears_checkpoint(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
@@ -774,33 +795,6 @@ class AgentSandboxAcceptanceTests(unittest.TestCase):
         self.assertEqual(updated.checkpoint, "")
         self.assertIsNone(updated.owner)
         self.assertEqual(updated.attempt_history[-1], "attempt=2;failure=invalid_output")
-
-
-
-if __name__ == "__main__":
-    unittest.main()
-"""
-        invalid = before.replace(
-            "import unittest\n",
-            "import unittest\n",
-        ).replace(
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
-            '    def test_json_round_trip_preserves_nested_data(self):\n'
-            '        self.assertTrue(True)\n',
-        )
-        valid = before.replace("import unittest\n", "import json\nimport unittest\n").replace(
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
-            '    def test_json_round_trip_preserves_nested_data(self):\n'
-            '        data = {"match": {"home": "A", "away": "B"}, "goals": [1, 2], "metadata": {"round": 1}}\n'
-            '        encoded = json.dumps(data, sort_keys=True)\n'
-            '        decoded = json.loads(encoded)\n'
-            '        self.assertEqual(decoded, data)\n',
-        )
-        self.assertFalse(_validate_sandbox_acceptance_patch(task, { "tests/test_agent_sandbox.py": before }, { "tests/test_agent_sandbox.py": invalid }))
-        self.assertTrue(_validate_sandbox_acceptance_patch(task, { "tests/test_agent_sandbox.py": before }, { "tests/test_agent_sandbox.py": valid }))
-
 
 
 if __name__ == "__main__":
