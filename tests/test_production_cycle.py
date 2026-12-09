@@ -211,8 +211,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
     def test_controlled_sandbox_preflight_allows_only_exact_zero_attempt_recovery(self):
         workflow = Path(".github/workflows/controlled-sandbox-only-cycle.yml").read_text(encoding="utf-8")
-        self.assertIn("or task.attempts < 0", workflow)
-        self.assertIn("or task.attempts >= task.max_attempts", workflow)
+        self.assertIn("task.attempts < 0", workflow)
+        self.assertIn("task.attempts >= task.max_attempts", workflow)
         # The one-time legacy recovery must remain restricted to issue-184's
         # exact blocked configuration state and must not reset consumed attempts.
         self.assertIn('item.task_id == "issue-184"', workflow)
