@@ -160,26 +160,26 @@ jobs:
               except (TypeError, ValueError):
                   return False
               checkpoint_repository = checkpoint.get("repository")
-              # Validate the immutable task against the repository recorded in
-              # its original checkpoint, not the currently selected sandbox slug.
-              # This keeps old terminal evidence recognizable if the active
-              # sandbox is later versioned, without accepting another owner's repo.
-              repository_prefix = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
-              repository_suffix = (
-                  checkpoint_repository.removeprefix(repository_prefix)
-                  if isinstance(checkpoint_repository, str) else None
-              )
+              # Derive the accepted historical repository family from the
+              # owner-controlled runtime policy instead of duplicating a slug.
+              # A numeric -vN suffix may change between sandbox generations.
+              def repository_family(full_name):
+                  if not isinstance(full_name, str) or full_name.count("/") != 1:
+                      return None
+                  owner, name = full_name.split("/", 1)
+                  if not owner or not name:
+                      return None
+                  base_name = name
+                  if "-v" in name:
+                      candidate, version = name.rsplit("-v", 1)
+                      if version.isdigit() and candidate:
+                          base_name = candidate
+                  return owner, base_name
+
               if (
                   not isinstance(checkpoint_repository, str)
                   or item.repository != checkpoint_repository
-                  or not checkpoint_repository.startswith(repository_prefix)
-                  or (
-                      repository_suffix != ""
-                      and (
-                          not repository_suffix.startswith("-v")
-                          or not repository_suffix[2:].isdigit()
-                      )
-                  )
+                  or repository_family(checkpoint_repository) != repository_family(sandbox)
                   or checkpoint.get("version") != 1
                   or not isinstance(checkpoint.get("pull_request"), int)
                   or not checkpoint.get("tested_base_sha")
