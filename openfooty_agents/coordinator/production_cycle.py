@@ -1192,7 +1192,10 @@ def main(argv: list[str] | None = None) -> int:
                 task.task_id for task in snapshot.tasks
                 if task.status is TaskStatus.COMPLETED
             }
-            repair_tasks = tuple(task for task in snapshot.tasks if task.repair_of is not None)
+            repair_tasks = tuple(
+                task for task in snapshot.tasks
+                if task.status is TaskStatus.RUNNING or task.repair_of is not None
+            )
             ready = select_ready_tasks(
                 repair_tasks, completed_ids=completed, max_concurrent=1,
             )
