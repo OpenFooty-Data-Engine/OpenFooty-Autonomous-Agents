@@ -6,6 +6,7 @@ credential-free isolated Docker worker.
 """
 from __future__ import annotations
 
+import ast
 import base64
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -225,6 +226,139 @@ def _patch_repair_feedback(execution) -> str:
     return ""
 
 
+
+def _validate_sandbox_acceptance_patch(task, original_files: dict[str, str], changed_files: dict[str, str]) -> bool:
+    """Enforce the deterministic semantic contract for the nested-JSON sandbox task.
+
+    A syntactically valid diff and passing generic test command are not proof that
+    the task's requested test was implemented. This narrow validator is keyed to
+    the immutable work-item ID and runs before any PR can be published.
+    """
+    required_item = "sandbox-acceptance-tests-retry-18"
+    if (
+        task.repository != SANDBOX_PROFILE.repository
+        or not any(item.item_id == required_item for item in task.work_items)
+    ):
+        return True
+
+    target = "tests/test_agent_sandbox.py"
+    if set(original_files) != {target} or set(changed_files) != {target}:
+        return False
+    before, after = original_files[target], changed_files[target]
+    try:
+        before_tree = ast.parse(before)
+        after_tree = ast.parse(after)
+    except (SyntaxError, TypeError):
+        return False
+
+    def acceptance_class(tree):
+        return next((node for node in tree.body
+                     if isinstance(node, ast.ClassDef)
+                     and node.name == "AgentSandboxAcceptanceTests"), None)
+
+    before_class, after_class = acceptance_class(before_tree), acceptance_class(after_tree)
+    if before_class is None or after_class is None:
+        return False
+    before_methods = [node for node in before_class.body
+                      if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                      and node.name.startswith("test_")]
+    after_methods = [node for node in after_class.body
+                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                     and node.name.startswith("test_")]
+    added = [node for node in after_methods
+             if node.name == "test_json_round_trip_preserves_nested_data"]
+    if len(added) != 1 or [node.name for node in after_methods] != (
+        [node.name for node in before_methods] + [added[0].name]
+    ):
+        return False
+    preserved = next((node for node in before_methods
+                      if node.name == "test_sandbox_is_ready_for_controlled_agent_work"), None)
+    updated_preserved = next((node for node in after_methods
+                              if node.name == "test_sandbox_is_ready_for_controlled_agent_work"), None)
+    if preserved is None or updated_preserved is None:
+        return False
+    if ast.get_source_segment(before, preserved) != ast.get_source_segment(after, updated_preserved):
+        return False
+
+    json_imports = [node for node in ast.walk(after_tree)
+                    if isinstance(node, ast.Import)
+                    for alias in node.names if alias.name == "json"]
+    module_json_imports = [node for node in after_tree.body
+                           if isinstance(node, ast.Import)
+                           and len(node.names) == 1
+                           and node.names[0].name == "json"
+                           and node.names[0].asname is None]
+    if len(json_imports) != 1 or len(module_json_imports) != 1:
+        return False
+    if any(isinstance(node, ast.ImportFrom) and node.module == "json"
+           for node in ast.walk(after_tree)):
+        return False
+
+    method = added[0]
+    if len(method.body) != 4:
+        return False
+    assignments = {}
+    for statement in method.body[:3]:
+        if (not isinstance(statement, ast.Assign) or len(statement.targets) != 1
+                or not isinstance(statement.targets[0], ast.Name)):
+            return False
+        name = statement.targets[0].id
+        if name in assignments:
+            return False
+        assignments[name] = statement.value
+    if set(assignments) != {"data", "encoded", "decoded"}:
+        return False
+
+    data = assignments["data"]
+    if not isinstance(data, ast.Dict):
+        return False
+    keys = [key.value for key in data.keys if isinstance(key, ast.Constant) and isinstance(key.value, str)]
+    values = dict(zip(keys, data.values))
+    if set(keys) != {"match", "goals", "metadata"} or len(keys) != 3:
+        return False
+    if not isinstance(values["match"], ast.Dict) or not values["match"].keys:
+        return False
+    if not isinstance(values["goals"], ast.List) or not values["goals"].elts:
+        return False
+    if not all(isinstance(value, ast.Constant)
+               and isinstance(value.value, (int, float))
+               and not isinstance(value.value, bool) for value in values["goals"].elts):
+        return False
+    if not isinstance(values["metadata"], ast.Dict) or not values["metadata"].keys:
+        return False
+
+    def call_is(node, module, function, argument, *, sort_keys=False):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == module and node.func.attr == function
+                and len(node.args) == 1 and isinstance(node.args[0], ast.Name)
+                and node.args[0].id == argument):
+            return False
+        if sort_keys:
+            return (len(node.keywords) == 1
+                    and node.keywords[0].arg == "sort_keys"
+                    and isinstance(node.keywords[0].value, ast.Constant)
+                    and node.keywords[0].value.value is True)
+        return not node.keywords
+
+    if not call_is(assignments["encoded"], "json", "dumps", "data", sort_keys=True):
+        return False
+    if not call_is(assignments["decoded"], "json", "loads", "encoded"):
+        return False
+    assertion = method.body[3]
+    return (
+        isinstance(assertion, ast.Expr)
+        and isinstance(assertion.value, ast.Call)
+        and isinstance(assertion.value.func, ast.Attribute)
+        and isinstance(assertion.value.func.value, ast.Name)
+        and assertion.value.func.value.id == "self"
+        and assertion.value.func.attr == "assertEqual"
+        and len(assertion.value.args) == 2
+        and all(isinstance(arg, ast.Name) for arg in assertion.value.args)
+        and [arg.id for arg in assertion.value.args] == ["decoded", "data"]
+        and not assertion.value.keywords
+    )
+
 def _isolated_execution_diagnostic(execution) -> dict[str, Any]:
     """Return safe, structured worker failure evidence without test output."""
     failure = execution.failure if execution.failure in _ISOLATED_FAILURES else "unclassified_worker_failure"
@@ -379,6 +513,12 @@ class ProductionExecutor:
                             "Validated patch produced a non-regular file",
                         )
                     changed_files[relative] = path.read_text(encoding="utf-8")
+
+                if not _validate_sandbox_acceptance_patch(task, source_files, changed_files):
+                    return ExecutionOutcome(
+                        False, FailureKind.INVALID_OUTPUT,
+                        "Patch did not satisfy the deterministic sandbox acceptance criteria",
+                    )
 
                 checks = tuple(repository_policy["required_checks"])
                 auditors = tuple(policy["auditor_logins"])
