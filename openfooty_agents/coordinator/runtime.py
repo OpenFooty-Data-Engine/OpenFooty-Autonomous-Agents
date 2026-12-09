@@ -40,7 +40,7 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
-def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner) -> ReconnaissanceResult:
+def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner, *, repair_only: bool = False) -> ReconnaissanceResult:
     """Scan the highest-priority ready task and persist repo/commit-bound evidence."""
     if not callable(scanner):
         raise TypeError("A repository reconnaissance scanner is required")
@@ -50,8 +50,12 @@ def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner) -> Reconnai
         task.task_id for task in snapshot.tasks
         if task.status is TaskStatus.COMPLETED
     }
+    selection_pool = tuple(
+        task for task in snapshot.tasks
+        if task.status is TaskStatus.RUNNING or not repair_only or task.repair_of is not None
+    )
     ready = select_ready_tasks(
-        snapshot.tasks,
+        selection_pool,
         completed_ids=completed,
         max_concurrent=1,
     )
@@ -128,6 +132,7 @@ def run_cycle(
     lease_seconds: int = 900,
     clock: Callable[[], datetime] | None = None,
     heartbeat_interval_seconds: int | None = None,
+    repair_only: bool = False,
 ) -> RuntimeCycleResult:
     """Reconcile review, scan a ready task, then dispatch at most one task.
 
@@ -140,7 +145,7 @@ def run_cycle(
     one exact snapshot is persisted.
     """
     review_result = reconcile_review_once(store, evidence_reader)
-    reconnaissance_result = scan_next_ready_task_once(store, reconnaissance)
+    reconnaissance_result = scan_next_ready_task_once(store, reconnaissance, repair_only=repair_only)
     dispatch_result = dispatch_once(
         store,
         executor,
@@ -149,6 +154,7 @@ def run_cycle(
         lease_seconds=lease_seconds,
         clock=clock,
         heartbeat_interval_seconds=heartbeat_interval_seconds,
+        repair_only=repair_only,
     )
     return RuntimeCycleResult(
         review=review_result,
