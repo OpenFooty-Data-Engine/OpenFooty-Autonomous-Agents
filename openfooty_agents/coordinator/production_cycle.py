@@ -441,11 +441,10 @@ class ProductionExecutor:
                 proposal = None
                 checkout = None
                 base_sha = ""
-                # One bounded repair is permitted only for a no-op or a diff
-                # that cannot apply to the exact scanned base. Each proposal is
-                # tested in a fresh checkout so failed application cannot taint
-                # the next attempt. Path-policy and trusted-test failures remain
-                # fail-closed and are never retried automatically.
+                # One bounded repair is permitted for a no-op, an unappliable
+                # diff, or this task's deterministic semantic-contract rejection.
+                # Each proposal is tested in a fresh checkout at the exact scanned
+                # base. Path-policy and trusted-test failures remain fail-closed.
                 for proposal_attempt in range(2):
                     checkout = Path(temp) / f"checkout-{proposal_attempt}"
                     base_sha = _git_checkout(task.repository, self.read_token, checkout)
