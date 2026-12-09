@@ -23,7 +23,6 @@
   },
   "auditor_logins": [
     "openfooty-independent-auditor[bot]",
-    "github-actions[bot]",
     "CyGhJa002"
   ],
   "owner_logins": [],
