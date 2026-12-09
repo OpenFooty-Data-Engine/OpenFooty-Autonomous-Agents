@@ -68,10 +68,17 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
         payload = json.loads(raw)
     except (TypeError, json.JSONDecodeError):
         raise RuntimeConfigurationError("Runtime policy must be valid JSON") from None
-    if not isinstance(payload, dict) or set(payload) != {"auditor_logins", "repositories"}:
+    if not isinstance(payload, dict) or set(payload) != {"trusted_submitter_logins", "auditor_logins", "repositories"}:
         raise RuntimeConfigurationError("Runtime policy schema is invalid")
+    submitters = payload["trusted_submitter_logins"]
     auditors = payload["auditor_logins"]
     repositories = payload["repositories"]
+    if (
+        not isinstance(submitters, list) or not submitters
+        or any(not isinstance(login, str) or not login.strip() for login in submitters)
+        or len(submitters) != len(set(submitters))
+    ):
+        raise RuntimeConfigurationError("A unique trusted task submitter allowlist is required")
     if (
         not isinstance(auditors, list) or not auditors
         or any(not isinstance(login, str) or not login.strip() for login in auditors)
