@@ -765,8 +765,10 @@ def _run_guarded_merge_reconciliation(
             # codes. Preserve only that constrained form so credential/config
             # failures can be repaired without leaking provider or API content.
             detail = str(exc).strip()
+            # Preserve only bounded, lowercase machine codes. Exception class
+            # names from provider adapters are normalized at their source.
             safe_code = (
-                detail if 1 <= len(detail) <= 80
+                detail if 1 <= len(detail) <= 100
                 and all(char.islower() or char.isdigit() or char == "_" for char in detail)
                 else ""
             )
