@@ -184,11 +184,7 @@ def main() -> int:
         event = _refresh_authoritative_issue_authorization(event, token)
         raw_policy = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
         if not raw_policy:
-            policy_path = Path(__file__).resolve().parents[2] / "config" / "runtime_policy.json"
-            try:
-                raw_policy = policy_path.read_text(encoding="utf-8")
-            except OSError:
-                raw_policy = ""
+            raise ValueError("Owner-controlled OPENFOOTY_RUNTIME_POLICY_JSON is required")
         trusted_authors = _trusted_authors_from_policy(raw_policy)
         task = parse_issue_task(event, trusted_authors=trusted_authors)
         store = GitHubContentsLedgerStore()
