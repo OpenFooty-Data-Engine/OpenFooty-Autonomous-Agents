@@ -178,7 +178,7 @@ def request_auditor_review(api: GitHubAPI, repository: str, number: int, policy:
     if not eligible:
         raise RuntimeError("No independent trusted auditor is eligible to review this PR")
     already = {item.get("login", "").casefold()
-               for item in pr.get("requested_reviewers", []) if isinstance(item, dict)}
+               for item in (pr.get("requested_reviewers") or []) if isinstance(item, dict)}
     missing = tuple(login for login in eligible if login.casefold() not in already)
     if missing:
         api.request("POST", f"{API}{prefix}/pulls/{number}/requested_reviewers",
