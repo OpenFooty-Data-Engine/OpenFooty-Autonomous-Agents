@@ -720,6 +720,63 @@ class AgentSandboxAcceptanceTests(unittest.TestCase):
         self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")
 
 
+    def test_closed_unmerged_review_pr_requeues_task_with_bounded_attempt_and_clears_checkpoint(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint, reconcile_review_once
+        from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=repository, pull_request=2, tested_base_sha="a" * 40,
+            tested_tree_sha="b" * 40, required_checks=("sandbox-tests",),
+            auditor_logins=("CyGhJa002",),
+        ))
+        task = Task(
+            task_id="issue-153", repository=repository,
+            title="Eighteenth bounded sandbox acceptance attempt",
+            priority=1,
+            work_items=(WorkItem(
+                item_id="sandbox-acceptance-tests-retry-18",
+                title="Add nested JSON round-trip test",
+                paths=("tests/test_agent_sandbox.py",),
+                acceptance_criteria=("Add the required nested JSON round-trip test",),
+            ),),
+            acceptance_criteria=("Add the required nested JSON round-trip test",),
+            status=TaskStatus.AWAITING_REVIEW, attempts=1, max_attempts=3,
+            checkpoint=checkpoint,
+            attempt_history=("attempt=1;failure=invalid_output",),
+        )
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot((task,), ())
+                self.version = 0
+
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha=f"blob-{self.version}")
+
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.version += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha=f"blob-{self.version}")
+
+        class Evidence:
+            def read(self, **kwargs):
+                return SimpleNamespace(pr_state="closed", merged=False)
+
+        store = Store()
+        result = reconcile_review_once(store, Evidence())
+        updated = store.snapshot.tasks[0]
+        self.assertEqual(result.pending_task_ids, ())
+        self.assertEqual(updated.status, TaskStatus.QUEUED)
+        self.assertEqual(updated.attempts, 2)
+        self.assertEqual(updated.checkpoint, "")
+        self.assertIsNone(updated.owner)
+        self.assertEqual(updated.attempt_history[-1], "attempt=2;failure=invalid_output")
+
+
+
 if __name__ == "__main__":
     unittest.main()
 """
