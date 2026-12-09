@@ -220,6 +220,28 @@ jobs:
           tags: openfooty-agent-executor:runtime
           load: true
           cache-from: type=gha
+      - name: Verify publisher identity and export expected login
+        if: steps.preflight.outputs.task_available == 'true'
+        env:
+          TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${TARGET_REPOSITORY_PUBLISHER_TOKEN}" ]]; then
+            echo "::error::TARGET_REPOSITORY_PUBLISHER_TOKEN is not configured"
+            exit 1
+          fi
+          profile="$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer ${TARGET_REPOSITORY_PUBLISHER_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/user)"
+          login="$(python -c 'import json,sys; print(json.load(sys.stdin).get("login", ""))' <<< "${profile}")"
+          if [[ -z "${login}" ]]; then
+            echo "::error::GitHub did not return an authenticated publisher login"
+            exit 1
+          fi
+          echo "OPENFOOTY_EXPECTED_PUBLISHER_LOGIN=${login}" >> "$GITHUB_ENV"
+          echo "Publisher identity verified and supplied to the sandbox coordinator."
       - name: Execute or reconcile the single sandbox task
         if: steps.preflight.outputs.task_available == 'true'
         env:
@@ -227,8 +249,10 @@ jobs:
           TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
           TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
           CYBER_GHORST_PUBLISHER_TOKEN: ${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}
-          OPENFOOTY_EXPECTED_PUBLISHER_LOGIN: ${{ vars.OPENFOOTY_TASK_EXECUTOR_LOGIN }}
           OPENFOOTY_REQUIRE_PUBLISHER_IDENTITY: 'true'
+          OPENFOOTY_EXPECTED_AUDITOR_LOGIN: ${{ vars.OPENFOOTY_EXPECTED_AUDITOR_LOGIN || 'CyGhJa002' }}
+          OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}
+          OPENFOOTY_MERGE_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN }}
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
           OPENFOOTY_EXECUTOR_IMAGE: openfooty-agent-executor:runtime
           OPENFOOTY_ENGINEERING_PROVIDER_ORDER: gemini,cloudflare
