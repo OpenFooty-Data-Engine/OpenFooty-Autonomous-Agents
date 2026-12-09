@@ -146,6 +146,9 @@ def _post(url: str, payload: dict, headers: dict[str, str], timeout: int) -> dic
         compact_metadata = metadata.replace("_", "").replace("-", "").replace(" ", "")
         daily_exhausted = any(token in compact_metadata for token in (
             "perday", "dailyquota", "requestsperday", "rpd",
+            # Cloudflare Workers AI documents internal code 3036 and the
+            # explicit "daily free allocation" message for exhausted neurons.
+            "dailyfreeallocation", "3036",
         ))
         retry_after = None
         header = exc.headers.get("Retry-After") if exc.headers else None
