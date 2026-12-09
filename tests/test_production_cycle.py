@@ -8,6 +8,7 @@ from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
     _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
+    select_sandbox_settled_tasks,
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
 )
@@ -32,6 +33,19 @@ def policy():
 
 
 class ProductionCycleConfigurationTests(unittest.TestCase):
+    def test_sandbox_preflight_scope_excludes_control_plane_review_tasks(self):
+        from types import SimpleNamespace
+
+        sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+        control_plane = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        tasks = (
+            SimpleNamespace(task_id="issue-138", repository=sandbox),
+            SimpleNamespace(task_id="external-pr-review-155", repository=control_plane),
+            SimpleNamespace(task_id="external-pr-review-162", repository=control_plane),
+        )
+        selected = select_sandbox_settled_tasks(tasks, sandbox)
+        self.assertEqual([task.task_id for task in selected], ["issue-138"])
+
     def test_publisher_identity_is_verified_and_bound_for_auditor_exclusions(self):
         from unittest.mock import patch
 
