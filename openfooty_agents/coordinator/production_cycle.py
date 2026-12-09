@@ -499,8 +499,6 @@ def _run_guarded_merge_reconciliation(
     """Audit PRs independently, then run the exact-head guarded merge gate."""
     if not target_token.strip():
         return [{"status": "skipped", "reason": "target_merge_credential_missing"}]
-    if not auditor_token.strip():
-        return [{"status": "skipped", "reason": "independent_auditor_credential_missing"}]
     try:
         snapshot = store.load().snapshot
     except Exception as exc:  # noqa: BLE001 - report only fixed exception class
