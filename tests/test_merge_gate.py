@@ -99,6 +99,21 @@ class SafeMergeGateTests(unittest.TestCase):
                MergeCheck("security-scan", "e"*40, "completed", "success"))
         self.assertFalse(evaluate_merge(replace(ev, checks=stale), policy()).eligible)
 
+    def test_high_risk_allows_optional_skips_but_required_checks_must_pass(self):
+        ev=evidence(
+            changed_paths=("scripts/production.py",),
+            checks=(
+                MergeCheck("unit-tests", HEAD, "completed", "success"),
+                MergeCheck("optional-integration", HEAD, "completed", "skipped"),
+            ),
+        )
+        self.assertTrue(evaluate_merge(ev, policy()).eligible)
+        required_skipped = replace(ev, checks=(
+            MergeCheck("unit-tests", HEAD, "completed", "skipped"),
+            MergeCheck("optional-integration", HEAD, "completed", "success"),
+        ))
+        self.assertFalse(evaluate_merge(required_skipped, policy()).eligible)
+
     def test_owner_opt_in_is_required_for_execution_and_dry_run_never_merges(self):
         dry = evaluate_merge(evidence(), policy(dry_run=True))
         self.assertTrue(dry.eligible)
