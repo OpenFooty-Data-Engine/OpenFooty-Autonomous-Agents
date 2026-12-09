@@ -59,7 +59,9 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(decision.provider, "c")
 
     def test_failure_classification_is_conservative(self):
-        self.assertEqual(classify_failure(429), FailureKind.QUOTA_EXHAUSTED)
+        self.assertEqual(classify_failure(429), FailureKind.TRANSIENT)
+        self.assertEqual(classify_failure(429, "daily quota exceeded"), FailureKind.QUOTA_EXHAUSTED)
+        self.assertEqual(classify_failure(None, "too many requests"), FailureKind.TRANSIENT)
         self.assertEqual(classify_failure(503), FailureKind.TRANSIENT)
         self.assertEqual(classify_failure(403), FailureKind.PERMISSION)
         self.assertEqual(classify_failure(410), FailureKind.PERMISSION)
