@@ -82,7 +82,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertEqual(api.calls[0][0], "POST")
         self.assertEqual(api.calls[0][2], {"reviewers": ["auditor"]})
 
-    def test_bot_auditor_is_not_requested_but_remains_an_eligible_identity(self):
+    def test_verified_independent_auditor_backup_is_requested(self):
         class RequestAPI:
             def __init__(self):
                 self.calls = []
@@ -98,12 +98,12 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         with patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor", "OPENFOOTY_AUDITOR_TOKEN": "backup-auditor-token"}):
             requested = request_auditor_review(
                 api, "owner/repo", 5,
-                make_policy(auditor_logins=("openfooty-independent-auditor[bot]", "CyGhJa002", "executor")),
+                make_policy(auditor_logins=("CyGhJa002", "executor")),
             )
         self.assertEqual(requested, ("CyGhJa002",))
         self.assertEqual(api.calls[0][2], {"reviewers": ["CyGhJa002"]})
 
-    def test_app_auditor_path_does_not_create_a_manual_review_gate_without_backup_token(self):
+    def test_missing_auditor_token_does_not_request_an_unverified_reviewer(self):
         class RequestAPI:
             def __init__(self):
                 self.calls = []
