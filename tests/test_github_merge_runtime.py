@@ -95,7 +95,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                 return ({}, {})
 
         api = RequestAPI()
-        with patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor"}):
+        with patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor", "OPENFOOTY_AUDITOR_TOKEN": "backup-auditor-token"}):
             requested = request_auditor_review(
                 api, "owner/repo", 5,
                 make_policy(auditor_logins=("openfooty-independent-auditor[bot]", "CyGhJa002", "executor")),
