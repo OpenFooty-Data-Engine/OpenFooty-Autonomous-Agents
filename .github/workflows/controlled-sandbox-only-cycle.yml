@@ -82,7 +82,6 @@ jobs:
                   raise SystemExit("Refusing run: selected Gemini model is not in the owner-maintained free-model allowlist")
 
           sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
-          owner = "jacksonader003-ship-it"
           raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
           if not raw:
               raw = Path("config/runtime_policy.json").read_text(encoding="utf-8")
@@ -90,10 +89,10 @@ jobs:
           if set(policy["repositories"]) != {sandbox}:
               raise SystemExit("Refusing run: runtime policy is not sandbox-only")
           target_policy = policy["repositories"][sandbox]
-          if not target_policy.get("owner_signoff_required") or owner not in target_policy.get("owner_logins", []):
-              raise SystemExit("Refusing run: sandbox owner sign-off is not configured")
-          if owner not in policy["auditor_logins"]:
-              raise SystemExit("Refusing run: trusted owner/auditor is not configured")
+          if policy["auditor_logins"] != ["CyGhJa002"]:
+              raise SystemExit("Refusing run: runtime policy must use the independent CyGhJa002 auditor identity")
+          if target_policy.get("owner_signoff_required") is not False or target_policy.get("owner_logins", []) != []:
+              raise SystemExit("Refusing run: owner approval must not be a routine merge requirement")
 
           roster = json.loads(Path("config/agent_roster.json").read_text(encoding="utf-8"))
           costs = roster.get("cost_policy", {})
@@ -109,18 +108,27 @@ jobs:
           if snapshot.claims:
               raise SystemExit("Refusing run: an unexpected task claim is active")
           history = [item for item in snapshot.tasks if item.status is TaskStatus.FAILED]
+          stale_reviews = [item for item in snapshot.tasks if item.status is TaskStatus.AWAITING_REVIEW]
           queued = [item for item in snapshot.tasks if item.status is TaskStatus.QUEUED]
           history_ids = {item.task_id for item in history}
           if (
               "issue-75" not in history_ids
               or "issue-80" not in history_ids
               or not history
+              or len(stale_reviews) != 1
+              or stale_reviews[0].task_id != "issue-138"
+              or stale_reviews[0].repository != sandbox
+              or not stale_reviews[0].checkpoint
+              or stale_reviews[0].attempts != 0
               or len(queued) != 1
-              or len(snapshot.tasks) != len(history) + 1
+              or len(snapshot.tasks) != len(history) + len(stale_reviews) + 1
           ):
-              raise SystemExit("Refusing run: expected preserved failed sandbox history plus exactly one fresh queued repair task")
+              raise SystemExit("Refusing run: expected preserved failed history, the immutable stale issue-138 checkpoint, and exactly one fresh queued task")
           task = queued[0]
+          stale_paths = tuple(path for item in stale_reviews[0].work_items for path in item.paths)
           approved_path = ("tests/test_agent_sandbox.py",)
+          if stale_paths != approved_path:
+              raise SystemExit("Refusing run: stale issue-138 task scope is not the expected sandbox test file")
           for prior in history:
               prior_paths = tuple(path for item in prior.work_items for path in item.paths)
               if (
@@ -137,6 +145,7 @@ jobs:
           paths = tuple(path for item in task.work_items for path in item.paths)
           if (
               task.task_id in history_ids
+              or task.task_id == stale_reviews[0].task_id
               or not task.task_id.startswith("issue-")
               or task.repository != sandbox
               or task.role != "engineering"
@@ -191,6 +200,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
           TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
+          CYBER_GHORST_PUBLISHER_TOKEN: ${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}
+          OPENFOOTY_EXPECTED_PUBLISHER_LOGIN: ${{ vars.OPENFOOTY_TASK_EXECUTOR_LOGIN }}
+          OPENFOOTY_REQUIRE_PUBLISHER_IDENTITY: 'true'
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
           OPENFOOTY_EXECUTOR_IMAGE: openfooty-agent-executor:runtime
           OPENFOOTY_ENGINEERING_PROVIDER_ORDER: gemini,cloudflare
