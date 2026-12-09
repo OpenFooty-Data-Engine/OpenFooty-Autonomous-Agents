@@ -317,7 +317,25 @@ def reconcile_review_once(
                 continue
 
             if not _evidence_matches_checkpoint(evidence, checkpoint):
-                pending.append(task.task_id)
+                # A merged PR is terminal: missing or mismatched exact-head
+                # evidence cannot be repaired by waiting for a future review.
+                # Block it for explicit operator reconciliation rather than
+                # leaving an impossible awaiting_review task pending forever.
+                if (
+                    getattr(evidence, "pr_state", "") == "closed"
+                    and getattr(evidence, "merged", False)
+                ):
+                    tasks[task.task_id] = replace(
+                        task, status=TaskStatus.BLOCKED, owner=None,
+                        last_error=(
+                            "Merged pull request lacks valid exact-head completion evidence; "
+                            "operator reconciliation required"
+                        ),
+                    )
+                    blocked.append(task.task_id)
+                    changed = True
+                else:
+                    pending.append(task.task_id)
                 continue
 
             if getattr(evidence, "review_decision", "") == "changes_requested":
