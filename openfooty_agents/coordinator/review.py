@@ -7,7 +7,9 @@ import re
 from typing import Protocol
 
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, Role
-from openfooty_agents.coordinator.completion import completion_evidence_errors
+from openfooty_agents.coordinator.completion import (
+    StaleReviewCheckpointError, completion_evidence_errors,
+)
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, apply_failure, validate_task
 from openfooty_agents.providers.routing import FailureKind
@@ -301,6 +303,17 @@ def reconcile_review_once(
                     owner_signoff_required=checkpoint.owner_signoff_required,
                     owner_logins=checkpoint.owner_logins,
                 )
+            except StaleReviewCheckpointError:
+                tasks[task.task_id] = replace(
+                    task, status=TaskStatus.BLOCKED, owner=None,
+                    last_error=(
+                        "PR commit parent does not match the tested review checkpoint; "
+                        "operator reconciliation required"
+                    ),
+                )
+                blocked.append(task.task_id)
+                changed = True
+                continue
             except Exception:
                 pending.append(task.task_id)
                 continue
