@@ -33,7 +33,11 @@ class GitHubAPI:
                 raw = response.read()
                 return (json.loads(raw.decode()) if raw else None), response.headers
         except urllib.error.HTTPError as exc:
-            raise RuntimeError(f"GitHub API request failed with HTTP {exc.code}") from None
+            raise RuntimeError(f"github_api_http_{exc.code}") from None
+        except (urllib.error.URLError, TimeoutError):
+            raise RuntimeError("github_api_transport_error") from None
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise RuntimeError("github_api_invalid_json") from None
     def get(self, path: str):
         return self.request("GET", API + path)[0]
     def pages(self, path: str) -> list[dict]:
