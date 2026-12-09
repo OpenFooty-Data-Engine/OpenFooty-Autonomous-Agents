@@ -22,6 +22,7 @@ REPOSITORY = "OpenFooty-Data-Engine/football-prediction-app"
 
 def policy():
     return {
+        "trusted_submitter_logins": ["jacksonader003-ship-it"],
         "auditor_logins": ["trusted-auditor"],
         "repositories": {
             REPOSITORY: {
@@ -86,6 +87,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
     def test_accepts_owner_controlled_policy_for_approved_repository(self):
         parsed = load_runtime_policy(json.dumps(policy()))
+        self.assertEqual(parsed["trusted_submitter_logins"], ["jacksonader003-ship-it"])
         self.assertEqual(parsed["auditor_logins"], ["trusted-auditor"])
         self.assertIn(REPOSITORY, parsed["repositories"])
 
@@ -117,6 +119,10 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         invalid_repo["repositories"]["attacker/private"] = invalid_repo["repositories"].pop(REPOSITORY)
         with self.assertRaises(RuntimeConfigurationError):
             load_runtime_policy(json.dumps(invalid_repo))
+        no_submitter = policy()
+        no_submitter["trusted_submitter_logins"] = []
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(no_submitter))
         no_auditor = policy()
         no_auditor["auditor_logins"] = []
         with self.assertRaises(RuntimeConfigurationError):
