@@ -530,7 +530,7 @@ class ProductionExecutor:
                                 continue
                             return ExecutionOutcome(
                                 False, FailureKind.INVALID_OUTPUT,
-                                "Patch did not satisfy the deterministic sandbox acceptance criteria after one repair",
+                                "Patch did not satisfy the deterministic sandbox acceptance criteria after bounded repair attempts",
                             )
                         break
                     diagnostic = _isolated_execution_diagnostic(execution)
