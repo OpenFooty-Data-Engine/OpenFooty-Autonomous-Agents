@@ -267,8 +267,24 @@ class ProviderAdapterTests(unittest.TestCase):
             with self.assertRaises(ProviderError) as caught:
                 _post("https://host/?key=secret", {}, {}, 1)
         self.assertNotIn("secret", str(caught.exception))
-        self.assertEqual(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
+        self.assertEqual(caught.exception.kind, FailureKind.TRANSIENT)
 
+
+    def test_cloudflare_daily_free_allocation_429_is_quota_exhausted(self):
+        from urllib.error import HTTPError
+        from io import BytesIO
+        body = b'{"errors":[{"code":3036,"message":"You have used up your daily free allocation"}]}'
+        error = HTTPError(
+            "https://host/", 429, "limited", {"Retry-After": "60"}, BytesIO(body),
+        )
+        with patch("openfooty_agents.providers.http_adapters.urlopen", side_effect=error):
+            from openfooty_agents.providers.http_adapters import _post
+            with self.assertRaises(ProviderError) as caught:
+                _post("https://host/", {}, {}, 1)
+        self.assertEqual(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
+        self.assertTrue(caught.exception.daily_quota_exhausted)
+        self.assertEqual(caught.exception.retry_after_seconds, 60.0)
+        self.assertNotIn("daily free allocation", str(caught.exception))
 
     def test_quota_failure_falls_back_without_retrying_same_provider(self):
         from openfooty_agents.providers.http_adapters import ModelResponse
