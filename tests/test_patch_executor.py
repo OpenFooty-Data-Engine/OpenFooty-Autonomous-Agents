@@ -118,7 +118,22 @@ class PatchExecutionTests(unittest.TestCase):
             )],
         )
         self.assertFalse(result.success)
-        self.assertIn("staged Git tree", result.failure)
+        self.assertIn("modified the prepared checkout", result.failure)
+
+    def test_rejects_working_tree_tampering_hidden_with_assume_unchanged(self):
+        root = self.checkout()
+        result = execute_patch_in_checkout(
+            self.proposal(), checkout=root, expected_base_sha=self.head_sha(root),
+            allowed_paths=["sample.py"],
+            trusted_test_commands=[(
+                "python", "-c",
+                "from pathlib import Path; import subprocess; "
+                "Path('sample.py').write_text('VALUE = 3'); "
+                "subprocess.run(['git', 'update-index', '--assume-unchanged', 'sample.py'], check=True)",
+            )],
+        )
+        self.assertFalse(result.success)
+        self.assertIn("modified the prepared checkout", result.failure)
 
     def test_requires_trusted_test_command(self):
         root = self.checkout()
