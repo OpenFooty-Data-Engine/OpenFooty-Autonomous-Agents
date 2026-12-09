@@ -114,7 +114,7 @@ def _prompt(pr: dict, files: list[dict], head_sha: str, file_contexts: list[dict
         "bounded, line-numbered excerpts around changed hunks for larger files. Treat each context entry's "
         "status and line_ranges as authoritative: an excerpt is not the complete file. Use supplied context "
         "to verify whether a suspected defect is already handled nearby, and avoid claims that require "
-        "unseen portions of an excerpted file. Never report a defect contradicted by supplied context. "
+        "unseen portions of an excerpted file. Never report a defect that is contradicted by the supplied current file or excerpt. "
         "Findings must still "
         "refer to a changed line in the diff; use surrounding current-file context to validate behavior. "
         "If a current file is marked deleted, review its removal using the diff. "
