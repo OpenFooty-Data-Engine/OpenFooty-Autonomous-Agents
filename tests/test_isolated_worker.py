@@ -42,13 +42,11 @@ class IsolatedWorkerCommandTests(unittest.TestCase):
             root = Path(directory)
             checkout = root / "checkout"
             checkout.mkdir()
-            proposal = root / "proposal.json"
-            proposal.write_text("{}", encoding="utf-8")
             policy = root / "policy.json"
             policy.write_text("{}", encoding="utf-8")
             with self.assertRaises(ValueError):
                 build_docker_command(
-                    checkout=checkout, proposal_file=proposal, policy_file=policy,
+                    checkout=checkout, policy_file=policy,
                     expected_base_sha="bad", image="worker", uid=1, gid=1,
                 )
 
