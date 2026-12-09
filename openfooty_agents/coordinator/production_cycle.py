@@ -567,6 +567,9 @@ def main(argv: list[str] | None = None) -> int:
         if not ledger_token or not merge_token or not auditor_token:
             print(json.dumps({"ok": False, "error": "central_ledger_dedicated_merge_and_independent_auditor_credentials_required"}))
             return 2
+        if len({ledger_token, merge_token, auditor_token}) != 3:
+            print(json.dumps({"ok": False, "error": "ledger_merge_and_auditor_credentials_must_be_distinct"}))
+            return 2
         try:
             store = GitHubContentsLedgerStore(token=ledger_token)
             decisions = _run_guarded_merge_reconciliation(
