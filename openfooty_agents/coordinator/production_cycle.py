@@ -1182,7 +1182,35 @@ def main(argv: list[str] | None = None) -> int:
                 stream.write(f"needs_executor={'true' if needs_executor else 'false'}\n")
                 stream.write(f"ready_count={count}\n")
         return 0
-    if arguments:
+    if arguments == ["--check-repairs-queued"]:
+        token = os.environ.get("GITHUB_TOKEN", "")
+        try:
+            store = GitHubContentsLedgerStore(token=token)
+            version = store.load()
+            snapshot = recover_expired_claims(version.snapshot, datetime.now(timezone.utc))
+            completed = {
+                task.task_id for task in snapshot.tasks
+                if task.status is TaskStatus.COMPLETED
+            }
+            repair_tasks = tuple(task for task in snapshot.tasks if task.repair_of is not None)
+            ready = select_ready_tasks(
+                repair_tasks, completed_ids=completed, max_concurrent=1,
+            )
+            print(json.dumps({
+                "ok": True, "needs_executor": bool(ready), "ready_count": len(ready),
+                "repair_only": True,
+            }, sort_keys=True))
+            output_path = os.environ.get("GITHUB_OUTPUT")
+            if output_path:
+                with open(output_path, "a", encoding="utf-8") as stream:
+                    stream.write(f"needs_executor={'true' if ready else 'false'}\n")
+                    stream.write(f"ready_count={len(ready)}\n")
+            return 0
+        except Exception as exc:  # noqa: BLE001 - emit only safe exception class
+            print(json.dumps({"ok": False, "error": f"repair_queue_check_failed_{type(exc).__name__}"}))
+            return 1
+    review_repairs_only = arguments == ["--review-repairs-only"]
+    if arguments and not review_repairs_only:
         print(json.dumps({"ok": False, "error": "unsupported_arguments"}))
         return 2
     read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "")
@@ -1239,6 +1267,7 @@ def main(argv: list[str] | None = None) -> int:
                 store, executor, evidence_reader, reconnaissance,
                 owner=owner, now=datetime.now(timezone.utc),
                 lease_seconds=1800, heartbeat_interval_seconds=300,
+                repair_only=review_repairs_only,
             )
             merge_decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=github_token, target_token=merge_token,
