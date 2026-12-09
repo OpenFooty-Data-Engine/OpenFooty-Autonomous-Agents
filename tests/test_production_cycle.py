@@ -760,6 +760,22 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
         self.assertFalse(result["provider_calls_made"])
         self.assertFalse(result["task_execution_started"])
 
+    def test_repair_only_execution_requires_controlled_runtime_policy(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        import os
+
+        output = StringIO()
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            redirect_stdout(output),
+        ):
+            code = main(["--review-repairs-only"])
+
+        self.assertEqual(code, 2)
+        self.assertIn("owner_controlled_runtime_policy_required_for_review_repair_dispatch", output.getvalue())
+
     def test_review_reconciliation_cli_fails_closed_without_controlled_policy(self):
         from contextlib import redirect_stdout
         from io import StringIO
