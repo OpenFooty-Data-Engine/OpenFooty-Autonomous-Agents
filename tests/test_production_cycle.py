@@ -921,5 +921,24 @@ if __name__ == "__main__":
         self.assertEqual(updated["external-pr-review-165"].checkpoint, "")
 
 
+
+class SafePatchAgentValueErrorTests(unittest.TestCase):
+    def test_known_role_provider_configuration_error_has_specific_safe_category(self):
+        from openfooty_agents.coordinator.production_cycle import _safe_patch_agent_value_error
+        category, reason = _safe_patch_agent_value_error(
+            ValueError("Role provider override includes an unapproved provider")
+        )
+        self.assertEqual(category, "unapproved_role_provider_override")
+        self.assertNotIn("provider name", reason)
+
+    def test_unknown_value_error_does_not_leak_exception_text(self):
+        from openfooty_agents.coordinator.production_cycle import _safe_patch_agent_value_error
+        category, reason = _safe_patch_agent_value_error(
+            ValueError("secret token=must-never-be-logged")
+        )
+        self.assertEqual(category, "unclassified_patch_agent_value_error")
+        self.assertNotIn("secret", reason)
+        self.assertNotIn("token", reason)
+
 if __name__ == "__main__":
     unittest.main()
