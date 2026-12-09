@@ -22,6 +22,7 @@ from typing import Any
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
+    resolve_scoped_path,
 )
 from openfooty_agents.coordinator.review import (
     ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
@@ -506,11 +507,12 @@ class ProductionExecutor:
                         )
                     source_files = {}
                     for relative in allowed_paths:
-                        path = checkout.joinpath(*relative.split("/"))
-                        if path.is_symlink():
+                        try:
+                            path = resolve_scoped_path(checkout, relative, profile)
+                        except ValueError:
                             return ExecutionOutcome(
                                 False, FailureKind.PERMISSION,
-                                "Task scope resolves to a symbolic link; refusing to read it",
+                                "Task scope contains a symbolic link or escapes the repository checkout",
                             )
                         if path.exists():
                             if not path.is_file() or path.stat().st_size > 256_000:
@@ -559,8 +561,14 @@ class ProductionExecutor:
                     if execution.success:
                         changed_files = {}
                         for relative in execution.changed_paths:
-                            path = checkout.joinpath(*relative.split("/"))
-                            if path.is_symlink() or not path.is_file():
+                            try:
+                                path = resolve_scoped_path(checkout, relative, profile)
+                            except ValueError:
+                                return ExecutionOutcome(
+                                    False, FailureKind.PERMISSION,
+                                    "Validated patch output contains a symbolic link or escapes the checkout",
+                                )
+                            if not path.is_file():
                                 return ExecutionOutcome(
                                     False, FailureKind.PERMISSION,
                                     "Validated patch produced a non-regular file",
