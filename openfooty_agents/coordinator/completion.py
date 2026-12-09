@@ -70,8 +70,15 @@ def completion_evidence_errors(evidence: CompletionEvidence | None) -> tuple[str
         errors.append("Repository is outside the approved project scope")
     if isinstance(evidence.pull_request, bool) or not isinstance(evidence.pull_request, int) or evidence.pull_request < 1:
         errors.append("Pull request number is invalid")
-    if evidence.pr_state != "open" or evidence.is_draft or evidence.merged:
-        errors.append("Pull request must be open, non-draft and not merged for owner review")
+    valid_lifecycle = (
+        (evidence.pr_state == "open" and not evidence.merged)
+        or (evidence.pr_state == "closed" and evidence.merged)
+    )
+    if not valid_lifecycle or evidence.is_draft:
+        errors.append(
+            "Pull request must be open and unmerged or closed and merged; "
+            "draft and closed-unmerged PRs are not eligible"
+        )
     if not _valid_sha(evidence.pr_head_sha):
         errors.append("Pull request head SHA is invalid")
     if not _valid_sha(evidence.tested_base_sha):
