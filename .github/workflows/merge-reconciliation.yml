@@ -63,9 +63,11 @@ jobs:
           OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}
           OPENFOOTY_EXPECTED_AUDITOR_LOGIN: CyGhJa002
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
-          # Owner-confirmed zero-cost model required by the structured-output auditor route.
-          GEMINI_FREE_MODELS: ${{ format('{0},gemini-3.1-flash-lite', vars.GEMINI_FREE_MODELS) }}
+          # The merge-reconciliation mode performs evidence reviews only.
+          # Restrict it to the owner-confirmed zero-cost model that supports
+          # the constrained JSON schema; do not fall back to Gemma models.
+          GEMINI_MODEL: gemini-3.1-flash-lite
+          GEMINI_FREE_MODELS: gemini-3.1-flash-lite
           GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
