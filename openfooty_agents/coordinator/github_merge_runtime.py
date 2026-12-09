@@ -226,12 +226,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repository", required=True)
     parser.add_argument("--pr", required=True, type=int)
     parser.add_argument("--policy", default="config/merge_policy.example.json")
-    parser.add_argument("--execute", action="store_true", help="Requires explicit owner opt-in in policy")
+    parser.add_argument("--execute", action="store_true", help="Requires enabled, non-dry-run merge policy")
     args = parser.parse_args(argv)
     try:
         policy = load_policy(args.policy, args.repository)
-        api = GitHubAPI(os.environ.get("GITHUB_TOKEN", ""))
-        result = execute_gate(api, args.repository, args.pr, policy, args.execute)
+        ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
+        merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
+        if not ledger_token or not merge_token:
+            raise RuntimeError("Central ledger and dedicated merge credentials are required")
+        api = GitHubAPI(merge_token)
+        result = execute_gate(
+            api, args.repository, args.pr, policy, args.execute,
+            ledger_token=ledger_token,
+        )
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0 if not args.execute or result["merged"] or not result["decision"]["decision"]["should_merge"] else 1
     except Exception as exc:
