@@ -209,11 +209,24 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.COMPLETED), ["missing"]), "unknown")
 
 
-    def test_controlled_sandbox_preflight_allows_only_remaining_bounded_attempts(self):
+    def test_bounded_attempt_validator_rejects_exhausted_or_invalid_budgets(self):
+        from openfooty_agents.coordinator.scheduler import validate_attempt_budget
+        self.assertTrue(validate_attempt_budget(0, 3))
+        self.assertTrue(validate_attempt_budget(2, 3))
+        self.assertFalse(validate_attempt_budget(3, 3))
+        self.assertFalse(validate_attempt_budget(-1, 3))
+        self.assertFalse(validate_attempt_budget(0, 0))
+        self.assertFalse(validate_attempt_budget(0, 4))
+        self.assertFalse(validate_attempt_budget(True, 3))
+        self.assertFalse(validate_attempt_budget(0, True))
+
+    def test_controlled_sandbox_preflight_uses_shared_attempt_validator_and_exact_recovery(self):
         workflow = Path(".github/workflows/controlled-sandbox-only-cycle.yml").read_text(encoding="utf-8")
-        self.assertIn("or task.attempts < 0", workflow)
-        self.assertIn("or task.attempts >= task.max_attempts", workflow)
-        self.assertNotIn("or task.attempts != 0", workflow)
+        self.assertIn("validate_attempt_budget", workflow)
+        self.assertIn('item.task_id == "issue-184"', workflow)
+        self.assertIn("and item.attempts == 0", workflow)
+        self.assertIn('item.attempt_history == ("attempt=0;failure=configuration",)', workflow)
+        self.assertIn('or task.attempts != 0', workflow)
 
     def test_patch_recovery_has_three_bounded_proposals(self):
         from openfooty_agents.coordinator.production_cycle import _MAX_PATCH_PROPOSAL_ATTEMPTS
