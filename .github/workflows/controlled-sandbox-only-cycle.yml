@@ -147,7 +147,7 @@ jobs:
               output_path = os.environ.get("GITHUB_OUTPUT")
               if output_path:
                   with open(output_path, "a", encoding="utf-8") as stream:
-                      stream.write("task_available=false\\n")
+                      stream.write("task_available=false\n")
               raise SystemExit(0)
           task = queued[0]
           for prior in history:
@@ -166,7 +166,6 @@ jobs:
           paths = tuple(path for item in task.work_items for path in item.paths)
           if (
               task.task_id in history_ids
-              or task.task_id == stale_reviews[0].task_id
               or not task.task_id.startswith("issue-")
               or task.repository != sandbox
               or task.role != "engineering"
@@ -201,7 +200,7 @@ jobs:
           output_path = os.environ.get("GITHUB_OUTPUT")
           if output_path:
               with open(output_path, "a", encoding="utf-8") as stream:
-                  stream.write("task_available=true\\n")
+                  stream.write("task_available=true\n")
           PY
       - name: Check whether the task needs an executor
         if: steps.preflight.outputs.task_available == 'true'
