@@ -51,6 +51,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Reconcile closed sandbox review PRs before checking the queue
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
+          OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
+        run: python -m openfooty_agents.coordinator.production_cycle --reconcile-sandbox-reviews-only
       - name: Validate the one-task sandbox boundary and $0 provider
         id: preflight
         env:
