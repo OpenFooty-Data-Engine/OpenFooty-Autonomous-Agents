@@ -135,7 +135,7 @@ _MAX_AUDITOR_CONTEXT_FILE_BYTES = 12_000
 def _changed_line_ranges(patch: str, line_count: int) -> list[tuple[int, int]]:
     """Return merged new-file line ranges touched by unified-diff hunks."""
     ranges = []
-    for match in re.finditer(r"^@@ -\\d+(?:,\\d+)? \\+(\\d+)(?:,(\\d+))? @@", patch, re.MULTILINE):
+    for match in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", patch, re.MULTILINE):
         start = max(1, int(match.group(1)))
         count = int(match.group(2) or "1")
         end = min(line_count, start + max(count, 1) - 1)
@@ -167,8 +167,8 @@ def _excerpt_current_file(content: str, patch: str, budget: int) -> tuple[str, l
         rendered = []
         for start, end in windows:
             rendered.extend(f"{number}: {lines[number - 1]}" for number in range(start, end + 1))
-        excerpt = "\\n".join(rendered)
-        metadata = f"[bounded current-file excerpt; line ranges: {windows}]\\n"
+        excerpt = "\n".join(rendered)
+        metadata = f"[bounded current-file excerpt; line ranges: {windows}]\n"
         candidate = metadata + excerpt
         if len(candidate.encode("utf-8")) <= budget:
             return candidate, [[start, end] for start, end in windows]
@@ -176,7 +176,7 @@ def _excerpt_current_file(content: str, patch: str, budget: int) -> tuple[str, l
     # explicitly mark truncation rather than failing the entire independent review.
     first = ranges[0][0]
     line = lines[first - 1] if lines else ""
-    prefix = f"[bounded current-file excerpt; line {first}; line truncated]\\n{first}: "
+    prefix = f"[bounded current-file excerpt; line {first}; line truncated]\n{first}: "
     available = max(0, budget - len(prefix.encode("utf-8")))
     clipped = line.encode("utf-8")[:available].decode("utf-8", errors="ignore")
     return prefix + clipped, [[first, first]]
