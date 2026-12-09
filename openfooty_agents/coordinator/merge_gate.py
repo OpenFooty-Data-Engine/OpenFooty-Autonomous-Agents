@@ -90,6 +90,7 @@ class MergeDecision:
     audit_id: str = ""
     evidence_fingerprint: str = ""
     tested_base_sha: str = ""
+    live_base_sha: str = ""
     tested_tree_sha: str = ""
     check_evidence: tuple[str, ...] = ()
     review_evidence: tuple[str, ...] = ()
@@ -224,7 +225,7 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         risk_tier="high" if high_risk else "low",
         required_check_names=policy.required_checks, audit_id=fingerprint,
         evidence_fingerprint=fingerprint, tested_base_sha=evidence.tested_base_sha,
-        tested_tree_sha=evidence.tested_tree_sha, check_evidence=check_evidence,
+        live_base_sha=evidence.live_base_sha, tested_tree_sha=evidence.tested_tree_sha, check_evidence=check_evidence,
         review_evidence=review_evidence, unresolved_thread_ids=unresolved_thread_ids,
     )
 
