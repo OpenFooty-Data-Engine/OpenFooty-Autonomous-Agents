@@ -12,6 +12,7 @@ import os
 import re
 from pathlib import Path
 import subprocess
+import stat
 import tempfile
 from typing import Sequence
 
@@ -151,23 +152,47 @@ def verify_prepared_checkout(checkout: str | Path, prepared: ExecutionResult) ->
             ):
                 return False
             for relative in prepared.changed_paths:
-                path = root.joinpath(*relative.split("/"))
-                if path.is_symlink() or not path.is_file():
-                    return False
+                path = root
+                for part in relative.split("/"):
+                    path = path / part
+                    if path.is_symlink():
+                        return False
+                # Read each changed file through one no-follow file descriptor.
+                # fstat before/after prevents a path swap or in-place write race
+                # between mode validation and blob hashing.
+                descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                try:
+                    before = os.fstat(descriptor)
+                    if not stat.S_ISREG(before.st_mode) or before.st_size > 256_000:
+                        return False
+                    actual_mode = "100755" if before.st_mode & 0o111 else "100644"
+                    digest = hashlib.sha1(f"blob {before.st_size}\0".encode("ascii"))
+                    bytes_read = 0
+                    while True:
+                        chunk = os.read(descriptor, 64 * 1024)
+                        if not chunk:
+                            break
+                        bytes_read += len(chunk)
+                        digest.update(chunk)
+                    after = os.fstat(descriptor)
+                    if (
+                        bytes_read != before.st_size
+                        or (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns, before.st_mode)
+                        != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns, after.st_mode)
+                    ):
+                        return False
+                finally:
+                    os.close(descriptor)
                 entry = _run(("git", "ls-files", "--stage", "--", relative), cwd=root, timeout=20, env=env)
                 parts = entry.stdout.strip().split(maxsplit=2)
                 if entry.returncode or len(parts) != 3 or not parts[2].startswith("0\t"):
                     return False
                 mode, blob_sha = parts[0], parts[1]
-                actual_mode = "100755" if path.stat().st_mode & 0o111 else "100644"
-                if mode != actual_mode:
+                if mode != actual_mode or digest.hexdigest() != blob_sha:
                     return False
-                actual_blob = _run(
-                    ("git", "hash-object", f"--path={relative}", "--", relative),
-                    cwd=root, timeout=20, env=env,
-                )
-                if actual_blob.returncode or actual_blob.stdout.strip() != blob_sha:
-                    return False
+            tree_after = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
+            if tree_after.returncode or tree_after.stdout.strip() != prepared.result_tree_sha:
+                return False
             return True
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
         return False
