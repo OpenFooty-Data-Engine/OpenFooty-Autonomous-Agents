@@ -605,10 +605,14 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                         "head_sha": head,
                         "pull_requests": [{"number": 155, "base": {"sha": base}}],
                     }]}
+                if path.endswith("/actions/runs/123"):
+                    return {"path": ".github/workflows/auditor-review-reconciliation.yml"}
                 if path.endswith("/check-runs?per_page=100"):
-                    return {"total_count": 2, "check_runs": [
+                    return {"total_count": 3, "check_runs": [
                         {"name": "unit-tests", "head_sha": head, "status": "completed", "conclusion": "success"},
                         {"name": "offline-runtime-acceptance", "head_sha": head, "status": "completed", "conclusion": "success"},
+                        {"name": "reconcile", "head_sha": head, "status": "in_progress",
+                         "details_url": "https://github.com/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/actions/runs/123/job/456"},
                     ]}
                 if path.endswith(f"/commits/{head}"):
                     return {"commit": {"tree": {"sha": tree}}}
@@ -635,6 +639,63 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         )
         self.assertEqual(repeated[0]["status"], "already_registered")
         self.assertEqual(store.saves, 1)
+
+    def test_external_pr_review_intake_keeps_untrusted_reconcile_checks_blocking(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        head, base = "d" * 40, "b" * 40
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot(())
+                self.saves = 0
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.saves += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha="new-ledger-blob")
+
+        class API:
+            def pages(self, path):
+                if path.endswith("/pulls?state=open&base=main&per_page=100"):
+                    return [{"number": 155}]
+                if path.endswith("/pulls/155/files?per_page=100"):
+                    return [{"filename": ".github/workflows/example.yml"}]
+                return []
+            def get(self, path):
+                if path.endswith("/pulls/155"):
+                    return {
+                        "state": "open", "draft": False, "merged": False, "mergeable": True,
+                        "base": {"ref": "main", "sha": base},
+                        "head": {"sha": head},
+                    }
+                if "/actions/runs?" in path:
+                    return {"workflow_runs": [{
+                        "head_sha": head,
+                        "pull_requests": [{"number": 155, "base": {"sha": base}}],
+                    }]}
+                if path.endswith("/actions/runs/123"):
+                    return {"path": ".github/workflows/untrusted-reconcile.yml"}
+                if path.endswith("/check-runs?per_page=100"):
+                    return {"total_count": 3, "check_runs": [
+                        {"name": "unit-tests", "head_sha": head, "status": "completed", "conclusion": "success"},
+                        {"name": "offline-runtime-acceptance", "head_sha": head, "status": "completed", "conclusion": "success"},
+                        {"name": "reconcile", "head_sha": head, "status": "in_progress",
+                         "details_url": "https://github.com/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/actions/runs/123/job/456"},
+                    ]}
+                raise AssertionError(f"Unexpected API path: {path}")
+
+        store = Store()
+        result = _register_external_review_candidates(
+            store, API(), Path("config/merge_policy.json"),
+        )
+        self.assertEqual(result[0]["status"], "high_risk_checks_not_all_terminal")
+        self.assertEqual(store.saves, 0)
+        self.assertEqual(store.snapshot.tasks, ())
+
 
     def test_external_pr_review_intake_does_not_register_failed_or_stale_checks(self):
         from types import SimpleNamespace
