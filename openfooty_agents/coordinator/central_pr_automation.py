@@ -207,23 +207,34 @@ def inspect_pr(api: GitHubAPI, repository: str, number: int, expected_head_sha: 
     checks = check_data.get("check_runs") or []
     if check_data.get("total_count") != len(checks):
         raise AutomationBlocked("Check-run inventory is incomplete")
-    required = {
-        check.get("name"): check for check in checks
-        if check.get("name") in REQUIRED_CHECKS
-    }
-    if set(required) != set(REQUIRED_CHECKS):
+    # Select the latest attempt for each check name. GitHub retains failed
+    # earlier attempts after a successful rerun on the same commit.
+    latest_checks = {}
+    for check in sorted(
+        checks,
+        key=lambda item: item.get("completed_at") or item.get("started_at") or item.get("created_at") or "",
+        reverse=True,
+    ):
+        latest_checks.setdefault(check.get("name", ""), check)
+    required = {name: latest_checks.get(name) for name in REQUIRED_CHECKS}
+    if any(check is None for check in required.values()):
         raise AutomationBlocked("Required runtime checks are missing")
-    for name in REQUIRED_CHECKS:
-        check = required[name]
+    for name, check in required.items():
         if (check.get("head_sha") != head_sha or check.get("status") != "completed"
             or check.get("conclusion") != "success"):
             raise AutomationBlocked(f"Required check is not successful on exact head: {name}")
-    for check in checks:
+    for name, check in latest_checks.items():
+        if name == "Agent Role - Independent Auditor":
+            continue  # this workflow's own check is necessarily in progress
         if (check.get("head_sha") != head_sha or check.get("status") != "completed"
             or check.get("conclusion") not in {"success", "skipped"}):
-            raise AutomationBlocked(f"Check is incomplete or unsuccessful: {check.get('name', 'unnamed')}")
+            raise AutomationBlocked(f"Check is incomplete or unsuccessful: {name or 'unnamed'}")
 
     high_risk = any(path.startswith(HIGH_RISK_PREFIXES) for path in paths)
+    base_ref = api.get(f"{prefix}/git/ref/heads/main")
+    current_base_sha = (base_ref.get("object") or {}).get("sha", "")
+    if not current_base_sha or base.get("sha") != current_base_sha:
+        raise AutomationBlocked("PR base branch moved; update the branch and rerun checks")
     if ".github/workflows/coordinator-cycle.yml" in paths:
         content = api.get(f"{prefix}/contents/.github/workflows/coordinator-cycle.yml?ref={head_sha}")
         import base64
@@ -289,6 +300,10 @@ def audit_pr(api: GitHubAPI, repository: str, number: int, expected_head_sha: st
 def merge_pr(api: GitHubAPI, repository: str, number: int, expected_head_sha: str | None = None):
     evidence = inspect_pr(api, repository, number, expected_head_sha)
     latest = _latest_reviews(evidence["reviews"])
+    for login in TRUSTED_AUDITORS:
+        review = latest.get(login) or {}
+        if review.get("state") == "CHANGES_REQUESTED" and review.get("commit_id") == evidence["head_sha"]:
+            raise AutomationBlocked("A trusted auditor requested changes on the exact head")
     approvals = [
         login for login in TRUSTED_AUDITORS
         if (latest.get(login) or {}).get("state") == "APPROVED"
