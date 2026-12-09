@@ -217,7 +217,7 @@ def dispatch_once(
     heartbeat_interval = heartbeat_interval_seconds
     if heartbeat_interval is None:
         heartbeat_interval = max(1, min(300, lease_seconds // 3))
-    current_clock = clock or (lambda: now)
+    current_clock = clock or (lambda: datetime.now(timezone.utc))
 
     def prepare(snapshot: LedgerSnapshot):
         claim_now = current_clock()
