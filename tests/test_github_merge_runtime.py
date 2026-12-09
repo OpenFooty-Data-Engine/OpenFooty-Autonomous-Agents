@@ -277,6 +277,47 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         merge_call = next(call for call in api.calls if call[0] == "PUT")
         self.assertEqual(merge_call[2]["sha"], HEAD)
 
+
+    def test_successful_merge_outcome_reports_fresh_revalidated_audit(self):
+        from types import SimpleNamespace
+
+        class FakeAPI:
+            def __init__(self):
+                self.calls = []
+
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                if method == "PUT":
+                    return ({"merged": True, "sha": "f" * 40}, {})
+                return ({}, {})
+
+        api = FakeAPI()
+        policy = make_policy(enabled=True, dry_run=False)
+        initial = SimpleNamespace(should_merge=True, audit_id="initial-audit")
+        fresh = SimpleNamespace(should_merge=True, audit_id="fresh-audit")
+        initial_json = json.dumps({"decision": {"audit_id": "initial-audit"}})
+        fresh_json = json.dumps({"decision": {"audit_id": "fresh-audit"}})
+        with (
+            patch("openfooty_agents.coordinator.github_merge_runtime.request_auditor_review"),
+            patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
+                  side_effect=[make_evidence(), make_evidence()]),
+            patch("openfooty_agents.coordinator.github_merge_runtime.evaluate_merge",
+                  side_effect=[initial, fresh]),
+            patch("openfooty_agents.coordinator.github_merge_runtime.serialize_merge_audit",
+                  side_effect=[initial_json, fresh_json]),
+            patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"),
+        ):
+            result = execute_gate(api, "owner/repo", 5, policy, True)
+
+        self.assertTrue(result["merged"])
+        self.assertEqual(result["decision"]["decision"]["audit_id"], "fresh-audit")
+        outcome = next(
+            call[2]["body"] for call in api.calls
+            if call[0] == "POST" and "body" in call[2]
+        )
+        self.assertIn("fresh-audit", outcome)
+        self.assertNotIn("initial-audit", outcome)
+
     def test_merge_api_failure_is_audited_without_retry_or_raw_error_text(self):
         class FakeAPI:
             def __init__(self):
