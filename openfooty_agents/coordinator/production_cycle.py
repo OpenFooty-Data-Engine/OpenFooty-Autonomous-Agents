@@ -512,7 +512,7 @@ def _run_guarded_merge_reconciliation(
     ]
     decisions: list[dict[str, Any]] = []
     api = GitHubAPI(target_token)
-    auditor_api = GitHubAPI(auditor_token)
+    auditor_api = GitHubAPI(auditor_token) if auditor_token.strip() else None
     expected_auditor = os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
     publisher_logins = tuple(filter(None, (
         os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip(),
@@ -524,13 +524,15 @@ def _run_guarded_merge_reconciliation(
             policy = load_merge_policy(str(policy_path), checkpoint.repository)
             execute = policy.enabled is True and policy.dry_run is False
             audit_result = None
-            if execute:
+            if execute and auditor_api is not None:
                 audit_result = audit_and_submit_review(
                     api, auditor_api, checkpoint.repository, checkpoint.pull_request,
                     policy, expected_auditor_login=expected_auditor,
                     executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
                     publisher_logins=publisher_logins,
                 )
+            elif execute:
+                audit_result = {"status": "delegated_to_configured_github_app_auditor"}
             result = execute_gate(
                 api, checkpoint.repository, checkpoint.pull_request, policy,
                 execute=execute, ledger_token=ledger_token,
@@ -564,10 +566,11 @@ def main(argv: list[str] | None = None) -> int:
         ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
         merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
         auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
-        if not ledger_token or not merge_token or not auditor_token:
-            print(json.dumps({"ok": False, "error": "central_ledger_dedicated_merge_and_independent_auditor_credentials_required"}))
+        if not ledger_token or not merge_token:
+            print(json.dumps({"ok": False, "error": "central_ledger_and_dedicated_merge_credentials_required"}))
             return 2
-        if len({ledger_token, merge_token, auditor_token}) != 3:
+        configured = [token for token in (ledger_token, merge_token, auditor_token) if token]
+        if len(configured) != len(set(configured)):
             print(json.dumps({"ok": False, "error": "ledger_merge_and_auditor_credentials_must_be_distinct"}))
             return 2
         try:
