@@ -36,6 +36,7 @@ from openfooty_agents.providers.code_patch_agent import generate_code_patch_prop
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.coordinator.github_merge_runtime import GitHubAPI, execute_gate, load_policy as load_merge_policy
+from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review
 from openfooty_agents.recon.scanner import scan_repository
 
 
@@ -492,11 +493,14 @@ def _run_guarded_merge_reconciliation(
     *,
     ledger_token: str,
     target_token: str,
+    auditor_token: str,
     policy_path: Path,
 ) -> list[dict[str, Any]]:
-    """Evaluate all retained PR checkpoints; merge only under explicit owner opt-in."""
+    """Audit PRs independently, then run the exact-head guarded merge gate."""
     if not target_token.strip():
         return [{"status": "skipped", "reason": "target_merge_credential_missing"}]
+    if not auditor_token.strip():
+        return [{"status": "skipped", "reason": "independent_auditor_credential_missing"}]
     try:
         snapshot = store.load().snapshot
     except Exception as exc:  # noqa: BLE001 - report only fixed exception class
@@ -508,11 +512,25 @@ def _run_guarded_merge_reconciliation(
     ]
     decisions: list[dict[str, Any]] = []
     api = GitHubAPI(target_token)
+    auditor_api = GitHubAPI(auditor_token)
+    expected_auditor = os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
+    publisher_logins = tuple(filter(None, (
+        os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip(),
+        "Cyber-Ghorst",
+    )))
     for task in candidates:
         try:
             checkpoint = decode_review_checkpoint(task.checkpoint)
             policy = load_merge_policy(str(policy_path), checkpoint.repository)
             execute = policy.enabled is True and policy.dry_run is False
+            audit_result = None
+            if execute:
+                audit_result = audit_and_submit_review(
+                    api, auditor_api, checkpoint.repository, checkpoint.pull_request,
+                    policy, expected_auditor_login=expected_auditor,
+                    executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
+                    publisher_logins=publisher_logins,
+                )
             result = execute_gate(
                 api, checkpoint.repository, checkpoint.pull_request, policy,
                 execute=execute, ledger_token=ledger_token,
@@ -524,6 +542,7 @@ def _run_guarded_merge_reconciliation(
                 "pull_request": checkpoint.pull_request,
                 "eligible": bool(decision.get("eligible")),
                 "merged": bool(result.get("merged")),
+                "autonomous_review": audit_result,
                 "audit_id": str(decision.get("audit_id", "")),
                 "reasons": list(decision.get("reasons", ())),
             })
@@ -545,12 +564,13 @@ def main(argv: list[str] | None = None) -> int:
         ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
         merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
         if not ledger_token or not merge_token:
-            print(json.dumps({"ok": False, "error": "central_ledger_and_dedicated_merge_credentials_required"}))
+            print(json.dumps({"ok": False, "error": "central_ledger_dedicated_merge_and_independent_auditor_credentials_required"}))
             return 2
         try:
             store = GitHubContentsLedgerStore(token=ledger_token)
             decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=ledger_token, target_token=merge_token,
+                auditor_token=auditor_token,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
             print(json.dumps({
@@ -599,6 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     publisher_token = os.environ.get("TARGET_REPOSITORY_PUBLISHER_TOKEN", "")
     secondary_publisher_token = os.environ.get("CYBER_GHORST_PUBLISHER_TOKEN", "").strip()
     merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
+    auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
     github_token = os.environ.get("GITHUB_TOKEN", "")
     policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
     if not policy_raw:
@@ -615,7 +636,7 @@ def main(argv: list[str] | None = None) -> int:
     configured_credentials = [
         token for token in (
             read_token, github_token, publisher_token,
-            secondary_publisher_token, merge_token,
+            secondary_publisher_token, merge_token, auditor_token,
         ) if token
     ]
     if len(configured_credentials) != len(set(configured_credentials)):
@@ -646,6 +667,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             merge_decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=github_token, target_token=merge_token,
+                auditor_token=auditor_token,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
             cycles.append({
