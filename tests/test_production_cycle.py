@@ -13,7 +13,7 @@ from openfooty_agents.coordinator.production_cycle import (
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
 )
-from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
 
 
@@ -127,6 +127,17 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         no_auditor["auditor_logins"] = []
         with self.assertRaises(RuntimeConfigurationError):
             load_runtime_policy(json.dumps(no_auditor))
+
+    def test_review_only_repository_has_no_execution_profile(self):
+        control_plane = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        self.assertEqual(REVIEW_ONLY_REPOSITORIES, frozenset({control_plane}))
+        self.assertTrue(REVIEW_ONLY_REPOSITORIES.issubset(ALLOWED_REPOSITORIES))
+        self.assertNotIn(control_plane, policy()["repositories"])
+
+        invalid = policy()
+        invalid["repositories"][control_plane] = invalid["repositories"][REPOSITORY]
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(invalid))
 
     def test_rejects_empty_required_checks_or_test_commands(self):
         for field in ("required_checks", "trusted_test_commands"):
@@ -916,8 +927,11 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
         store.assert_called_once_with(token="ledger-token")
         reader.assert_called_once_with("read-token")
         kwargs = reconcile.call_args.kwargs
-        self.assertEqual(kwargs["repositories"], (REPOSITORY,))
+        control_plane = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        expected_scope = tuple(sorted((REPOSITORY, control_plane)))
+        self.assertEqual(kwargs["repositories"], expected_scope)
         result = json.loads(output.getvalue())
+        self.assertEqual(result["repositories_scanned"], list(expected_scope))
         self.assertEqual(result["repair_tasks_queued"], ["repair-123"])
         self.assertFalse(result["provider_calls_made"])
         self.assertFalse(result["task_execution_started"])
