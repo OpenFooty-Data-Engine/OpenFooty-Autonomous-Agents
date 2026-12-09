@@ -563,7 +563,8 @@ def main(argv: list[str] | None = None) -> int:
     if arguments == ["--reconcile-merges-only"]:
         ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
         merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
-        if not ledger_token or not merge_token:
+        auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
+        if not ledger_token or not merge_token or not auditor_token:
             print(json.dumps({"ok": False, "error": "central_ledger_dedicated_merge_and_independent_auditor_credentials_required"}))
             return 2
         try:
