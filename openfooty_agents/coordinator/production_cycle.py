@@ -1092,12 +1092,6 @@ def main(argv: list[str] | None = None) -> int:
         ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
         read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "").strip()
         policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
-        if not policy_raw:
-            policy_path = Path(__file__).resolve().parents[2] / "config" / "runtime_policy.json"
-            try:
-                policy_raw = policy_path.read_text(encoding="utf-8")
-            except OSError:
-                policy_raw = ""
         if not ledger_token or not read_token or not policy_raw:
             print(json.dumps({"ok": False, "error": "ledger_read_and_runtime_policy_required"}))
             return 2
