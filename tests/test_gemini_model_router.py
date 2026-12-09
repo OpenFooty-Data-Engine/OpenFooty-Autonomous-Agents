@@ -136,6 +136,23 @@ class GeminiModelRouterTests(unittest.TestCase):
             )
             self.assertEqual((expiry - now).total_seconds(), 3600)
 
+    def test_all_allowlisted_models_cooling_down_returns_cooldown_not_daily_quota(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = QuotaLedger(Path(directory) / "quota.json")
+            now = datetime(2026, 12, 6, 20, 0, tzinfo=timezone.utc)
+            ledger.mark_temporarily_unavailable("gemini-3.8-flash", 45, now)
+            ledger.mark_temporarily_unavailable("gemini-3.6-flash", 90, now)
+            with self.assertRaises(ProviderError) as caught:
+                choose_gemini_model("engineering", {"gemini-3.8-flash", "gemini-3.6-flash"}, ledger, now)
+            self.assertEqual(caught.exception.kind, FailureKind.COOLDOWN)
+            self.assertEqual(caught.exception.retry_after_seconds, 45)
+            self.assertFalse(caught.exception.daily_quota_exhausted)
+
+    def test_no_configured_models_is_configuration_error(self):
+        with self.assertRaises(ProviderError) as caught:
+            choose_gemini_model("engineering", set())
+        self.assertEqual(caught.exception.kind, FailureKind.CONFIGURATION)
+
     def test_router_skips_exhausted_best_model(self):
         with tempfile.TemporaryDirectory() as directory:
             ledger = QuotaLedger(Path(directory) / "quota.json")
