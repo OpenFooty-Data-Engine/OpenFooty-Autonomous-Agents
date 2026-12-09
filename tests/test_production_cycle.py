@@ -156,6 +156,13 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED == 'true'", coordinator)
         self.assertIn("vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED != 'true'", monitor)
 
+    def test_review_repair_prefers_canonical_runtime_policy_variable(self):
+        workflow = Path(".github/workflows/auditor-repair-execution.yml").read_text(encoding="utf-8")
+        self.assertIn("vars.OPENFOOTY_RUNTIME_POLICY_JSON || secrets.OPENFOOTY_RUNTIME_POLICY_JSON", workflow)
+        self.assertNotIn("secrets.OPENFOOTY_RUNTIME_POLICY_JSON || vars.OPENFOOTY_RUNTIME_POLICY_JSON", workflow)
+        self.assertIn("vars.OPENFOOTY_REVIEW_REPAIR_ENABLED == 'true'", workflow)
+        self.assertIn("vars.OPENFOOTY_REVIEW_REPAIR_OWNER_APPROVED == 'true'", workflow)
+
     def test_rejects_unsafe_timeout_and_malformed_policy(self):
         invalid = policy()
         invalid["repositories"][REPOSITORY]["command_timeout_seconds"] = True
