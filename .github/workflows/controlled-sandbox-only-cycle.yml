@@ -70,7 +70,7 @@ jobs:
           import os
           from pathlib import Path
 
-          from openfooty_agents.coordinator.production_cycle import load_runtime_policy
+          from openfooty_agents.coordinator.production_cycle import load_runtime_policy, select_sandbox_settled_tasks
           from openfooty_agents.coordinator.scheduler import TaskStatus
           from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
           from openfooty_agents.providers.http_adapters import ProviderError, load_provider_config
@@ -125,11 +125,14 @@ jobs:
           ):
               raise SystemExit("Refusing run: expected preserved failed history, immutable issue-138 checkpoint, accepted sandbox tasks and at most one fresh queued task")
           approved_path = ("tests/test_agent_sandbox.py",)
-          for settled in stale_reviews + completed:
+          # The central ledger also tracks evidence-review tasks for this control-plane
+          # repository. They are not sandbox execution tasks and must not be subjected
+          # to the sandbox-only path/checkpoint contract below.
+          sandbox_settled = select_sandbox_settled_tasks(stale_reviews + completed, sandbox)
+          for settled in sandbox_settled:
               settled_paths = tuple(path for item in settled.work_items for path in item.paths)
               if (
                   not settled.task_id.startswith("issue-")
-                  or settled.repository != sandbox
                   or settled.role != "engineering"
                   or not settled.checkpoint
                   or settled_paths != approved_path
