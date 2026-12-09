@@ -49,6 +49,15 @@ class RepositoryCheckoutError(RuntimeError):
     """A safe failure while obtaining a read-only target checkout."""
 
 
+def select_sandbox_settled_tasks(tasks, sandbox_repository: str):
+    """Select only settled tasks belonging to the sandbox execution repository.
+
+    The shared ledger also stores evidence-review tasks for the control-plane
+    repository; those records must not be validated as sandbox work items.
+    """
+    return tuple(task for task in tasks if task.repository == sandbox_repository)
+
+
 def load_runtime_policy(raw: str) -> dict[str, Any]:
     """Parse owner-maintained policy; no task or model text can set test commands."""
     try:
