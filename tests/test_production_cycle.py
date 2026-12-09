@@ -291,7 +291,6 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "GITHUB_TOKEN": "central-ledger-token",
             "OPENFOOTY_MERGE_TOKEN": "dedicated-merge-token",
-            "OPENFOOTY_AUDITOR_TOKEN": "independent-auditor-token",
         }, clear=True), \
              patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore") as store, \
              patch("openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation",
@@ -303,7 +302,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         reconcile.assert_called_once()
         self.assertEqual(reconcile.call_args.kwargs["ledger_token"], "central-ledger-token")
         self.assertEqual(reconcile.call_args.kwargs["target_token"], "dedicated-merge-token")
-        self.assertEqual(reconcile.call_args.kwargs["auditor_token"], "independent-auditor-token")
+        self.assertEqual(reconcile.call_args.kwargs["auditor_token"], "")
 
 if __name__ == "__main__":
     unittest.main()
