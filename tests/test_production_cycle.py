@@ -8,7 +8,7 @@ from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
     _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
-    _run_guarded_merge_reconciliation, _summarize_coordinator_outcome,
+    _run_guarded_merge_reconciliation, _summarize_coordinator_outcome, main,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -268,6 +268,34 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertEqual(result.failure_kind, FailureKind.CONFIGURATION)
 
+
+    def test_checked_in_sandbox_policy_does_not_require_manual_owner_signoff(self):
+        parsed = load_runtime_policy(Path("config/runtime_policy.json").read_text(encoding="utf-8"))
+        sandbox = parsed["repositories"]["OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"]
+        self.assertFalse(sandbox["owner_signoff_required"])
+        self.assertEqual(sandbox["owner_logins"], [])
+        self.assertEqual(parsed["auditor_logins"], ["CyGhJa002"])
+
+    def test_merge_only_cli_runs_without_enabling_task_dispatch(self):
+        from unittest.mock import patch
+        from io import StringIO
+        import contextlib
+
+        output = StringIO()
+        with patch.dict("os.environ", {
+            "GITHUB_TOKEN": "central-ledger-token",
+            "OPENFOOTY_MERGE_TOKEN": "dedicated-merge-token",
+        }, clear=True), \
+             patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore") as store, \
+             patch("openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation",
+                   return_value=[{"merged": False, "eligible": False}]) as reconcile, \
+             contextlib.redirect_stdout(output):
+            code = main(["--reconcile-merges-only"])
+        self.assertEqual(code, 0)
+        self.assertIn("merge_reconciliation_only", output.getvalue())
+        reconcile.assert_called_once()
+        self.assertEqual(reconcile.call_args.kwargs["ledger_token"], "central-ledger-token")
+        self.assertEqual(reconcile.call_args.kwargs["target_token"], "dedicated-merge-token")
 
 if __name__ == "__main__":
     unittest.main()
