@@ -52,7 +52,7 @@
       ],
       "primary": {
         "provider": "gemini",
-        "model_family": "Nemotron"
+        "model_family": "Gemini Flash"
       },
       "fallbacks": [
         {
@@ -119,7 +119,7 @@
       ],
       "primary": {
         "provider": "gemini",
-        "model_family": "Nemotron"
+        "model_family": "Gemini Flash"
       },
       "fallbacks": [
         {
