@@ -65,6 +65,20 @@ class CodePatchAgentTests(unittest.TestCase):
         )
         self.assertIn("previous_patch_feedback", prompt)
         self.assertIn("correct unified-diff hunk line numbers", prompt)
+        semantic_feedback = (
+            "The previous patch did not meet the deterministic sandbox acceptance contract. "
+            "Re-read every acceptance criterion and the supplied test file; preserve the existing "
+            "readiness test byte-for-byte, add exactly one nested JSON round-trip test, and make "
+            "only the requested file change. Do not weaken or bypass any acceptance check."
+        )
+        semantic_prompt = build_patch_prompt(
+            title="Add a JSON round-trip test",
+            acceptance_criteria=["Add one focused test"],
+            allowed_paths=["tests/test_agent_sandbox.py"],
+            source_files={"tests/test_agent_sandbox.py": "import unittest\\n"},
+            repair_feedback=semantic_feedback,
+        )
+        self.assertIn(semantic_feedback, semantic_prompt)
         with self.assertRaisesRegex(ValueError, "not an approved fixed diagnostic"):
             build_patch_prompt(
                 title="Add a JSON round-trip test",
