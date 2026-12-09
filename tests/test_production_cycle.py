@@ -251,9 +251,11 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         }}, "merged": True}
         with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"), \
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
+             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}), \
              patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate:
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
+                auditor_token="independent-auditor-token",
                 policy_path=Path("config/merge_policy.json"),
             )
         self.assertTrue(result[0]["merged"])
