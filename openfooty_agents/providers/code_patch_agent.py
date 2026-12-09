@@ -185,7 +185,7 @@ def generate_code_patch_proposal(
             except ProviderError as exc:
                 if exc.kind in (FailureKind.REFUSAL, FailureKind.UNKNOWN):
                     raise
-                if exc.kind in (FailureKind.QUOTA_EXHAUSTED, FailureKind.TRANSIENT):
+                if exc.kind in (FailureKind.QUOTA_EXHAUSTED, FailureKind.TRANSIENT, FailureKind.COOLDOWN):
                     last_transient_error = exc
                 # Configuration, quota, transient and invalid-output failures may
                 # move to the next explicitly configured provider, never to an
