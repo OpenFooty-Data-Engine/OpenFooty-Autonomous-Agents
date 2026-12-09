@@ -7,6 +7,7 @@ credential-free isolated Docker worker.
 from __future__ import annotations
 
 import base64
+from dataclasses import replace
 from datetime import datetime, timezone
 import json
 import logging
@@ -534,8 +535,8 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                                 continue
                             if checkpoint.repository == repository and checkpoint.pull_request == number:
                                 matching.append(task)
-                    if matching:
-                        results.append({"repository": repository, "pull_request": number, "status": "already_registered"})
+                    if len(matching) > 1:
+                        results.append({"repository": repository, "pull_request": number, "status": "ambiguous_existing_checkpoints"})
                         continue
 
                     runs = api.get(f"{prefix}/actions/runs?head_sha={head}&event=pull_request&per_page=100")
@@ -625,17 +626,31 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                     def add_candidate(snapshot):
                         from openfooty_agents.coordinator.ledger import LedgerSnapshot
                         for prior in snapshot.tasks:
-                            if prior.task_id == task_id:
-                                if prior.checkpoint == checkpoint:
-                                    return snapshot, False
-                                raise ValueError("External review task ID already exists with different evidence")
+                            same_task_id = prior.task_id == task_id
+                            same_pr_checkpoint = False
                             if prior.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) and prior.checkpoint:
                                 try:
                                     prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
+                                    same_pr_checkpoint = (
+                                        prior_checkpoint.repository == repository
+                                        and prior_checkpoint.pull_request == number
+                                    )
                                 except ValueError:
-                                    continue
-                                if prior_checkpoint.repository == repository and prior_checkpoint.pull_request == number:
-                                    return snapshot, False
+                                    pass
+                            if not (same_task_id or same_pr_checkpoint):
+                                continue
+                            if prior.checkpoint == checkpoint:
+                                return snapshot, False
+                            if not same_pr_checkpoint:
+                                raise ValueError("External review task ID already exists with different evidence")
+                            refreshed = replace(
+                                prior, checkpoint=checkpoint,
+                                status=TaskStatus.AWAITING_REVIEW,
+                                owner=None, last_error="",
+                            )
+                            tasks = tuple(refreshed if item.task_id == prior.task_id else item
+                                          for item in snapshot.tasks)
+                            return LedgerSnapshot(tasks, snapshot.claims), True
                         return LedgerSnapshot(snapshot.tasks + (task,), snapshot.claims), True
                     _, registered, _ = mutate_snapshot(store, add_candidate)
                     results.append({
