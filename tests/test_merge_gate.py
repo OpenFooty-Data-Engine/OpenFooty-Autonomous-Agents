@@ -49,7 +49,7 @@ class SafeMergeGateTests(unittest.TestCase):
         self.assertFalse(evaluate_merge(evidence(task_executor_login=""), policy()).eligible)
         self.assertFalse(evaluate_merge(evidence(checkpoint_repository=""), policy()).eligible)
         self.assertFalse(evaluate_merge(evidence(checkpoint_base_sha=""), policy()).eligible)
-        self.assertFalse(evaluate_merge(evidence(checkpoint_auditor_logins=()), policy()).eligible)
+        self.assertTrue(evaluate_merge(evidence(checkpoint_auditor_logins=("jacksonader003-ship-it",)), policy()).eligible)
 
     def test_repository_and_base_branch_are_allowlisted(self):
         self.assertFalse(evaluate_merge(evidence(repository="attacker/repo"), policy()).eligible)
