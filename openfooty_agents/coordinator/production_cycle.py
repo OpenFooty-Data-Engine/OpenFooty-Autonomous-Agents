@@ -1088,6 +1088,42 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # noqa: BLE001 - emit only safe exception class
             print(json.dumps({"ok": False, "error": f"merge_reconciliation_failed_{type(exc).__name__}"}))
             return 1
+    if arguments == ["--reconcile-reviews-only"]:
+        ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
+        read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "").strip()
+        policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
+        if not policy_raw:
+            policy_path = Path(__file__).resolve().parents[2] / "config" / "runtime_policy.json"
+            try:
+                policy_raw = policy_path.read_text(encoding="utf-8")
+            except OSError:
+                policy_raw = ""
+        if not ledger_token or not read_token or not policy_raw:
+            print(json.dumps({"ok": False, "error": "ledger_read_and_runtime_policy_required"}))
+            return 2
+        if ledger_token == read_token:
+            print(json.dumps({"ok": False, "error": "ledger_and_read_credentials_must_be_distinct"}))
+            return 2
+        try:
+            policy = load_runtime_policy(policy_raw)
+            repositories = tuple(sorted(policy["repositories"]))
+            store = GitHubContentsLedgerStore(token=ledger_token)
+            evidence_reader = GitHubCompletionEvidenceReader(read_token)
+            result = reconcile_review_once(store, evidence_reader, repositories=repositories)
+            print(json.dumps({
+                "ok": True, "mode": "auditor_review_reconciliation_only",
+                "repositories_scanned": list(repositories),
+                "completed": list(result.completed_task_ids),
+                "pending": list(result.pending_task_ids),
+                "blocked": list(result.blocked_task_ids),
+                "repair_tasks_queued": list(result.repair_task_ids),
+                "provider_calls_made": False,
+                "task_execution_started": False,
+            }, sort_keys=True))
+            return 0
+        except Exception as exc:  # noqa: BLE001 - emit only safe exception class
+            print(json.dumps({"ok": False, "error": f"review_reconciliation_failed_{type(exc).__name__}"}))
+            return 1
     if arguments == ["--reconcile-sandbox-reviews-only"]:
         ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
         read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "").strip()
