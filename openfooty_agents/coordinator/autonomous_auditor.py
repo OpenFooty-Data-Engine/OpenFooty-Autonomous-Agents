@@ -6,8 +6,10 @@ the guarded merge gate remains the final authority.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
+from urllib.parse import quote
 
 from openfooty_agents.coordinator.merge_gate import MergePolicy, _is_high_risk
 from openfooty_agents.providers.http_adapters import ProviderError, generate_with_fallback
@@ -76,7 +78,7 @@ def _parse_review(raw: str) -> dict:
     return {"decision": decision, "summary": value["summary"].strip(), "findings": normalized}
 
 
-def _prompt(pr: dict, files: list[dict], head_sha: str) -> str:
+def _prompt(pr: dict, files: list[dict], head_sha: str, file_contexts: list[dict] | None = None) -> str:
     changed = []
     total = 0
     if not files or len(files) > 40:
@@ -98,6 +100,7 @@ def _prompt(pr: dict, files: list[dict], head_sha: str) -> str:
         "description": (pr.get("body") or "")[:6000],
         "head_sha": head_sha,
         "changes": changed,
+        "current_file_context": file_contexts or [],
     }
     return (
         "You are the independent security and code-quality auditor for this pull request. "
@@ -106,6 +109,12 @@ def _prompt(pr: dict, files: list[dict], head_sha: str) -> str:
         "Look for correctness defects, security vulnerabilities, permission/secret exposure, "
         "unsafe workflow changes, data loss, missing error handling, race conditions, test gaps, "
         "and violations of the described task scope. Do not assume CI passing proves correctness. "
+        "You are given the complete current contents of changed text files where available, in addition "
+        "to each diff. Use the full current file to verify whether a suspected defect is already handled "
+        "elsewhere, whether a setting is defined in another section, and whether the cited line is correct. "
+        "Never report a defect that is contradicted by the supplied current file. Findings must still "
+        "refer to a changed line in the diff; use surrounding current-file context to validate behavior. "
+        "If a current file is marked deleted, review its removal using the diff. "
         "Return exactly one JSON object matching the provided schema. Approve only when you find "
         "no actionable defects. If uncertain, request_changes and explain the concrete uncertainty. "
         "For each finding provide its exact changed file path and a positive line number. "
@@ -113,6 +122,38 @@ def _prompt(pr: dict, files: list[dict], head_sha: str) -> str:
         + json.dumps(payload, ensure_ascii=False, sort_keys=True)
     )
 
+
+
+
+def _fetch_current_file_context(read_api, repository: str, files: list[dict], head_sha: str) -> list[dict]:
+    """Fetch bounded complete current-file contents so findings can be checked in context."""
+    owner, name = repository.split("/", 1)
+    contexts = []
+    total_bytes = 0
+    for item in files:
+        filename = item["filename"]
+        if item.get("status") == "removed":
+            contexts.append({"path": filename, "status": "deleted"})
+            continue
+        encoded_path = quote(filename, safe="/")
+        response = read_api.get(
+            f"/repos/{owner}/{name}/contents/{encoded_path}?ref={head_sha}"
+        )
+        if not isinstance(response, dict) or response.get("encoding") != "base64":
+            raise ValueError("auditor_current_file_context_unavailable")
+        raw = response.get("content")
+        if not isinstance(raw, str):
+            raise ValueError("auditor_current_file_context_unavailable")
+        try:
+            content = base64.b64decode(raw, validate=False).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            raise ValueError("auditor_current_file_context_not_utf8") from None
+        size = len(content.encode("utf-8"))
+        if size > 32_000 or total_bytes + size > 96_000:
+            raise ValueError("auditor_current_file_context_exceeds_review_budget")
+        total_bytes += size
+        contexts.append({"path": filename, "status": "present", "content": content})
+    return contexts
 
 
 def _safe_provider_failure(provider: str, exc: Exception) -> str:
@@ -194,7 +235,8 @@ def audit_and_submit_review(
         latest = max(current, key=lambda item: item.get("submitted_at") or "")
         return {"status": "already_reviewed", "decision": latest["state"].lower(), "head_sha": head_sha}
     files = read_api.pages(f"/repos/{owner}/{name}/pulls/{number}/files?per_page=100")
-    prompt = _prompt(pr, files, head_sha)
+    file_contexts = _fetch_current_file_context(read_api, repository, files, head_sha)
+    prompt = _prompt(pr, files, head_sha, file_contexts)
     providers = providers_for_role(Role.AUDITOR)
     high_risk = _is_high_risk(tuple(item["filename"] for item in files), policy)
     if high_risk:
