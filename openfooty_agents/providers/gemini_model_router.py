@@ -47,9 +47,11 @@ TASK_MODEL_ORDER: dict[str, tuple[str, ...]] = {
         "gemma-4-31b-it", "gemma-4-26b-a4b-it",
         "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
     ),
+    # Evidence reviews request Gemini's constrained JSON response schema.
+    # Gemma 4 is excluded here because its HTTP 400 schema/configuration
+    # failure must not block the remaining allowlisted Gemini text models.
     "evidence_review": (
         "gemini-3.8-flash", "gemini-3.6-flash",
-        "gemma-4-31b-it", "gemma-4-26b-a4b-it",
         "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
     ),
     "research": (
