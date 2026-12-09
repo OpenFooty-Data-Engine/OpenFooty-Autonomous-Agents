@@ -19,8 +19,8 @@ _API_ROOT = "https://api.github.com"
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
 _REVIEW_FINDING_LINE = re.compile(
-    r"^\\s*-\\s*\\[(?:critical|high|medium|low)\\]\\s+"
-    r"([A-Za-z0-9_./-]+)(?::[0-9]+)?\\s+[—–-]\\s+(.+?)\\s*$",
+    r"^\s*-\s*\[(?:critical|high|medium|low)\]\s+"
+    r"([A-Za-z0-9_./-]+)(?::[0-9]+)?\s+[—–-]\s+(.+?)\s*$",
     re.IGNORECASE,
 )
 
