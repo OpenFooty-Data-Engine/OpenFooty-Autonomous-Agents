@@ -498,49 +498,51 @@ class ProductionExecutor:
                             1020, repository_policy["command_timeout_seconds"] + 30,
                         ),
                     )
-                    if not execution.success:
-                        diagnostic = _isolated_execution_diagnostic(execution)
-                        logging.getLogger(__name__).info(
-                            "OPENFOOTY_ISOLATED_EXECUTION_DIAGNOSTIC %s",
-                            json.dumps(diagnostic, sort_keys=True),
-                        )
-                        repair_feedback = _patch_repair_feedback(execution)
-                        if proposal_attempt == 0 and repair_feedback:
-                            continue
-                        return ExecutionOutcome(
-                            False, FailureKind.INVALID_OUTPUT,
-                            "Isolated patch validation or trusted tests did not pass",
-                        )
+                    if execution.success:
+                        changed_files = {}
+                        for relative in execution.changed_paths:
+                            path = checkout.joinpath(*relative.split("/"))
+                            if path.is_symlink() or not path.is_file():
+                                return ExecutionOutcome(
+                                    False, FailureKind.PERMISSION,
+                                    "Validated patch produced a non-regular file",
+                                )
+                            changed_files[relative] = path.read_text(encoding="utf-8")
 
-                    changed_files = {}
-                    for relative in execution.changed_paths:
-                        path = checkout.joinpath(*relative.split("/"))
-                        if path.is_symlink() or not path.is_file():
-                            return ExecutionOutcome(
-                                False, FailureKind.PERMISSION,
-                                "Validated patch produced a non-regular file",
+                        if not _validate_sandbox_acceptance_patch(task, source_files, changed_files):
+                            logging.getLogger(__name__).info(
+                                "OPENFOOTY_PATCH_SEMANTIC_VALIDATION_REJECTED %s",
+                                json.dumps({
+                                    "event": "patch_semantic_validation_rejected",
+                                    "attempt": proposal_attempt + 1,
+                                    "changed_paths": sorted(changed_files),
+                                }, sort_keys=True),
                             )
-                        changed_files[relative] = path.read_text(encoding="utf-8")
+                            if proposal_attempt == 0 and task.repository == SANDBOX_PROFILE.repository:
+                                repair_feedback = _SANDBOX_SEMANTIC_REPAIR_FEEDBACK
+                                continue
+                            return ExecutionOutcome(
+                                False, FailureKind.INVALID_OUTPUT,
+                                "Patch did not satisfy the deterministic sandbox acceptance criteria",
+                            )
+                        # Only a fully validated successful execution may leave
+                        # the retry loop through this break.
+                        break
 
-                    if not _validate_sandbox_acceptance_patch(task, source_files, changed_files):
-                        logging.getLogger(__name__).info(
-                            "OPENFOOTY_PATCH_SEMANTIC_VALIDATION_REJECTED %s",
-                            json.dumps({
-                                "event": "patch_semantic_validation_rejected",
-                                "attempt": proposal_attempt + 1,
-                                "changed_paths": sorted(changed_files),
-                            }, sort_keys=True),
-                        )
-                        if proposal_attempt == 0 and task.repository == SANDBOX_PROFILE.repository:
-                            repair_feedback = _SANDBOX_SEMANTIC_REPAIR_FEEDBACK
-                            continue
-                        return ExecutionOutcome(
-                            False, FailureKind.INVALID_OUTPUT,
-                            "Patch did not satisfy the deterministic sandbox acceptance criteria",
-                        )
-                    break
+                    diagnostic = _isolated_execution_diagnostic(execution)
+                    logging.getLogger(__name__).info(
+                        "OPENFOOTY_ISOLATED_EXECUTION_DIAGNOSTIC %s",
+                        json.dumps(diagnostic, sort_keys=True),
+                    )
+                    repair_feedback = _patch_repair_feedback(execution)
+                    if proposal_attempt == 0 and repair_feedback:
+                        continue
+                    return ExecutionOutcome(
+                        False, FailureKind.INVALID_OUTPUT,
+                        "Isolated patch validation or trusted tests did not pass",
+                    )
 
-                if execution is None or not execution.success or proposal is None or checkout is None:
+                if execution is None or proposal is None or checkout is None:
                     return ExecutionOutcome(
                         False, FailureKind.INVALID_OUTPUT,
                         "Isolated patch validation or trusted tests did not pass",
