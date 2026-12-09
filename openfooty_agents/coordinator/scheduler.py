@@ -204,7 +204,7 @@ def apply_failure(task: Task, failure: FailureKind | str, reason: str = "") -> T
         # No provider request was made and no task attempt was consumed.
         return replace(
             task, status=TaskStatus.QUEUED, owner=None,
-            last_error="All configured free models are temporarily cooling down",
+            last_error="A configured provider or GitHub API is temporarily rate limited or cooling down",
         )
     if kind in (FailureKind.TRANSIENT, FailureKind.INVALID_OUTPUT):
         attempts = task.attempts + 1
