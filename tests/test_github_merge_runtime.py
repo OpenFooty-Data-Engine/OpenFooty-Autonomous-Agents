@@ -82,6 +82,27 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertEqual(api.calls[0][0], "POST")
         self.assertEqual(api.calls[0][2], {"reviewers": ["auditor"]})
 
+    def test_bot_auditor_is_not_requested_but_remains_an_eligible_identity(self):
+        class RequestAPI:
+            def __init__(self):
+                self.calls = []
+            def get(self, path):
+                return {"user": {"login": "publisher"}, "requested_reviewers": [], "head": {"sha": HEAD}}
+            def pages(self, path):
+                return []
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                return ({}, {})
+
+        api = RequestAPI()
+        with patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor"}):
+            requested = request_auditor_review(
+                api, "owner/repo", 5,
+                make_policy(auditor_logins=("openfooty-independent-auditor[bot]", "CyGhJa002", "executor")),
+            )
+        self.assertEqual(requested, ("CyGhJa002",))
+        self.assertEqual(api.calls[0][2], {"reviewers": ["CyGhJa002"]})
+
     def test_non_execute_invocation_is_always_dry_run(self):
         policy = make_policy(enabled=True, dry_run=False)
         fake_api = object()
