@@ -177,7 +177,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
                   return_value=make_evidence()) as collect,
             patch("openfooty_agents.coordinator.github_merge_runtime.evaluate_merge",
-                  return_value=__import__("types").SimpleNamespace(should_merge=True)),
+                  return_value=__import__("types").SimpleNamespace(should_merge=True, audit_id="audit-fallback")),
             patch("openfooty_agents.coordinator.github_merge_runtime.serialize_merge_audit",
                   return_value=audit_json),
             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"),
