@@ -191,17 +191,18 @@ def audit_and_submit_review(
             model_reviews.append((provider, model, review))
     else:
         model, review, selected_provider = None, None, None
-        last_error = None
+        failures = []
         for provider in providers:
             try:
                 model, review = _model_review(prompt, provider)
                 selected_provider = provider
                 break
             except Exception as exc:  # noqa: BLE001 - do not expose provider payloads
-                last_error = type(exc).__name__
+                failure_class = type(exc).__name__.casefold()
+                failures.append(provider + "_" + failure_class)
         if review is None or selected_provider is None:
-            failure_class = (last_error or "unknown").casefold()
-            raise ValueError("auditor_model_unavailable_" + failure_class)
+            failure_code = "_".join(failures) if failures else "unknown"
+            raise ValueError("auditor_model_unavailable_" + failure_code)
         model_reviews = [(selected_provider, model, review)]
     findings = []
     for provider, model, review in model_reviews:
