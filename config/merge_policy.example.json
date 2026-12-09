@@ -22,7 +22,8 @@
     ]
   },
   "auditor_logins": [
-    "REPLACE_WITH_INDEPENDENT_AUDITOR"
+    "openfooty-independent-auditor[bot]",
+    "CyGhJa002"
   ],
   "owner_logins": [],
   "merge_method": "squash",
