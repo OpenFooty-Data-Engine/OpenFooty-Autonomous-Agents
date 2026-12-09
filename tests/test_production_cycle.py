@@ -429,5 +429,29 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(store.snapshot.tasks, ())
 
 
+
+    def test_merge_only_cli_rejects_executor_identity_that_disagrees_with_publisher_token(self):
+        from unittest.mock import patch
+        from io import StringIO
+        import contextlib
+
+        output = StringIO()
+        with patch.dict("os.environ", {
+            "GITHUB_TOKEN": "central-ledger-token",
+            "OPENFOOTY_MERGE_TOKEN": "dedicated-merge-token",
+            "OPENFOOTY_AUDITOR_TOKEN": "dedicated-auditor-token",
+            "TARGET_REPOSITORY_PUBLISHER_TOKEN": "dedicated-publisher-token",
+            "OPENFOOTY_TASK_EXECUTOR_LOGIN": "stale-login",
+        }, clear=True), \\
+             patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api, \\
+             patch("openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation") as reconcile, \\
+             contextlib.redirect_stdout(output):
+            api.return_value.get.return_value = {"login": "actual-publisher"}
+            code = main(["--reconcile-merges-only"])
+        self.assertEqual(code, 2)
+        self.assertIn("configured_executor_login_does_not_match_publisher_credential", output.getvalue())
+        reconcile.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
