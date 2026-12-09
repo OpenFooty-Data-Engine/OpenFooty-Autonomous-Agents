@@ -52,6 +52,11 @@ class SafeMergeGateTests(unittest.TestCase):
         self.assertFalse(evaluate_merge(evidence(checkpoint_base_sha=""), policy()).eligible)
         self.assertTrue(evaluate_merge(evidence(checkpoint_auditor_logins=("jacksonader003-ship-it",)), policy()).eligible)
 
+    def test_missing_live_base_fails_closed(self):
+        decision = evaluate_merge(evidence(live_base_sha=""), policy())
+        self.assertFalse(decision.eligible)
+        self.assertIn("PR base SHA does not match live base branch head", decision.reasons)
+
     def test_stale_pr_base_is_rejected_even_when_checkpoint_and_tests_match_that_old_base(self):
         stale = evidence(live_base_sha="a" * 40)
         decision = evaluate_merge(stale, policy())
