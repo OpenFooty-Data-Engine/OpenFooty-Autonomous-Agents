@@ -3,6 +3,8 @@ from unittest.mock import patch
 
 from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review, _parse_review
 from openfooty_agents.coordinator.merge_gate import MergePolicy
+from openfooty_agents.providers.http_adapters import ProviderError
+from openfooty_agents.providers.routing import FailureKind
 
 
 HEAD = "a" * 40
@@ -158,6 +160,49 @@ class AutonomousAuditorTests(unittest.TestCase):
                     expected_auditor_login="CyGhJa002", executor_login="task-publisher",
                 )
         model.assert_not_called()
+
+
+    def test_high_risk_provider_failure_is_normalized_without_raw_error(self):
+        read_api = FakeAPI(
+            login="merge-actor",
+            files=[{"filename": ".github/workflows/release.yml", "patch": "@@ -1 +1 @@\\n-old\\n+new"}],
+        )
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=ProviderError("cloudflare", FailureKind.QUOTA_EXHAUSTED, 429),
+        ):
+            with self.assertRaisesRegex(
+                ValueError, "^auditor_provider_unavailable_cloudflare_quota_exhausted_429$"
+            ) as caught:
+                audit_and_submit_review(
+                    read_api, FakeAPI(), "owner/repo", 7, policy(),
+                    expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                )
+        self.assertNotIn("private provider payload", str(caught.exception))
+
+    def test_low_risk_provider_failures_are_normalized_without_raw_errors(self):
+        read_api = FakeAPI(login="merge-actor")
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[
+                ProviderError("cloudflare", FailureKind.QUOTA_EXHAUSTED, 429),
+                ProviderError("gemini", FailureKind.PERMISSION, 403),
+            ],
+        ):
+            with self.assertRaisesRegex(
+                ValueError, "^auditor_model_unavailable_cloudflare_quota_exhausted_429_gemini_permission_403$"
+            ) as caught:
+                audit_and_submit_review(
+                    read_api, FakeAPI(), "owner/repo", 7, policy(),
+                    expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                )
+        self.assertNotIn("private", str(caught.exception))
 
 
 if __name__ == "__main__":
