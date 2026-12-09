@@ -296,12 +296,22 @@ def choose_gemini_model(
     if preferred_model and preferred_model in order:
         ordered.remove(preferred_model)
         ordered.insert(0, preferred_model)
+    cooling_until = []
+    current = now or datetime.now(timezone.utc)
     for rank, model in enumerate(ordered):
         if model not in allowed:
             continue
-        if ledger is not None and ledger.unavailable_until(model, now):
+        unavailable = ledger.unavailable_until(model, now) if ledger is not None else None
+        if unavailable is not None:
+            cooling_until.append(unavailable)
             continue
         return ModelChoice(model=model, task=task, rank=rank)
+    if cooling_until:
+        next_available = min(cooling_until)
+        retry_after = max(0.0, (next_available - current).total_seconds())
+        raise ProviderError("gemini", FailureKind.COOLDOWN, retry_after_seconds=retry_after)
+    if not allowed:
+        raise ProviderError("gemini", FailureKind.CONFIGURATION)
     raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
 
 
