@@ -417,6 +417,24 @@ class DispatchOnceTests(unittest.TestCase):
             "Model proposal did not satisfy the strict patch contract",
         )
 
+    def test_sandbox_semantic_and_source_validation_diagnostics_are_preserved(self):
+        messages = (
+            "Patch did not satisfy the deterministic sandbox acceptance criteria after bounded repair attempts",
+            "A scoped source file is not a bounded regular text file",
+        )
+        for message in messages:
+            with self.subTest(message=message):
+                store = MemoryStore(LedgerSnapshot((queued_task(),)))
+                result = dispatch_once(
+                    store,
+                    lambda task, message=message: ExecutionOutcome(
+                        False, FailureKind.INVALID_OUTPUT, message,
+                    ),
+                    owner="worker-a", now=NOW, clock=lambda: NOW,
+                )
+                self.assertEqual(result.status, "queued")
+                self.assertEqual(store.snapshot.tasks[0].last_error, message)
+
     def test_safe_patch_contract_diagnostic_is_preserved(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
         message = "Model proposal rejected by patch contract: Model response must be one JSON object"
