@@ -329,6 +329,18 @@ def reconcile_review_once(
                 changed = True
                 continue
 
+            if getattr(evidence, "published_tree_sha", None) != checkpoint.tested_tree_sha:
+                tasks[task.task_id] = replace(
+                    task, status=TaskStatus.BLOCKED, owner=None,
+                    last_error=(
+                        "Published PR tree does not match the tested review checkpoint; "
+                        "operator reconciliation required"
+                    ),
+                )
+                blocked.append(task.task_id)
+                changed = True
+                continue
+
             if not _evidence_matches_checkpoint(evidence, checkpoint):
                 # A merged PR is terminal: missing or mismatched exact-head
                 # evidence cannot be repaired by waiting for a future review.
