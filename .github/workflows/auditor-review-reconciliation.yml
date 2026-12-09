@@ -34,5 +34,5 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
-          OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
+          OPENFOOTY_RUNTIME_POLICY_JSON: ${{ secrets.OPENFOOTY_RUNTIME_POLICY_JSON || vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
         run: python -m openfooty_agents.coordinator.production_cycle --reconcile-reviews-only
