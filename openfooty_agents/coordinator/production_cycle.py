@@ -23,8 +23,8 @@ from openfooty_agents.policies.access_policy import (
 )
 from openfooty_agents.coordinator.review import ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint
 from openfooty_agents.coordinator.runtime import run_cycle
-from openfooty_agents.coordinator.ledger import recover_expired_claims
-from openfooty_agents.coordinator.scheduler import TaskStatus, select_ready_tasks
+from openfooty_agents.coordinator.ledger import mutate_snapshot, recover_expired_claims
+from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, select_ready_tasks
 from openfooty_agents.coordinator.worker import ExecutionOutcome
 from openfooty_agents.execution.isolated_worker import run_isolated_patch
 from openfooty_agents.integrations.github_completion import GitHubCompletionEvidenceReader
@@ -488,6 +488,171 @@ def _summarize_coordinator_outcome(snapshot, cycles: list[dict[str, Any]], attem
     return "idle"
 
 
+
+def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Path) -> list[dict[str, Any]]:
+    """Create ledger checkpoints only from independently verifiable exact-head GitHub evidence.
+
+    This is a review-only intake path: it never queues work for an execution agent.
+    A candidate must be open, non-draft, based on an allowed branch, have a
+    completed PR workflow tied to the current base SHA, and have every required
+    check successful on the exact head. High-risk PRs additionally require a
+    complete check inventory before registration.
+    """
+    raw_policy = json.loads(Path(policy_path).read_text(encoding="utf-8"))
+    repositories = tuple(raw_policy.get("review_intake_repositories", ()))
+    if not repositories:
+        return []
+    results: list[dict[str, Any]] = []
+    for repository in repositories:
+        try:
+            policy = load_merge_policy(str(policy_path), repository)
+            owner, name = repository.split("/", 1)
+            prefix = f"/repos/{owner}/{name}"
+            pull_requests = api.pages(f"{prefix}/pulls?state=open&base=main&per_page=100")
+            for listed in pull_requests:
+                number = listed.get("number")
+                if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+                    continue
+                try:
+                    pr = api.get(f"{prefix}/pulls/{number}")
+                    if (pr.get("state") != "open" or pr.get("draft") is True
+                        or pr.get("merged") is True or (pr.get("base") or {}).get("ref") != "main"
+                        or (pr.get("mergeable") is False)):
+                        continue
+                    head = (pr.get("head") or {}).get("sha", "")
+                    base = (pr.get("base") or {}).get("sha", "")
+                    if (not isinstance(head, str) or len(head) != 40
+                        or not isinstance(base, str) or len(base) != 40):
+                        continue
+                    existing = store.load().snapshot
+                    matching = []
+                    for task in existing.tasks:
+                        if task.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) and task.checkpoint:
+                            try:
+                                checkpoint = decode_review_checkpoint(task.checkpoint)
+                            except ValueError:
+                                continue
+                            if checkpoint.repository == repository and checkpoint.pull_request == number:
+                                matching.append(task)
+                    if matching:
+                        results.append({"repository": repository, "pull_request": number, "status": "already_registered"})
+                        continue
+
+                    runs = api.get(f"{prefix}/actions/runs?head_sha={head}&event=pull_request&per_page=100")
+                    matching_base = any(
+                        run.get("head_sha") == head
+                        and any((item.get("base") or {}).get("sha") == base for item in run.get("pull_requests", []))
+                        for run in runs.get("workflow_runs", [])
+                    )
+                    if not matching_base:
+                        results.append({"repository": repository, "pull_request": number, "status": "waiting_for_base_bound_workflow"})
+                        continue
+
+                    check_data = api.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
+                    raw_checks = check_data.get("check_runs", [])
+                    if (not isinstance(raw_checks, list) or not isinstance(check_data.get("total_count"), int)
+                        or check_data["total_count"] != len(raw_checks)):
+                        results.append({"repository": repository, "pull_request": number, "status": "incomplete_check_inventory"})
+                        continue
+                    latest_checks = {}
+                    for item in sorted(
+                        (item for item in raw_checks if isinstance(item, dict)),
+                        key=lambda item: item.get("completed_at") or item.get("started_at") or item.get("created_at") or "",
+                        reverse=True,
+                    ):
+                        latest_checks.setdefault(item.get("name", ""), item)
+                    if any(
+                        name not in latest_checks
+                        or latest_checks[name].get("head_sha") != head
+                        or latest_checks[name].get("status") != "completed"
+                        or latest_checks[name].get("conclusion") != "success"
+                        for name in policy.required_checks
+                    ):
+                        results.append({"repository": repository, "pull_request": number, "status": "required_checks_pending_or_failed"})
+                        continue
+
+                    changed = api.pages(f"{prefix}/pulls/{number}/files?per_page=100")
+                    paths = tuple(item.get("filename", "") for item in changed if isinstance(item.get("filename"), str))
+                    if not paths or len(paths) != len(set(paths)):
+                        results.append({"repository": repository, "pull_request": number, "status": "invalid_changed_file_inventory"})
+                        continue
+                    tree = api.get(f"{prefix}/commits/{head}").get("commit", {}).get("tree", {}).get("sha", "")
+                    if not isinstance(tree, str) or len(tree) != 40:
+                        results.append({"repository": repository, "pull_request": number, "status": "missing_head_tree"})
+                        continue
+                    from openfooty_agents.coordinator.merge_gate import _is_high_risk
+                    if _is_high_risk(paths, policy) and any(
+                        item.get("head_sha") != head or item.get("status") != "completed"
+                        or item.get("conclusion") not in {"success", "skipped"}
+                        for item in latest_checks.values()
+                    ):
+                        results.append({"repository": repository, "pull_request": number, "status": "high_risk_checks_not_all_terminal"})
+                        continue
+
+                    checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+                        repository=repository, pull_request=number,
+                        tested_base_sha=base, tested_tree_sha=tree,
+                        required_checks=tuple(policy.required_checks),
+                        auditor_logins=tuple(policy.auditor_logins),
+                    ))
+                    task_id = f"external-pr-review-{name.lower()}-{number}"
+                    task = Task(
+                        task_id=task_id, repository=repository,
+                        title=f"Independent review and guarded merge for PR #{number}",
+                        priority=1,
+                        work_items=(WorkItem(
+                            item_id=f"review-pr-{number}",
+                            title=f"Review exact GitHub PR snapshot #{number}",
+                            paths=paths,
+                            acceptance_criteria=(
+                                "Review only the exact PR head and base recorded in the checkpoint",
+                                "Require every configured check to pass on the exact PR head",
+                                "Require an independent auditor approval on the exact PR head",
+                                "Resolve all review threads before any merge",
+                                "Never execute agent work or change production dispatch",
+                            ),
+                        ),),
+                        acceptance_criteria=(
+                            "This is a review-only ledger record created from live GitHub evidence",
+                            "The exact PR head tree and base SHA must remain unchanged",
+                            "The guarded merge gate is the only component permitted to merge",
+                        ),
+                        status=TaskStatus.AWAITING_REVIEW,
+                        checkpoint=checkpoint,
+                        role="evidence_review",
+                        max_attempts=1,
+                    )
+                    def add_candidate(snapshot):
+                        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+                        for prior in snapshot.tasks:
+                            if prior.task_id == task_id:
+                                if prior.checkpoint == checkpoint:
+                                    return snapshot, False
+                                raise ValueError("External review task ID already exists with different evidence")
+                            if prior.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) and prior.checkpoint:
+                                try:
+                                    prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
+                                except ValueError:
+                                    continue
+                                if prior_checkpoint.repository == repository and prior_checkpoint.pull_request == number:
+                                    return snapshot, False
+                        return LedgerSnapshot(snapshot.tasks + (task,), snapshot.claims), True
+                    _, registered, _ = mutate_snapshot(store, add_candidate)
+                    results.append({
+                        "repository": repository, "pull_request": number,
+                        "status": "registered_for_independent_review" if registered else "already_registered",
+                        "task_id": task_id,
+                    })
+                except Exception as exc:
+                    results.append({
+                        "repository": repository, "pull_request": number,
+                        "status": "registration_blocked", "reason": type(exc).__name__,
+                    })
+        except Exception as exc:
+            results.append({"repository": repository, "status": "repository_intake_blocked", "reason": type(exc).__name__})
+    return results
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -503,12 +668,14 @@ def _run_guarded_merge_reconciliation(
         snapshot = store.load().snapshot
     except Exception as exc:  # noqa: BLE001 - report only fixed exception class
         return [{"status": "blocked", "reason": f"ledger_read_{type(exc).__name__}"}]
+    intake = _register_external_review_candidates(store, GitHubAPI(target_token), policy_path)
+    snapshot = store.load().snapshot
     candidates = [
         task for task in snapshot.tasks
         if task.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED)
         and task.checkpoint
     ]
-    decisions: list[dict[str, Any]] = []
+    decisions: list[dict[str, Any]] = [{"review_intake": item} for item in intake]
     api = GitHubAPI(target_token)
     auditor_api = GitHubAPI(auditor_token) if auditor_token.strip() else None
     expected_auditor = os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
