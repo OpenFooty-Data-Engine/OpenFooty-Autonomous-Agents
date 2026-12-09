@@ -543,7 +543,11 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                     workflow_runs = runs.get("workflow_runs", [])
                     matching_base = any(
                         run.get("head_sha") == head
-                        and any((item.get("base") or {}).get("sha") == base for item in run.get("pull_requests", []))
+                        and any(
+                            item.get("number") == number
+                            and (item.get("base") or {}).get("sha") == base
+                            for item in run.get("pull_requests", [])
+                        )
                         for run in workflow_runs
                     )
                     if not matching_base:
