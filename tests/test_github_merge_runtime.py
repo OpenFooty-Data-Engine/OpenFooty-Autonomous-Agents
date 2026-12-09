@@ -130,6 +130,23 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertEqual(requested, ())
         self.assertEqual(api.calls, [])
 
+    def test_execute_gate_separates_review_evidence_and_merge_credentials(self):
+        merge_api = object()
+        evidence_api = object()
+        policy = make_policy(enabled=True, dry_run=False)
+        with patch("openfooty_agents.coordinator.github_merge_runtime.request_auditor_review") as request_review, \\
+             patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence", return_value=make_evidence()) as collect, \\
+             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit") as persist:
+            result = execute_gate(
+                merge_api, "owner/repo", 5, policy, True,
+                evidence_api=evidence_api, review_api=evidence_api,
+            )
+        self.assertFalse(result["merged"])
+        request_review.assert_called_once_with(evidence_api, "owner/repo", 5, policy)
+        collect.assert_called_once()
+        self.assertIs(collect.call_args.kwargs["evidence_api"], evidence_api)
+        persist.assert_called_once()
+
     def test_non_execute_invocation_is_always_dry_run(self):
         policy = make_policy(enabled=True, dry_run=False)
         fake_api = object()
