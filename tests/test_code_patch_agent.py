@@ -65,6 +65,23 @@ class CodePatchAgentTests(unittest.TestCase):
         )
         self.assertIn("previous_patch_feedback", prompt)
         self.assertIn("correct unified-diff hunk line numbers", prompt)
+        semantic_feedback = (
+            "The previous patch applied and passed trusted tests but failed the task-specific "
+            "sandbox acceptance contract. Re-read every acceptance criterion and the exact "
+            "source file. Preserve the existing readiness test byte-for-byte; add exactly one "
+            "test_json_round_trip_preserves_nested_data method with a single module-level json "
+            "import, nested match/goals/metadata data, json.dumps(data, sort_keys=True), "
+            "json.loads(encoded), and self.assertEqual(decoded, data). Change no other file "
+            "or test method."
+        )
+        semantic_prompt = build_patch_prompt(
+            title="Add a JSON round-trip test",
+            acceptance_criteria=["Add one focused test"],
+            allowed_paths=["tests/test_agent_sandbox.py"],
+            source_files={"tests/test_agent_sandbox.py": "import unittest\\n"},
+            repair_feedback=semantic_feedback,
+        )
+        self.assertIn("failed the task-specific sandbox acceptance contract", semantic_prompt)
         with self.assertRaisesRegex(ValueError, "not an approved fixed diagnostic"):
             build_patch_prompt(
                 title="Add a JSON round-trip test",
