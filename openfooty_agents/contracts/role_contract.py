@@ -79,6 +79,8 @@ ALLOWED_REPOSITORIES = frozenset({
     "OpenFooty-Data-Engine/football-prediction-app",
     "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
     "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
+    # Review-only intake scope; no executor access profile is defined for this repo.
+    "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
 })
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
