@@ -306,10 +306,51 @@ class ProviderAdapterTests(unittest.TestCase):
             if provider == "nvidia":
                 raise ProviderError(provider, FailureKind.TRANSIENT, 503)
             return ModelResponse(provider, "model", "ok")
-        with patch("openfooty_agents.providers.http_adapters.generate", side_effect=fake):
+        with patch("openfooty_agents.providers.http_adapters.generate", side_effect=fake), patch(
+            "openfooty_agents.providers.http_adapters.time.sleep"
+        ):
             result = generate_with_fallback(("nvidia", "gemini"), "prompt")
         self.assertEqual(result.provider, "gemini")
         self.assertEqual(calls, ["nvidia", "nvidia", "gemini"])
+
+    def test_retry_after_is_respected_for_short_rate_limits(self):
+        from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
+        from openfooty_agents.providers.routing import FailureKind
+        calls = []
+        def fake(provider, prompt, **kwargs):
+            calls.append(provider)
+            if len(calls) == 1:
+                raise ProviderError(
+                    provider, FailureKind.TRANSIENT, 429, retry_after_seconds=4,
+                )
+            return ModelResponse(provider, "model", "ok")
+        with patch("openfooty_agents.providers.http_adapters.generate", side_effect=fake), patch(
+            "openfooty_agents.providers.http_adapters.time.sleep"
+        ) as sleep:
+            result = generate_with_fallback(("cloudflare",), "prompt")
+        self.assertEqual(result.provider, "cloudflare")
+        self.assertEqual(calls, ["cloudflare", "cloudflare"])
+        self.assertGreaterEqual(sleep.call_args.args[0], 4.0)
+        self.assertLess(sleep.call_args.args[0], 5.1)
+
+    def test_long_retry_after_defers_rate_limited_provider_without_early_retry(self):
+        from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
+        from openfooty_agents.providers.routing import FailureKind
+        calls = []
+        def fake(provider, prompt, **kwargs):
+            calls.append(provider)
+            if provider == "cloudflare":
+                raise ProviderError(
+                    provider, FailureKind.TRANSIENT, 429, retry_after_seconds=300,
+                )
+            return ModelResponse(provider, "model", "ok")
+        with patch("openfooty_agents.providers.http_adapters.generate", side_effect=fake), patch(
+            "openfooty_agents.providers.http_adapters.time.sleep"
+        ) as sleep:
+            result = generate_with_fallback(("cloudflare", "gemini"), "prompt")
+        self.assertEqual(result.provider, "gemini")
+        self.assertEqual(calls, ["cloudflare", "gemini"])
+        sleep.assert_not_called()
 
 
 class CloudflareStructuredFallbackIntegrationTests(unittest.TestCase):
