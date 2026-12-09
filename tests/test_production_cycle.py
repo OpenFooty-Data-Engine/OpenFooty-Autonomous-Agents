@@ -225,6 +225,10 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             "",
         )
         self.assertEqual(
+            _patch_repair_feedback(SimpleNamespace(failure="A trusted test command failed")),
+            "",
+        )
+        self.assertEqual(
             _patch_repair_feedback(SimpleNamespace(failure="secret raw worker output")),
             "",
         )
