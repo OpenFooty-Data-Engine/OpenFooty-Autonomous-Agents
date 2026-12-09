@@ -749,14 +749,27 @@ def main(argv: list[str] | None = None) -> int:
         ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
         merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
         auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
-        if not ledger_token or not merge_token:
-            print(json.dumps({"ok": False, "error": "central_ledger_and_dedicated_merge_credentials_required"}))
+        publisher_token = os.environ.get("TARGET_REPOSITORY_PUBLISHER_TOKEN", "").strip()
+        if not ledger_token or not merge_token or not publisher_token:
+            print(json.dumps({"ok": False, "error": "central_ledger_merge_and_publisher_credentials_required"}))
             return 2
-        configured = [ledger_token, merge_token, auditor_token]
+        configured = [ledger_token, merge_token, publisher_token]
+        if auditor_token:
+            configured.append(auditor_token)
         if len(configured) != len(set(configured)):
-            print(json.dumps({"ok": False, "error": "ledger_merge_and_optional_auditor_credentials_must_be_distinct"}))
+            print(json.dumps({"ok": False, "error": "ledger_merge_publisher_and_optional_auditor_credentials_must_be_distinct"}))
             return 2
         try:
+            publisher_profile = GitHubAPI(publisher_token).get("/user")
+            publisher_login = (publisher_profile or {}).get("login", "").strip()
+            if not publisher_login:
+                print(json.dumps({"ok": False, "error": "publisher_credential_identity_unavailable"}))
+                return 2
+            configured_login = os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip()
+            if configured_login and configured_login.casefold() != publisher_login.casefold():
+                print(json.dumps({"ok": False, "error": "configured_executor_login_does_not_match_publisher_credential"}))
+                return 2
+            os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = publisher_login
             store = GitHubContentsLedgerStore(token=ledger_token)
             decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=ledger_token, target_token=merge_token,
@@ -765,6 +778,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps({
                 "ok": True, "mode": "merge_reconciliation_only",
+                "executor_identity_verified": True,
                 "merge_decisions": decisions,
             }, sort_keys=True))
             return 0
