@@ -97,6 +97,24 @@ class GeminiModelRouterTests(unittest.TestCase):
         )
         self.assertEqual(fallback.model, "gemini-3.1-flash-lite")
 
+    def test_evidence_review_uses_only_schema_capable_gemini_text_models(self):
+        order = TASK_MODEL_ORDER["evidence_review"]
+        self.assertEqual(
+            order,
+            ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+        )
+        self.assertNotIn("gemma-4-31b-it", order)
+        self.assertNotIn("gemma-4-26b-a4b-it", order)
+        choice = choose_gemini_model(
+            "evidence_review",
+            {"gemini-3.8-flash", "gemini-3.1-flash-lite"},
+            ledger=type("Cooldown", (), {
+                "unavailable_until": lambda self, model, now=None:
+                    True if model == "gemini-3.8-flash" else None
+            })(),
+        )
+        self.assertEqual(choice.model, "gemini-3.1-flash-lite")
+
     def test_gemma4_is_available_as_a_task_specific_fallback(self):
         choice = choose_gemini_model(
             "engineering",
