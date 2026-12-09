@@ -123,6 +123,18 @@ jobs:
           # resumed only for the exact known legacy issue-184 state. Preserve its
           # attempt history; never reopen an exhausted or unrelated blocked task.
           blocked = [item for item in snapshot.tasks if item.status is TaskStatus.BLOCKED]
+          # Recover only the two exact zero-attempt issue-184 configuration-block
+          # shapes: the original seat configuration error and the later fixed-
+          # diagnostic allowlist error. Duplicate config markers are retained as
+          # observed; no attempts are added or erased.
+          known_recovery_histories = (
+              ("attempt=0;failure=configuration",),
+              ("attempt=0;failure=configuration", "attempt=0;failure=configuration"),
+          )
+          known_recovery_errors = {
+              "The selected agent seat is not configured for code-patch work",
+              "Patch generation rejected a fixed configuration or input contract (category=unapproved_patch_repair_feedback)",
+          }
           resumable = [
               item for item in blocked
               if item.task_id == "issue-184"
@@ -130,8 +142,8 @@ jobs:
               and item.role == "engineering"
               and item.attempts == 0
               and item.max_attempts == 3
-              and item.attempt_history == ("attempt=0;failure=configuration",)
-              and item.last_error == "The selected agent seat is not configured for code-patch work"
+              and item.attempt_history in known_recovery_histories
+              and item.last_error in known_recovery_errors
               and tuple(path for work in item.work_items for path in work.paths) == ("tests/test_agent_sandbox.py",)
           ]
           if blocked:
@@ -144,13 +156,16 @@ jobs:
                   if (
                       task is None or task.status is not TaskStatus.BLOCKED
                       or task.attempts != 0 or task.max_attempts != 3
-                      or task.attempt_history != ("attempt=0;failure=configuration",)
-                      or task.last_error != "The selected agent seat is not configured for code-patch work"
+                      or task.attempt_history not in known_recovery_histories
+                      or task.last_error not in known_recovery_errors
                       or task.repository != sandbox or task.role != "engineering"
                       or tuple(path for work in task.work_items for path in work.paths) != ("tests/test_agent_sandbox.py",)
                   ):
                       raise ValueError("task changed before safe recovery")
-                  resumed = replace(task, status=TaskStatus.QUEUED, owner=None, last_error="")
+                  resumed = replace(
+                      task, status=TaskStatus.QUEUED, owner=None, last_error="",
+                      reconnaissance_sha="", reconnaissance_base_sha="",
+                  )
                   tasks = tuple(resumed if item.task_id == task.task_id else item for item in current.tasks)
                   return LedgerSnapshot(tasks, current.claims), task.task_id
               _, resumed_id, _ = mutate_snapshot(ledger_store, resume_known_configuration_block)
