@@ -44,6 +44,14 @@ class TaskSchedulerTests(unittest.TestCase):
         selected = select_ready_tasks((waiting, running, locked), completed_ids=("upstream",), max_concurrent=2)
         self.assertEqual([task.task_id for task in selected], ["waiting"])
 
+    def test_cooldown_keeps_task_queued_without_consuming_attempt(self):
+        task = make_task("cooldown")
+        cooled = apply_failure(task, FailureKind.COOLDOWN, "all models cooling")
+        self.assertEqual(cooled.status, TaskStatus.QUEUED)
+        self.assertEqual(cooled.attempts, 0)
+        self.assertIsNone(cooled.owner)
+        self.assertEqual(cooled.attempt_history[-1], "attempt=0;failure=cooldown")
+
     def test_transient_failure_is_bounded(self):
         task = make_task("retry")
         first = apply_failure(task, "transient", "timeout")
