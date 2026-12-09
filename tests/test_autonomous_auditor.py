@@ -1,0 +1,160 @@
+import unittest
+from unittest.mock import patch
+
+from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review
+from openfooty_agents.coordinator.merge_gate import MergePolicy
+
+
+HEAD = "a" * 40
+
+
+def policy(**changes):
+    value = MergePolicy(
+        version="test-v1", enabled=True, dry_run=False,
+        allowed_repositories=("owner/repo",), allowed_base_branches=("main",),
+        required_checks=("unit-tests",), auditor_logins=("CyGhJa002",),
+        owner_logins=(), high_risk_prefixes=("config/",),
+    )
+    from dataclasses import replace
+    return replace(value, **changes)
+
+
+class FakeAPI:
+    def __init__(self, login="CyGhJa002", reviews=None, files=None):
+        self.login = login
+        self.reviews = reviews or []
+        self.files = files or [{"filename": "src/app.py", "patch": "@@ -1 +1 @@\n-old\n+new"}]
+        self.calls = []
+
+    def get(self, path):
+        if path == "/user":
+            return {"login": self.login}
+        return {
+            "state": "open", "draft": False, "merged": False,
+            "head": {"sha": HEAD}, "user": {"login": "task-publisher"},
+            "base": {"ref": "main", "repo": {"full_name": "owner/repo"}},
+            "number": 7, "title": "Scoped change", "body": "Implement the task",
+        }
+
+    def pages(self, path):
+        return self.reviews if path.endswith("/reviews?per_page=100") else self.files
+
+    def request(self, method, url, payload=None):
+        self.calls.append((method, url, payload))
+        return {}, {}
+
+
+class AutonomousAuditorTests(unittest.TestCase):
+    def test_low_risk_pr_is_approved_by_separate_identity_after_model_pass(self):
+        read_api = FakeAPI()
+        reviewer_api = FakeAPI()
+        review = {"decision": "approve", "summary": "No defects found", "findings": []}
+        with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+                   return_value=("cloudflare", "gemini")), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._model_review",
+                   return_value=("review-model", review)) as model:
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                publisher_logins=("Cyber-Ghorst",),
+            )
+        self.assertEqual(result["decision"], "approved")
+        self.assertEqual(model.call_count, 1)
+        self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
+        self.assertEqual(reviewer_api.calls[0][2]["commit_id"], HEAD)
+
+    def test_high_risk_requires_two_distinct_provider_reviews(self):
+        read_api = FakeAPI(files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
+        reviewer_api = FakeAPI()
+        review = {"decision": "approve", "summary": "No defects found", "findings": []}
+        with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+                   return_value=("cloudflare", "gemini")), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._model_review",
+                   side_effect=[("cf-model", review), ("gemini-model", review)]) as model:
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                publisher_logins=("Cyber-Ghorst",),
+            )
+        self.assertTrue(result["high_risk"])
+        self.assertEqual(model.call_count, 2)
+        self.assertEqual(result["providers"], ["cloudflare", "gemini"])
+        self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
+
+    def test_high_risk_does_not_approve_if_either_model_finds_a_defect(self):
+        read_api = FakeAPI(files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
+        reviewer_api = FakeAPI()
+        clean = {"decision": "approve", "summary": "No defects", "findings": []}
+        defect = {"decision": "request_changes", "summary": "Unsafe default", "findings": [
+            {"severity": "high", "path": "config/runtime.json", "line": 1, "detail": "Unsafe default."}
+        ]}
+        with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+                   return_value=("cloudflare", "gemini")), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._model_review",
+                   side_effect=[("cf-model", clean), ("gemini-model", defect)]):
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                publisher_logins=("Cyber-Ghorst",),
+            )
+        self.assertEqual(result["decision"], "changes_requested")
+        self.assertEqual(reviewer_api.calls[0][2]["event"], "REQUEST_CHANGES")
+
+    def test_high_risk_fails_closed_without_both_approved_providers(self):
+        read_api = FakeAPI(files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
+        with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+                   return_value=("gemini",)), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._model_review") as model:
+            with self.assertRaisesRegex(ValueError, "two_approved_model_providers"):
+                audit_and_submit_review(
+                    read_api, FakeAPI(), "owner/repo", 7, policy(),
+                    expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                )
+        model.assert_not_called()
+
+    def test_wrong_auditor_token_identity_fails_before_model_call(self):
+        with patch("openfooty_agents.coordinator.autonomous_auditor._model_review") as model:
+            with self.assertRaisesRegex(ValueError, "identity_mismatch"):
+                audit_and_submit_review(
+                    FakeAPI(), FakeAPI(login="Cyber-Ghorst"), "owner/repo", 7, policy(),
+                    expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                    publisher_logins=("Cyber-Ghorst",),
+                )
+        model.assert_not_called()
+
+    def test_publisher_identity_cannot_be_used_as_auditor(self):
+        with patch("openfooty_agents.coordinator.autonomous_auditor._model_review") as model:
+            with self.assertRaisesRegex(ValueError, "not_independent"):
+                audit_and_submit_review(
+                    FakeAPI(login="CyGhJa002"), FakeAPI(login="CyGhJa002"),
+                    "owner/repo", 7, policy(), expected_auditor_login="CyGhJa002",
+                    executor_login="task-publisher", publisher_logins=("CyGhJa002",),
+                )
+        model.assert_not_called()
+
+    def test_existing_exact_head_review_is_not_duplicated(self):
+        read_api = FakeAPI(reviews=[{
+            "user": {"login": "CyGhJa002"}, "commit_id": HEAD,
+            "state": "APPROVED", "submitted_at": "2026-12-09T00:00:00Z",
+        }])
+        with patch("openfooty_agents.coordinator.autonomous_auditor._model_review") as model:
+            result = audit_and_submit_review(
+                read_api, FakeAPI(), "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+            )
+        self.assertEqual(result["status"], "already_reviewed")
+        model.assert_not_called()
+
+    def test_incomplete_diff_fails_closed(self):
+        read_api = FakeAPI(files=[{"filename": "src/app.py"}])
+        with patch("openfooty_agents.coordinator.autonomous_auditor._model_review") as model:
+            with self.assertRaisesRegex(ValueError, "diff_incomplete"):
+                audit_and_submit_review(
+                    read_api, FakeAPI(), "owner/repo", 7, policy(),
+                    expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                )
+        model.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
