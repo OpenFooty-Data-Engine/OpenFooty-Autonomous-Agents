@@ -163,7 +163,7 @@ def prepare_patch_in_checkout(
         return prepared
 
 
-def verify_prepared_checkout(checkout: str | Path, prepared: ExecutionResult) -> bool:
+def verify_prepared_checkout(checkout: str | Path, prepared: ExecutionResult, *, verify_tree: bool = True) -> bool:
     """Verify the staged tree and changed-file bytes against the host preparation."""
     if not prepared.success or not prepared.base_sha or not prepared.result_tree_sha:
         return False
@@ -172,13 +172,14 @@ def verify_prepared_checkout(checkout: str | Path, prepared: ExecutionResult) ->
         with tempfile.TemporaryDirectory(prefix="openfooty-agent-verify-home-") as home:
             env = _safe_environment(home)
             base = _run(("git", "rev-parse", "HEAD"), cwd=root, timeout=20, env=env)
-            tree = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
+            tree = _run(("git", "write-tree"), cwd=root, timeout=20, env=env) if verify_tree else None
             changed = _changed_paths(root, env)
             unstaged = _run(("git", "diff", "--quiet"), cwd=root, timeout=20, env=env)
             if (
-                base.returncode or tree.returncode or unstaged.returncode
+                base.returncode or (verify_tree and (tree is None or tree.returncode))
+                or unstaged.returncode
                 or base.stdout.strip() != prepared.base_sha
-                or tree.stdout.strip() != prepared.result_tree_sha
+                or (verify_tree and tree is not None and tree.stdout.strip() != prepared.result_tree_sha)
                 or changed != prepared.changed_paths
             ):
                 return False
@@ -221,9 +222,10 @@ def verify_prepared_checkout(checkout: str | Path, prepared: ExecutionResult) ->
                 mode, blob_sha = parts[0], parts[1]
                 if mode != actual_mode or digest.hexdigest() != blob_sha:
                     return False
-            tree_after = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
-            if tree_after.returncode or tree_after.stdout.strip() != prepared.result_tree_sha:
-                return False
+            if verify_tree:
+                tree_after = _run(("git", "write-tree"), cwd=root, timeout=20, env=env)
+                if tree_after.returncode or tree_after.stdout.strip() != prepared.result_tree_sha:
+                    return False
             return True
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
         return False
@@ -238,6 +240,7 @@ def run_trusted_tests_on_prepared_checkout(
     expected_changed_paths: Sequence[str],
     trusted_test_commands: Sequence[Sequence[str]],
     command_timeout_seconds: int = 300,
+    verify_tree: bool = True,
 ) -> ExecutionResult:
     """Run policy-owned tests against a host-prepared, read-only checkout."""
     if isinstance(command_timeout_seconds, bool) or not isinstance(command_timeout_seconds, int) or not 1 <= command_timeout_seconds <= 900:
@@ -260,7 +263,7 @@ def run_trusted_tests_on_prepared_checkout(
             expected_base_sha, expected_patch_sha256, expected_tree_sha,
         )
     root = Path(checkout).resolve(strict=True)
-    if not verify_prepared_checkout(root, prepared):
+    if not verify_prepared_checkout(root, prepared, verify_tree=verify_tree):
         return outcome(False, (), "Read-only worker checkout did not match the host-prepared tree")
     checks: list[CheckResult] = []
     with tempfile.TemporaryDirectory(prefix="openfooty-agent-test-home-") as home:
@@ -278,7 +281,7 @@ def run_trusted_tests_on_prepared_checkout(
                 return outcome(False, checks, "A trusted test command failed")
         if not checks:
             return outcome(False, (), "At least one trusted test command is required")
-    if not verify_prepared_checkout(root, prepared):
+    if not verify_prepared_checkout(root, prepared, verify_tree=verify_tree):
         return outcome(False, checks, "Tests modified the prepared checkout")
     return ExecutionResult(
         True, changed, tuple(checks), "", expected_base_sha,
