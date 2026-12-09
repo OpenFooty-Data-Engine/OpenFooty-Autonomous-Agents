@@ -760,6 +760,27 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
         self.assertFalse(result["provider_calls_made"])
         self.assertFalse(result["task_execution_started"])
 
+    def test_review_reconciliation_cli_fails_closed_without_controlled_policy(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        import os
+
+        output = StringIO()
+        with (
+            patch.dict(os.environ, {
+                "GITHUB_TOKEN": "ledger-token",
+                "TARGET_REPOSITORY_READ_TOKEN": "read-token",
+            }, clear=True),
+            patch("openfooty_agents.coordinator.production_cycle.reconcile_review_once") as reconcile,
+            redirect_stdout(output),
+        ):
+            code = main(["--reconcile-reviews-only"])
+
+        self.assertEqual(code, 2)
+        self.assertIn("ledger_read_and_runtime_policy_required", output.getvalue())
+        reconcile.assert_not_called()
+
     def test_review_reconciliation_cli_fails_closed_without_read_credential(self):
         from contextlib import redirect_stdout
         from io import StringIO
