@@ -63,7 +63,7 @@ def _trusted_authors_from_policy(raw_policy: str) -> set[str]:
         policy = json.loads(raw_policy) if raw_policy else {}
     except json.JSONDecodeError:
         return set()
-    configured = policy.get("auditor_logins", []) if isinstance(policy, dict) else []
+    configured = policy.get("trusted_submitter_logins", []) if isinstance(policy, dict) else []
     if not isinstance(configured, list):
         return set()
     return {login.strip() for login in configured if isinstance(login, str) and login.strip()}
@@ -184,11 +184,7 @@ def main() -> int:
         event = _refresh_authoritative_issue_authorization(event, token)
         raw_policy = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
         if not raw_policy:
-            policy_path = Path(__file__).resolve().parents[2] / "config" / "runtime_policy.json"
-            try:
-                raw_policy = policy_path.read_text(encoding="utf-8")
-            except OSError:
-                raw_policy = ""
+            raise ValueError("Owner-controlled OPENFOOTY_RUNTIME_POLICY_JSON is required")
         trusted_authors = _trusted_authors_from_policy(raw_policy)
         task = parse_issue_task(event, trusted_authors=trusted_authors)
         store = GitHubContentsLedgerStore()
