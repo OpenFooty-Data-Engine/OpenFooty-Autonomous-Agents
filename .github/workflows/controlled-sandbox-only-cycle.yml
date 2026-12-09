@@ -164,11 +164,22 @@ jobs:
               # its original checkpoint, not the currently selected sandbox slug.
               # This keeps old terminal evidence recognizable if the active
               # sandbox is later versioned, without accepting another owner's repo.
+              repository_prefix = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+              repository_suffix = (
+                  checkpoint_repository.removeprefix(repository_prefix)
+                  if isinstance(checkpoint_repository, str) else None
+              )
               if (
                   not isinstance(checkpoint_repository, str)
                   or item.repository != checkpoint_repository
-                  or not checkpoint_repository.startswith("OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox")
-                  or checkpoint_repository.removeprefix("OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox") not in ("", "-v1", "-v2", "-v3")
+                  or not checkpoint_repository.startswith(repository_prefix)
+                  or (
+                      repository_suffix != ""
+                      and (
+                          not repository_suffix.startswith("-v")
+                          or not repository_suffix[2:].isdigit()
+                      )
+                  )
                   or checkpoint.get("version") != 1
                   or not isinstance(checkpoint.get("pull_request"), int)
                   or not checkpoint.get("tested_base_sha")
