@@ -96,9 +96,16 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     tree = api.get(f"{prefix}/commits/{head}")["commit"]["tree"]["sha"]
     check_data = api.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
     raw_checks = check_data.get("check_runs", [])
-    checks = tuple(MergeCheck(c.get("name", ""), c.get("head_sha", ""),
-                              c.get("status", ""), c.get("conclusion") or "")
-                   for c in raw_checks if isinstance(c, dict))
+    latest_checks = {}
+    for item in sorted(
+        (item for item in raw_checks if isinstance(item, dict)),
+        key=lambda item: item.get("completed_at") or item.get("started_at") or item.get("created_at") or "",
+        reverse=True,
+    ):
+        latest_checks.setdefault(item.get("name", ""), item)
+    checks = tuple(MergeCheck(item.get("name", ""), item.get("head_sha", ""),
+                              item.get("status", ""), item.get("conclusion") or "")
+                   for item in latest_checks.values())
     check_inventory_complete = (
         isinstance(raw_checks, list)
         and isinstance(check_data.get("total_count"), int)
