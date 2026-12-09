@@ -179,7 +179,17 @@ def request_auditor_review(api: GitHubAPI, repository: str, number: int, policy:
         raise RuntimeError("No independent trusted auditor is eligible to review this PR")
     already = {item.get("login", "").casefold()
                for item in (pr.get("requested_reviewers") or []) if isinstance(item, dict)}
-    missing = tuple(login for login in eligible if login.casefold() not in already)
+    head_sha = (pr.get("head") or {}).get("sha", "")
+    reviews = api.pages(f"{prefix}/pulls/{number}/reviews?per_page=100")
+    reviewed_on_head = {
+        (item.get("user") or {}).get("login", "").casefold()
+        for item in reviews
+        if item.get("commit_id") == head_sha
+        and item.get("state") in {"APPROVED", "CHANGES_REQUESTED"}
+    }
+    missing = tuple(login for login in eligible
+                    if login.casefold() not in already
+                    and login.casefold() not in reviewed_on_head)
     if missing:
         api.request("POST", f"{API}{prefix}/pulls/{number}/requested_reviewers",
                     {"reviewers": list(missing)})
