@@ -662,7 +662,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError("task_lease_lost")
             if result.dispatch.status == "ledger_conflict":
                 continue
-            if result.dispatch.status == "idle" and result.reconnaissance.updated:
+            if result.dispatch.status == "idle" and result.reconnaissance.task_id is not None:
                 # Another worker may have claimed the scanned task while this
                 # worker was scanning; continue so we can scan the next ready task.
                 continue
