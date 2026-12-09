@@ -24,9 +24,7 @@
   "auditor_logins": [
     "REPLACE_WITH_INDEPENDENT_AUDITOR"
   ],
-  "owner_logins": [
-    "REPLACE_WITH_REPOSITORY_OWNER"
-  ],
+  "owner_logins": [],
   "merge_method": "squash",
   "high_risk_paths": [
     "scripts/production.py"
