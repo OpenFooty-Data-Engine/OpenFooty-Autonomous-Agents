@@ -18,9 +18,9 @@ class MergePolicy:
     allowed_base_branches: tuple[str, ...]
     required_checks: tuple[str, ...]
     auditor_logins: tuple[str, ...]
-    owner_logins: tuple[str, ...] = ()
-    owner_signoff_paths: tuple[str, ...] = ()
-    owner_signoff_prefixes: tuple[str, ...] = ()
+    owner_logins: tuple[str, ...] = ()  # retained for checkpoint compatibility; never a merge approver
+    high_risk_paths: tuple[str, ...] = ()
+    high_risk_prefixes: tuple[str, ...] = ()
     merge_method: str = "squash"
 
 @dataclass(frozen=True)
@@ -70,6 +70,7 @@ class MergeEvidence:
     checks: tuple[MergeCheck, ...]
     reviews: tuple[MergeReview, ...]
     threads: tuple[MergeThread, ...]
+    check_inventory_complete: bool = True
 
 @dataclass(frozen=True)
 class MergeDecision:
@@ -82,7 +83,8 @@ class MergeDecision:
     head_sha: str
     policy_version: str
     auditor_login: str = ""
-    owner_login: str = ""
+    owner_login: str = ""  # always empty: owner approval is not a merge gate
+    risk_tier: str = "low"
     required_check_names: tuple[str, ...] = ()
     audit_id: str = ""
     evidence_fingerprint: str = ""
@@ -95,8 +97,9 @@ class MergeDecision:
 def _valid_sha(value: str) -> bool:
     return isinstance(value, str) and _SHA.fullmatch(value) is not None
 
-def _owner_required(paths: tuple[str, ...], policy: MergePolicy) -> bool:
-    explicit = {p.lower() for p in policy.owner_signoff_paths}
+def _is_high_risk(paths: tuple[str, ...], policy: MergePolicy) -> bool:
+    """Classify sensitive paths for stronger automated evidence, not owner approval."""
+    explicit = {p.lower() for p in policy.high_risk_paths}
     for path in paths:
         if (not isinstance(path, str) or not path or path.startswith("/")
             or "\\" in path or any(p in {"", ".", ".."} for p in path.split("/"))):
@@ -105,7 +108,7 @@ def _owner_required(paths: tuple[str, ...], policy: MergePolicy) -> bool:
         if (low.startswith((".github/workflows/", "config/", "migrations/",
                             "secrets/", "credentials/"))
             or low in explicit
-            or any(low.startswith(p.lower()) for p in policy.owner_signoff_prefixes)):
+            or any(low.startswith(p.lower()) for p in policy.high_risk_prefixes)):
             return True
     return False
 
@@ -142,11 +145,9 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         errors.append("Task-ledger auditor allowlist does not match owner merge policy")
     if not isinstance(evidence.checkpoint_owner_signoff_required, bool):
         errors.append("Task-ledger owner sign-off flag is invalid")
-    if evidence.checkpoint_owner_signoff_required and (
-        not evidence.checkpoint_owner_logins
-        or set(evidence.checkpoint_owner_logins) != set(policy.owner_logins)
-    ):
-        errors.append("Task-ledger owner allowlist does not match owner merge policy")
+    # Historical checkpoints may retain owner-signoff metadata. The current
+    # owner instruction removes manual owner approval; high-risk paths instead
+    # require the complete exact-head check inventory to pass below.
     if not evidence.changed_paths: errors.append("Changed-path evidence is missing")
     if not policy.required_checks or len(set(policy.required_checks)) != len(policy.required_checks):
         errors.append("Required check policy is empty or duplicated")
@@ -179,17 +180,17 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
     if any(not t.is_resolved for t in evidence.threads):
         errors.append("Unresolved review threads remain")
 
+    high_risk = _is_high_risk(evidence.changed_paths, policy)
+    if high_risk:
+        if evidence.check_inventory_complete is not True:
+            errors.append("High-risk PR check inventory is incomplete")
+        if not evidence.checks:
+            errors.append("High-risk PR has no complete check evidence")
+        for check in evidence.checks:
+            if (check.head_sha != evidence.head_sha or check.status != "completed"
+                or check.conclusion != "success"):
+                errors.append(f"High-risk check is not successful on exact head: {check.name or 'unnamed check'}")
     owner_login = ""
-    if evidence.checkpoint_owner_signoff_required or _owner_required(evidence.changed_paths, policy):
-        trusted_owners = set(policy.owner_logins)
-        if evidence.checkpoint_owner_signoff_required:
-            trusted_owners &= set(evidence.checkpoint_owner_logins)
-        owners = [r for login, r in latest.items()
-                  if login in trusted_owners and login not in excluded
-                  and r.state == "APPROVED" and r.commit_sha == evidence.head_sha]
-        owner = max(owners, key=lambda r: r.submitted_at, default=None)
-        if owner is None: errors.append("Changed paths require explicit owner approval on exact head")
-        else: owner_login = owner.login
 
     reasons = tuple(dict.fromkeys(errors))
     # Fingerprint every evidence and policy field so an updated check, review,
@@ -215,6 +216,7 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         reasons=reasons, repository=evidence.repository, pull_request=evidence.pull_request,
         head_sha=evidence.head_sha, policy_version=policy.version,
         auditor_login=auditor.login if auditor else "", owner_login=owner_login,
+        risk_tier="high" if high_risk else "low",
         required_check_names=policy.required_checks, audit_id=fingerprint,
         evidence_fingerprint=fingerprint, tested_base_sha=evidence.tested_base_sha,
         tested_tree_sha=evidence.tested_tree_sha, check_evidence=check_evidence,
