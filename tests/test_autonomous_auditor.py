@@ -3,6 +3,8 @@ from unittest.mock import patch
 
 from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review, _parse_review
 from openfooty_agents.coordinator.merge_gate import MergePolicy
+from openfooty_agents.providers.http_adapters import ProviderError
+from openfooty_agents.providers.routing import FailureKind
 
 
 HEAD = "a" * 40
@@ -170,10 +172,10 @@ class AutonomousAuditorTests(unittest.TestCase):
             return_value=("cloudflare", "gemini"),
         ), patch(
             "openfooty_agents.coordinator.autonomous_auditor._model_review",
-            side_effect=RuntimeError("private provider payload"),
+            side_effect=ProviderError("cloudflare", FailureKind.QUOTA_EXHAUSTED, 429),
         ):
             with self.assertRaisesRegex(
-                ValueError, "^auditor_provider_unavailable_cloudflare_runtimeerror$"
+                ValueError, "^auditor_provider_unavailable_cloudflare_quota_exhausted_429$"
             ) as caught:
                 audit_and_submit_review(
                     read_api, FakeAPI(), "owner/repo", 7, policy(),
@@ -188,10 +190,13 @@ class AutonomousAuditorTests(unittest.TestCase):
             return_value=("cloudflare", "gemini"),
         ), patch(
             "openfooty_agents.coordinator.autonomous_auditor._model_review",
-            side_effect=[RuntimeError("private cloudflare payload"), ValueError("private gemini payload")],
+            side_effect=[
+                ProviderError("cloudflare", FailureKind.QUOTA_EXHAUSTED, 429),
+                ProviderError("gemini", FailureKind.PERMISSION, 403),
+            ],
         ):
             with self.assertRaisesRegex(
-                ValueError, "^auditor_model_unavailable_cloudflare_runtimeerror_gemini_valueerror$"
+                ValueError, "^auditor_model_unavailable_cloudflare_quota_exhausted_429_gemini_permission_403$"
             ) as caught:
                 audit_and_submit_review(
                     read_api, FakeAPI(), "owner/repo", 7, policy(),
