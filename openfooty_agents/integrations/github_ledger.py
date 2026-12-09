@@ -2,8 +2,8 @@
 
 Writes are compare-and-swap updates: every save must present the exact blob SHA
 returned by the preceding load. A 409/422 is surfaced as a conflict and is never
-silently retried or overwritten. Production callers must also serialize ledger
-writers with a repository-wide GitHub Actions concurrency group.
+blindly overwritten. Concurrent production mutations use mutate_snapshot() to
+reload and revalidate leases, task state and path locks before bounded retries.
 """
 from __future__ import annotations
 
@@ -16,7 +16,11 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from openfooty_agents.coordinator.ledger import (
+    LedgerAccessError,
+    LedgerConflictError,
     LedgerSnapshot,
+    LedgerStoreError,
+    LedgerTransportError,
     decode_snapshot,
     encode_snapshot,
 )
@@ -25,22 +29,6 @@ DEFAULT_REPOSITORY = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
 DEFAULT_BRANCH = "agent-ledger"
 DEFAULT_PATH = "state/task-ledger.json"
 API_ROOT = "https://api.github.com"
-
-
-class LedgerStoreError(RuntimeError):
-    """Base class for safe ledger storage failures."""
-
-
-class LedgerConflictError(LedgerStoreError):
-    """The stored ledger changed since the caller loaded it."""
-
-
-class LedgerAccessError(LedgerStoreError):
-    """GitHub rejected ledger access due to authentication or permissions."""
-
-
-class LedgerTransportError(LedgerStoreError):
-    """GitHub could not be reached or returned an unexpected response."""
 
 
 @dataclass(frozen=True)
