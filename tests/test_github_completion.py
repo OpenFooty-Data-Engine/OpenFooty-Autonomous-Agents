@@ -14,17 +14,19 @@ TREE = "c" * 40
 
 
 class FakeReader(GitHubCompletionEvidenceReader):
-    def __init__(self, *, review_sha=HEAD, parent_sha=BASE, total_count=2):
+    def __init__(self, *, review_sha=HEAD, parent_sha=BASE, base_sha=BASE, total_count=2):
         super().__init__("read-only-token")
         self.review_sha = review_sha
         self.parent_sha = parent_sha
+        self.base_sha = base_sha
         self.total_count = total_count
 
     def _request(self, path):
         if path.endswith("/pulls/42"):
             return {
                 "state": "open", "draft": False, "merged": False,
-                "head": {"sha": HEAD}, "user": {"login": "engineering-agent"},
+                "head": {"sha": HEAD}, "base": {"sha": self.base_sha},
+                "user": {"login": "engineering-agent"},
             }
         if path.endswith(f"/git/commits/{HEAD}"):
             return {
@@ -74,6 +76,8 @@ class GitHubCompletionReaderTests(unittest.TestCase):
     def test_wrong_parent_or_paginated_checks_fail_closed(self):
         with self.assertRaises(StaleReviewCheckpointError):
             self.read(FakeReader(parent_sha="d" * 40))
+        with self.assertRaises(StaleReviewCheckpointError):
+            self.read(FakeReader(base_sha="d" * 40))
         with self.assertRaises(CompletionReadError):
             self.read(FakeReader(total_count=101))
 
