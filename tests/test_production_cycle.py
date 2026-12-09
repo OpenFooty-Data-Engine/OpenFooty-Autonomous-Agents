@@ -233,6 +233,38 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertFalse(gate.call_args.kwargs["execute"])
         self.assertEqual(gate.call_args.kwargs["ledger_token"], "central-ledger-token")
 
+    def test_existing_exact_head_approval_skips_model_audit_even_when_auditor_token_exists(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=44, tested_base_sha="a" * 40,
+            tested_tree_sha="b" * 40, required_checks=("unit-tests",),
+            auditor_logins=("stale-checkpoint-auditor",),
+        ))
+        task = SimpleNamespace(task_id="task-3", status=TaskStatus.AWAITING_REVIEW, checkpoint=checkpoint)
+        store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
+        policy = SimpleNamespace(enabled=True, dry_run=False, auditor_logins=("trusted-auditor",))
+        result_payload = {"decision": {"decision": {
+            "eligible": True, "audit_id": "audit-3", "reasons": [],
+        }}, "merged": True}
+        with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api, \\
+             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \\
+             patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval", return_value=True), \\
+             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit, \\
+             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate:
+            result = _run_guarded_merge_reconciliation(
+                store, ledger_token="central-ledger-token", target_token="target-token",
+                auditor_token="configured-but-unneeded-token",
+                policy_path=Path("config/merge_policy.json"),
+            )
+        self.assertTrue(result[0]["merged"])
+        self.assertEqual(result[0]["autonomous_review"]["status"], "existing_exact_head_approval_only")
+        audit.assert_not_called()
+        self.assertTrue(gate.call_args.kwargs["execute"])
+
     def test_existing_exact_head_approval_can_merge_without_auditor_token(self):
         from types import SimpleNamespace
         from unittest.mock import patch
