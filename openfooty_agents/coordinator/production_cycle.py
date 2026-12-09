@@ -737,6 +737,21 @@ def _has_exact_head_auditor_approval(
     )
 
 
+def _configure_publisher_identity(publisher_token: str) -> str:
+    """Verify the publisher token and bind its identity to auditor independence checks."""
+    if not isinstance(publisher_token, str) or not publisher_token.strip():
+        raise RuntimeConfigurationError("A target-repository publisher credential is required")
+    profile = GitHubAPI(publisher_token).get("/user") or {}
+    login = profile.get("login", "")
+    if not isinstance(login, str) or not login.strip():
+        raise RuntimeConfigurationError("Publisher credential identity is unavailable")
+    expected = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
+    if expected and expected.casefold() != login.casefold():
+        raise RuntimeConfigurationError("Publisher credential does not match the verified workflow identity")
+    os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = login
+    return login
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -958,8 +973,8 @@ def main(argv: list[str] | None = None) -> int:
     run_id = os.environ.get("GITHUB_RUN_ID", "manual-coordinator-cycle")
     worker_id = os.environ.get("OPENFOOTY_WORKER_ID", "1").strip() or "1"
     owner = f"{run_id}-worker-{worker_id}"
-    if not read_token or not github_token:
-        print(json.dumps({"ok": False, "error": "required_github_credentials_missing"}))
+    if not read_token or not github_token or not publisher_token:
+        print(json.dumps({"ok": False, "error": "required_read_ledger_and_publisher_credentials_missing"}))
         return 2
     configured_credentials = [
         token for token in (
@@ -971,6 +986,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": "read_ledger_publish_and_merge_credentials_must_be_distinct"}))
         return 2
     try:
+        # The publisher identity must be known before audit exclusions are
+        # computed. Never let a merge token stand in for the executor identity.
+        _configure_publisher_identity(publisher_token)
         store = GitHubContentsLedgerStore(token=github_token)
         evidence_reader = GitHubCompletionEvidenceReader(read_token)
         reconnaissance_reports: dict[str, Any] = {}
@@ -995,7 +1013,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             merge_decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=github_token, target_token=merge_token,
-                auditor_token=auditor_token,
+                auditor_token=auditor_token, review_token=publisher_token,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
             cycles.append({
