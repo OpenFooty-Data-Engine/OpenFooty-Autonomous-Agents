@@ -209,11 +209,16 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(_summarize_task_outcome(snapshot(TaskStatus.COMPLETED), ["missing"]), "unknown")
 
 
-    def test_controlled_sandbox_preflight_allows_only_remaining_bounded_attempts(self):
+    def test_controlled_sandbox_preflight_allows_only_exact_zero_attempt_recovery(self):
         workflow = Path(".github/workflows/controlled-sandbox-only-cycle.yml").read_text(encoding="utf-8")
         self.assertIn("or task.attempts < 0", workflow)
         self.assertIn("or task.attempts >= task.max_attempts", workflow)
-        self.assertNotIn("or task.attempts != 0", workflow)
+        # The one-time legacy recovery must remain restricted to issue-184's
+        # exact blocked configuration state and must not reset consumed attempts.
+        self.assertIn('item.task_id == "issue-184"', workflow)
+        self.assertIn("and item.attempts == 0", workflow)
+        self.assertIn('item.attempt_history == ("attempt=0;failure=configuration",)', workflow)
+        self.assertIn('or task.attempts != 0', workflow)
 
     def test_patch_recovery_has_three_bounded_proposals(self):
         from openfooty_agents.coordinator.production_cycle import _MAX_PATCH_PROPOSAL_ATTEMPTS
