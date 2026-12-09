@@ -135,6 +135,62 @@ jobs:
               "The selected agent seat is not configured for code-patch work",
               "Patch generation rejected a fixed configuration or input contract (category=unapproved_patch_repair_feedback)",
           }
+          # Issue-138 is an immutable historical checkpoint. PR #224 correctly
+          # classifies its stale evidence as BLOCKED; preserve that terminal record
+          # and never retry it. Only the exact known stale-checkpoint dispositions
+          # for this one sandbox task are accepted here.
+          known_issue138_terminal_errors = {
+              "PR commit parent does not match the tested review checkpoint; operator reconciliation required",
+              "Published PR tree does not match the tested review checkpoint; operator reconciliation required",
+              "Merged pull request lacks valid exact-head completion evidence; operator reconciliation required",
+          }
+          def is_immutable_issue138_checkpoint(item):
+              if (
+                  item.task_id != "issue-138"
+                  or item.role != "engineering"
+                  or item.max_attempts != 3
+                  or not 0 <= item.attempts <= item.max_attempts
+                  or not item.checkpoint
+                  or item.last_error not in known_issue138_terminal_errors
+                  or tuple(path for work in item.work_items for path in work.paths) != ("tests/test_agent_sandbox.py",)
+              ):
+                  return False
+              try:
+                  checkpoint = json.loads(item.checkpoint)
+              except (TypeError, ValueError):
+                  return False
+              checkpoint_repository = checkpoint.get("repository")
+              # Derive the accepted historical repository family from the
+              # owner-controlled runtime policy instead of duplicating a slug.
+              # A numeric -vN suffix may change between sandbox generations.
+              def repository_family(full_name):
+                  if not isinstance(full_name, str) or full_name.count("/") != 1:
+                      return None
+                  owner, name = full_name.split("/", 1)
+                  if not owner or not name:
+                      return None
+                  base_name = name
+                  if "-v" in name:
+                      candidate, version = name.rsplit("-v", 1)
+                      if version.isdigit() and candidate:
+                          base_name = candidate
+                  return owner, base_name
+
+              if (
+                  not isinstance(checkpoint_repository, str)
+                  or item.repository != checkpoint_repository
+                  or repository_family(checkpoint_repository) != repository_family(sandbox)
+                  or checkpoint.get("version") != 1
+                  or not isinstance(checkpoint.get("pull_request"), int)
+                  or not checkpoint.get("tested_base_sha")
+                  or not checkpoint.get("tested_tree_sha")
+              ):
+                  return False
+              return True
+
+          immutable_issue138 = [
+              item for item in blocked if is_immutable_issue138_checkpoint(item)
+          ]
           resumable = [
               item for item in blocked
               if item.task_id == "issue-184"
@@ -146,9 +202,14 @@ jobs:
               and item.last_error in known_recovery_errors
               and tuple(path for work in item.work_items for path in work.paths) == ("tests/test_agent_sandbox.py",)
           ]
-          if blocked:
-              if len(blocked) != 1 or len(resumable) != 1:
-                  raise SystemExit("Refusing run: blocked task is not an approved zero-attempt recovery")
+          recognized_blocked_ids = {item.task_id for item in immutable_issue138 + resumable}
+          if len(immutable_issue138) > 1 or len(resumable) > 1 or any(
+              item.task_id not in recognized_blocked_ids for item in blocked
+          ):
+              raise SystemExit("Refusing run: blocked task is not an explicitly approved terminal checkpoint or zero-attempt recovery")
+          if resumable:
+              if len(blocked) != len(immutable_issue138) + 1:
+                  raise SystemExit("Refusing run: unexpected blocked task prevents safe configuration recovery")
               def resume_known_configuration_block(current):
                   if current.claims:
                       raise ValueError("active claim prevents safe task recovery")
@@ -176,20 +237,23 @@ jobs:
           completed = [item for item in snapshot.tasks if item.status is TaskStatus.COMPLETED]
           queued = [item for item in snapshot.tasks if item.status is TaskStatus.QUEUED]
           history_ids = {item.task_id for item in history}
+          issue138_is_preserved = (
+              any(item.task_id == "issue-138" for item in stale_reviews + completed + immutable_issue138)
+          )
           if (
               "issue-75" not in history_ids
               or "issue-80" not in history_ids
               or not history
-              or not any(item.task_id == "issue-138" for item in stale_reviews + completed)
+              or not issue138_is_preserved
               or len(queued) > 1
-              or len(snapshot.tasks) != len(history) + len(stale_reviews) + len(completed) + len(queued)
+              or len(snapshot.tasks) != len(history) + len(stale_reviews) + len(completed) + len(queued) + len(immutable_issue138)
           ):
               raise SystemExit("Refusing run: expected preserved failed history, immutable issue-138 checkpoint, accepted sandbox tasks and at most one fresh queued task")
           approved_path = ("tests/test_agent_sandbox.py",)
           # The central ledger also tracks evidence-review tasks for this control-plane
           # repository. They are not sandbox execution tasks and must not be subjected
           # to the sandbox-only path/checkpoint contract below.
-          sandbox_settled = select_sandbox_settled_tasks(stale_reviews + completed, sandbox)
+          sandbox_settled = select_sandbox_settled_tasks(stale_reviews + completed + immutable_issue138, sandbox)
           for settled in sandbox_settled:
               settled_paths = tuple(path for item in settled.work_items for path in item.paths)
               if (
