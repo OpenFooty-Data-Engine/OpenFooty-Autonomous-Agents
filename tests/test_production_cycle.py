@@ -412,7 +412,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                             "head": {"sha": head}}
                 if "/actions/runs?" in path:
                     return {"workflow_runs": [{"head_sha": head,
-                        "pull_requests": [{"base": {"sha": base}}]}]}
+                        "pull_requests": [{"number": 155, "base": {"sha": base}}]}]}
                 if path.endswith("/check-runs?per_page=100"):
                     return {"total_count": 1, "check_runs": [{
                         "name": "unit-tests", "head_sha": head,
