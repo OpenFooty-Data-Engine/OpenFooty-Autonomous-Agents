@@ -15,6 +15,9 @@ import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+import time
+
+from openfooty_agents.providers.routing import FailureKind
 
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.execution.sandbox import ExecutionResult
@@ -26,7 +29,16 @@ _SAFE_PATH_PART = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
 class PublishError(RuntimeError):
-    """A safe, non-secret publishing failure."""
+    """A safe, non-secret publishing failure with retry classification."""
+
+    def __init__(
+        self, message: str, *, kind: FailureKind = FailureKind.UNKNOWN,
+        status_code: int | None = None, retry_after_seconds: float | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.status_code = status_code
+        self.retry_after_seconds = retry_after_seconds
 
 
 @dataclass(frozen=True)
@@ -116,10 +128,46 @@ class GitHubPullRequestPublisher:
                 raw = response.read()
                 result = {} if not raw else json.loads(raw.decode("utf-8"))
         except HTTPError as exc:
-            raise PublishError(f"GitHub publishing request failed (HTTP {exc.code})") from None
+            headers = exc.headers
+            retry_header = headers.get("Retry-After") if headers is not None else None
+            remaining = headers.get("X-RateLimit-Remaining") if headers is not None else None
+            reset = headers.get("X-RateLimit-Reset") if headers is not None else None
+            body = ""
+            try:
+                body = exc.read(2048).decode("utf-8", errors="replace").lower()
+            except (OSError, AttributeError):
+                pass
+            rate_limited = exc.code == 429 or (
+                exc.code == 403 and (
+                    bool(retry_header) or remaining == "0" or "secondary rate limit" in body
+                    or "rate limit exceeded" in body
+                )
+            )
+            if rate_limited:
+                delay = None
+                try:
+                    delay = max(0.0, float(retry_header)) if retry_header else None
+                except (TypeError, ValueError):
+                    delay = None
+                if delay is None and remaining == "0" and reset:
+                    try:
+                        delay = max(0.0, float(reset) - time.time())
+                    except (TypeError, ValueError):
+                        delay = None
+                if delay is None:
+                    delay = 60.0
+                raise PublishError(
+                    "GitHub API rate limit reached; publication must be deferred",
+                    kind=FailureKind.COOLDOWN, status_code=exc.code,
+                    retry_after_seconds=delay,
+                ) from None
+            raise PublishError(
+                f"GitHub publishing request failed (HTTP {exc.code})",
+                status_code=exc.code,
+            ) from None
         except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise PublishError(f"GitHub publishing request failed ({type(exc).__name__})") from None
-        if not isinstance(result, dict):
+        if not isinstance(result, (dict, list)):
             raise PublishError("GitHub returned a malformed publishing response")
         return result
 
@@ -215,10 +263,19 @@ class GitHubPullRequestPublisher:
             raise PublishError("GitHub did not return a valid commit")
 
         slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", task_id).strip("-.")
-        branch_name = f"agent/{slug}-{base_sha[:8]}"
-        self._request("POST", f"{prefix}/git/refs", {
-            "ref": f"refs/heads/{branch_name}", "sha": commit_sha,
-        })
+        branch_name = f"agent/{slug}-{base_sha[:8]}-{execution.patch_sha256[:8]}"
+        ref_path = f"{prefix}/git/ref/heads/{quote(branch_name, safe='/')}"
+        try:
+            self._request("POST", f"{prefix}/git/refs", {
+                "ref": f"refs/heads/{branch_name}", "sha": commit_sha,
+            })
+        except PublishError as exc:
+            if exc.status_code != 422:
+                raise
+            existing_ref = self._request("GET", ref_path)
+            existing_object = existing_ref.get("object") or {}
+            if existing_object.get("sha") != commit_sha:
+                raise PublishError("Existing task branch does not match the tested commit", status_code=422) from None
         try:
             pr = self._request("POST", f"{prefix}/pulls", {
                 "title": title.strip(),
@@ -227,14 +284,35 @@ class GitHubPullRequestPublisher:
                 "body": body,
                 "draft": False,
             })
-        except PublishError:
-            # The ref was created by this invocation. Best-effort cleanup only;
-            # never hide the original PR-creation failure.
-            try:
-                self._request("DELETE", f"{prefix}/git/refs/heads/{quote(branch_name, safe='/')}")
-            except PublishError:
-                pass
-            raise
+        except PublishError as exc:
+            if exc.status_code == 422:
+                query = (
+                    f"{prefix}/pulls?head={quote(owner + ':' + branch_name, safe='')}"
+                    f"&base={quote(base_branch, safe='')}&state=open"
+                )
+                existing_prs = self._request("GET", query)
+                matches = [
+                    item for item in existing_prs
+                    if isinstance(item, dict)
+                    and (item.get("head") or {}).get("ref") == branch_name
+                    and (item.get("head") or {}).get("sha") == commit_sha
+                    and (item.get("base") or {}).get("ref") == base_branch
+                    and (item.get("base") or {}).get("sha") == base_sha
+                    and item.get("state") == "open"
+                    and item.get("draft") is False
+                ] if isinstance(existing_prs, list) else []
+                if len(matches) == 1:
+                    pr = matches[0]
+                else:
+                    raise PublishError("Existing pull request does not match the exact tested head") from None
+            elif exc.kind is FailureKind.COOLDOWN:
+                raise
+            else:
+                try:
+                    self._request("DELETE", f"{prefix}/git/refs/heads/{quote(branch_name, safe='/')}")
+                except PublishError:
+                    pass
+                raise
         number = pr.get("number")
         url = pr.get("html_url")
         head = pr.get("head") or {}
