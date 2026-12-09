@@ -694,7 +694,8 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
 
 
 def _has_exact_head_auditor_approval(
-    api: GitHubAPI, repository: str, number: int, policy, *,
+    read_api: GitHubAPI, repository: str, number: int, policy, *,
+    merge_api: GitHubAPI | None = None,
     executor_login: str = "", publisher_logins: tuple[str, ...] = (),
 ) -> bool:
     """Return true only for a latest, independent, allowlisted approval on the live PR head.
@@ -704,13 +705,13 @@ def _has_exact_head_auditor_approval(
     evidence and remains the sole merge authority.
     """
     owner, name = repository.split("/", 1)
-    pr = api.get(f"/repos/{owner}/{name}/pulls/{number}")
+    pr = read_api.get(f"/repos/{owner}/{name}/pulls/{number}")
     head_sha = (pr.get("head") or {}).get("sha", "")
     if pr.get("state") != "open" or pr.get("draft") is True or pr.get("merged") is True:
         return False
     if not isinstance(head_sha, str) or len(head_sha) != 40:
         return False
-    merge_profile = api.get("/user") or {}
+    merge_profile = (merge_api or read_api).get("/user") or {}
     merge_login = merge_profile.get("login", "")
     excluded = {
         str((pr.get("user") or {}).get("login", "")).casefold(),
@@ -718,7 +719,7 @@ def _has_exact_head_auditor_approval(
         str(merge_login).casefold(),
     }
     excluded.update(login.casefold() for login in publisher_logins if isinstance(login, str))
-    reviews = api.pages(f"/repos/{owner}/{name}/pulls/{number}/reviews?per_page=100")
+    reviews = read_api.pages(f"/repos/{owner}/{name}/pulls/{number}/reviews?per_page=100")
     latest = {}
     for review in reviews:
         login = str((review.get("user") or {}).get("login", "")).casefold()
@@ -777,7 +778,8 @@ def _run_guarded_merge_reconciliation(
             execute = policy.enabled is True and policy.dry_run is False
             audit_result = None
             if execute and _has_exact_head_auditor_approval(
-                api, checkpoint.repository, checkpoint.pull_request, policy,
+                review_api, checkpoint.repository, checkpoint.pull_request, policy,
+                merge_api=api,
                 executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
                 publisher_logins=publisher_logins,
             ):
@@ -797,6 +799,7 @@ def _run_guarded_merge_reconciliation(
             result = execute_gate(
                 api, checkpoint.repository, checkpoint.pull_request, policy,
                 execute=execute, ledger_token=ledger_token,
+                evidence_api=review_api, review_api=review_api,
             )
             decision = result["decision"]["decision"]
             decisions.append({
