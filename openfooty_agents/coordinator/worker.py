@@ -202,6 +202,7 @@ def dispatch_once(
     lease_seconds: int = 900,
     clock: Callable[[], datetime] | None = None,
     heartbeat_interval_seconds: int | None = None,
+    repair_only: bool = False,
 ) -> DispatchResult:
     """Claim, execute and settle one task using revalidated bounded CAS mutations.
 
@@ -226,8 +227,12 @@ def dispatch_once(
             item.task_id for item in recovered.tasks
             if item.status is TaskStatus.COMPLETED
         }
+        selection_pool = tuple(
+            item for item in recovered.tasks
+            if item.status is TaskStatus.RUNNING or not repair_only or item.repair_of is not None
+        )
         ready_candidates = select_ready_tasks(
-            recovered.tasks,
+            selection_pool,
             completed_ids=completed,
             max_concurrent=1,
         )

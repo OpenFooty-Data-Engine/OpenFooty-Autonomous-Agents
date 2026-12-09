@@ -259,5 +259,34 @@ class RuntimeCycleTests(unittest.TestCase):
                 )
 
 
+    def test_repair_only_cycle_never_dispatches_ordinary_queued_work(self):
+        ordinary = task("ordinary-task", 1)
+        repair = replace(task("review-repair", 2), repair_of="root-task")
+        store = MemoryStore(LedgerSnapshot((ordinary, repair)))
+        dispatched = []
+
+        class Reader:
+            def read(self, **kwargs):
+                raise AssertionError("No awaiting-review task should need evidence")
+
+        result = run_cycle(
+            store,
+            lambda selected: (
+                dispatched.append(selected.task_id)
+                or ExecutionOutcome(False, FailureKind.TRANSIENT, "retryable test outcome")
+            ),
+            Reader(),
+            lambda selected: scan_report(),
+            owner="repair-worker", now=NOW, clock=lambda: NOW,
+            repair_only=True,
+        )
+        self.assertEqual(dispatched, ["review-repair"])
+        self.assertEqual(result.dispatch.status, "queued")
+        self.assertEqual(
+            next(item for item in store.snapshot.tasks if item.task_id == "ordinary-task").status,
+            TaskStatus.QUEUED,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

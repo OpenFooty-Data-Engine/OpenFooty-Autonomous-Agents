@@ -1095,6 +1095,36 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # noqa: BLE001 - emit only safe exception class
             print(json.dumps({"ok": False, "error": f"merge_reconciliation_failed_{type(exc).__name__}"}))
             return 1
+    if arguments == ["--reconcile-reviews-only"]:
+        ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
+        read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "").strip()
+        policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
+        if not ledger_token or not read_token or not policy_raw:
+            print(json.dumps({"ok": False, "error": "ledger_read_and_runtime_policy_required"}))
+            return 2
+        if ledger_token == read_token:
+            print(json.dumps({"ok": False, "error": "ledger_and_read_credentials_must_be_distinct"}))
+            return 2
+        try:
+            policy = load_runtime_policy(policy_raw)
+            repositories = tuple(sorted(policy["repositories"]))
+            store = GitHubContentsLedgerStore(token=ledger_token)
+            evidence_reader = GitHubCompletionEvidenceReader(read_token)
+            result = reconcile_review_once(store, evidence_reader, repositories=repositories)
+            print(json.dumps({
+                "ok": True, "mode": "auditor_review_reconciliation_only",
+                "repositories_scanned": list(repositories),
+                "completed": list(result.completed_task_ids),
+                "pending": list(result.pending_task_ids),
+                "blocked": list(result.blocked_task_ids),
+                "repair_tasks_queued": list(result.repair_task_ids),
+                "provider_calls_made": False,
+                "task_execution_started": False,
+            }, sort_keys=True))
+            return 0
+        except Exception as exc:  # noqa: BLE001 - emit only safe exception class
+            print(json.dumps({"ok": False, "error": f"review_reconciliation_failed_{type(exc).__name__}"}))
+            return 1
     if arguments == ["--reconcile-sandbox-reviews-only"]:
         ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
         read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "").strip()
@@ -1159,7 +1189,38 @@ def main(argv: list[str] | None = None) -> int:
                 stream.write(f"needs_executor={'true' if needs_executor else 'false'}\n")
                 stream.write(f"ready_count={count}\n")
         return 0
-    if arguments:
+    if arguments == ["--check-repairs-queued"]:
+        token = os.environ.get("GITHUB_TOKEN", "")
+        try:
+            store = GitHubContentsLedgerStore(token=token)
+            version = store.load()
+            snapshot = recover_expired_claims(version.snapshot, datetime.now(timezone.utc))
+            completed = {
+                task.task_id for task in snapshot.tasks
+                if task.status is TaskStatus.COMPLETED
+            }
+            repair_tasks = tuple(
+                task for task in snapshot.tasks
+                if task.status is TaskStatus.RUNNING or task.repair_of is not None
+            )
+            ready = select_ready_tasks(
+                repair_tasks, completed_ids=completed, max_concurrent=1,
+            )
+            print(json.dumps({
+                "ok": True, "needs_executor": bool(ready), "ready_count": len(ready),
+                "repair_only": True,
+            }, sort_keys=True))
+            output_path = os.environ.get("GITHUB_OUTPUT")
+            if output_path:
+                with open(output_path, "a", encoding="utf-8") as stream:
+                    stream.write(f"needs_executor={'true' if ready else 'false'}\n")
+                    stream.write(f"ready_count={len(ready)}\n")
+            return 0
+        except Exception as exc:  # noqa: BLE001 - emit only safe exception class
+            print(json.dumps({"ok": False, "error": f"repair_queue_check_failed_{type(exc).__name__}"}))
+            return 1
+    review_repairs_only = arguments == ["--review-repairs-only"]
+    if arguments and not review_repairs_only:
         print(json.dumps({"ok": False, "error": "unsupported_arguments"}))
         return 2
     read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "")
@@ -1169,12 +1230,15 @@ def main(argv: list[str] | None = None) -> int:
     auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
     github_token = os.environ.get("GITHUB_TOKEN", "")
     policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
-    if not policy_raw:
+    if not policy_raw and not review_repairs_only:
         policy_path = Path(__file__).resolve().parents[2] / "config" / "runtime_policy.json"
         try:
             policy_raw = policy_path.read_text(encoding="utf-8")
         except OSError:
             policy_raw = ""
+    if review_repairs_only and not policy_raw:
+        print(json.dumps({"ok": False, "error": "owner_controlled_runtime_policy_required_for_review_repair_dispatch"}))
+        return 2
     image = os.environ.get("OPENFOOTY_EXECUTOR_IMAGE", "openfooty-agent-executor:runtime")
     run_id = os.environ.get("GITHUB_RUN_ID", "manual-coordinator-cycle")
     worker_id = os.environ.get("OPENFOOTY_WORKER_ID", "1").strip() or "1"
@@ -1216,6 +1280,7 @@ def main(argv: list[str] | None = None) -> int:
                 store, executor, evidence_reader, reconnaissance,
                 owner=owner, now=datetime.now(timezone.utc),
                 lease_seconds=1800, heartbeat_interval_seconds=300,
+                repair_only=review_repairs_only,
             )
             merge_decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=github_token, target_token=merge_token,

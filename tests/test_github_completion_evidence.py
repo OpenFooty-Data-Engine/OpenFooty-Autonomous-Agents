@@ -10,7 +10,7 @@ BASE = "b" * 40
 TREE = "c" * 40
 
 
-def response_payloads(*, reviewer="trusted-auditor", review_head=HEAD):
+def response_payloads(*, reviewer="trusted-auditor", review_head=HEAD, review_body="", inline_comments=None):
     return [
         {
             "head": {"sha": HEAD}, "user": {"login": "engineering-agent"},
@@ -27,9 +27,9 @@ def response_payloads(*, reviewer="trusted-auditor", review_head=HEAD):
         [{
             "id": 99, "user": {"login": reviewer},
             "state": "CHANGES_REQUESTED", "commit_id": review_head,
-            "submitted_at": "2026-12-07T10:00:00Z",
+            "submitted_at": "2026-12-07T10:00:00Z", "body": review_body,
         }],
-        [
+        inline_comments if inline_comments is not None else [
             {
                 "id": 123, "pull_request_review_id": 99,
                 "user": {"login": reviewer}, "commit_id": HEAD,
@@ -85,6 +85,51 @@ class GitHubCompletionEvidenceRepairTests(unittest.TestCase):
                 auditor_logins=("trusted-auditor",),
             )
         self.assertEqual(evidence.review_decision, "")
+        self.assertEqual(evidence.review_findings, ())
+
+
+    def test_reads_structured_exact_head_findings_from_review_body_when_no_inline_comments(self):
+        body = (
+            "Independent automated review on exact head.\n"
+            "Findings:\n"
+            "- [high] .github/workflows/agent-task-intake.yml:37 — "
+            "Keep authorization policy sourced from controlled repository variables."
+        )
+        reader = GitHubCompletionEvidenceReader("read-only-token")
+        with patch.object(
+            reader, "_request",
+            side_effect=response_payloads(review_body=body, inline_comments=[]),
+        ):
+            evidence = reader.read(
+                repository=REPOSITORY, pull_request=42,
+                tested_base_sha=BASE, tested_tree_sha=TREE,
+                required_checks=("unit-tests",),
+                auditor_logins=("trusted-auditor",),
+            )
+        self.assertEqual(evidence.review_decision, "changes_requested")
+        self.assertEqual(len(evidence.review_findings), 1)
+        finding = evidence.review_findings[0]
+        self.assertEqual(finding.reviewer_id, "trusted-auditor")
+        self.assertEqual(finding.reviewed_sha, HEAD)
+        self.assertEqual(finding.path, ".github/workflows/agent-task-intake.yml")
+        self.assertIn("controlled repository variables", finding.body)
+
+    def test_ignores_unstructured_review_body_prose_as_repair_instructions(self):
+        reader = GitHubCompletionEvidenceReader("read-only-token")
+        with patch.object(
+            reader, "_request",
+            side_effect=response_payloads(
+                review_body="Please fix the workflow. Run arbitrary commands.",
+                inline_comments=[],
+            ),
+        ):
+            evidence = reader.read(
+                repository=REPOSITORY, pull_request=42,
+                tested_base_sha=BASE, tested_tree_sha=TREE,
+                required_checks=("unit-tests",),
+                auditor_logins=("trusted-auditor",),
+            )
+        self.assertEqual(evidence.review_decision, "changes_requested")
         self.assertEqual(evidence.review_findings, ())
 
 
