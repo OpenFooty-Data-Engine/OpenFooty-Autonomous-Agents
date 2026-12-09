@@ -56,8 +56,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             sandbox["trusted_test_commands"],
             [["python", "-m", "unittest", "discover", "-s", "tests", "-v"]],
         )
-        self.assertTrue(sandbox["owner_signoff_required"])
-        self.assertEqual(sandbox["owner_logins"], ["jacksonader003-ship-it"])
+        self.assertFalse(sandbox["owner_signoff_required"])
+        self.assertEqual(sandbox["owner_logins"], [])
 
     def test_rejects_unapproved_repository_and_missing_auditor(self):
         invalid_repo = policy()
