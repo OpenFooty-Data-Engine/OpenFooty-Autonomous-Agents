@@ -191,7 +191,7 @@ class AutonomousAuditorTests(unittest.TestCase):
             side_effect=[RuntimeError("private cloudflare payload"), ValueError("private gemini payload")],
         ):
             with self.assertRaisesRegex(
-                ValueError, "^auditor_model_unavailable_valueerror$"
+                ValueError, "^auditor_model_unavailable_cloudflare_runtimeerror_gemini_valueerror$"
             ) as caught:
                 audit_and_submit_review(
                     read_api, FakeAPI(), "owner/repo", 7, policy(),
