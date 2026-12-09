@@ -15,7 +15,7 @@ def policy(**changes):
         allowed_repositories=("OpenFooty-Data-Engine/football-prediction-app",),
         allowed_base_branches=("main",), required_checks=("unit-tests",),
         auditor_logins=("trusted-auditor",), owner_logins=("repo-owner",),
-        owner_signoff_paths=("scripts/production.py",),
+        high_risk_paths=("scripts/production.py",),
     )
     return replace(value, **changes)
 
@@ -78,13 +78,26 @@ class SafeMergeGateTests(unittest.TestCase):
                  MergeReview("trusted-auditor","CHANGES_REQUESTED",HEAD,"2026-12-09T10:01:00Z"))
         self.assertFalse(evaluate_merge(evidence(reviews=reviews), policy()).eligible)
 
-    def test_owner_signoff_paths_need_owner_approval_on_exact_head(self):
-        ev=evidence(changed_paths=("scripts/production.py",))
-        self.assertFalse(evaluate_merge(ev, policy()).eligible)
-        reviews=ev.reviews+(MergeReview("repo-owner","APPROVED",HEAD,"2026-12-09T10:02:00Z","owner"),)
-        decision=evaluate_merge(replace(ev,reviews=reviews),policy())
+    def test_high_risk_paths_auto_merge_without_owner_approval_after_full_checks(self):
+        ev=evidence(
+            changed_paths=("scripts/production.py",),
+            checkpoint_owner_signoff_required=True,
+            checkpoint_owner_logins=("repo-owner",),
+        )
+        decision=evaluate_merge(ev, policy(owner_logins=()))
         self.assertTrue(decision.eligible)
-        self.assertEqual(decision.owner_login,"repo-owner")
+        self.assertEqual(decision.risk_tier, "high")
+        self.assertEqual(decision.owner_login, "")
+
+    def test_high_risk_requires_complete_exact_head_check_inventory(self):
+        ev=evidence(changed_paths=("scripts/production.py",))
+        self.assertFalse(evaluate_merge(replace(ev, check_inventory_complete=False), policy()).eligible)
+        failed=(MergeCheck("unit-tests", HEAD, "completed", "success"),
+                MergeCheck("security-scan", HEAD, "completed", "failure"))
+        self.assertFalse(evaluate_merge(replace(ev, checks=failed), policy()).eligible)
+        stale=(MergeCheck("unit-tests", HEAD, "completed", "success"),
+               MergeCheck("security-scan", "e"*40, "completed", "success"))
+        self.assertFalse(evaluate_merge(replace(ev, checks=stale), policy()).eligible)
 
     def test_owner_opt_in_is_required_for_execution_and_dry_run_never_merges(self):
         dry = evaluate_merge(evidence(), policy(dry_run=True))
