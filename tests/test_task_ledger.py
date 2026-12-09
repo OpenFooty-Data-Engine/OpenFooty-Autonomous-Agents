@@ -55,6 +55,19 @@ class TaskLedgerTests(unittest.TestCase):
         self.assertEqual(snapshot.tasks[0].status, TaskStatus.COMPLETED)
         self.assertEqual(snapshot.claims, ())
 
+    def test_active_path_lock_prevents_second_claim_even_after_stale_selection(self):
+        active = claim_task(LedgerSnapshot((task("task-1"),)), "task-1", "agent-a", NOW, 300)
+        conflicting = Task(
+            "task-2", "OpenFooty-Data-Engine/football-prediction-app",
+            "Conflicting task", 2,
+            (WorkItem("item-2", "Edit same path", ("src/example.py",), ("Tests pass",)),),
+            ("Acceptance criteria pass",),
+        )
+        conflicting = attach_reconnaissance(conflicting, SCAN_ID, BASE_SHA)
+        snapshot = LedgerSnapshot(active.tasks + (conflicting,), active.claims)
+        with self.assertRaisesRegex(ValueError, "paths conflict"):
+            claim_task(snapshot, "task-2", "agent-b", NOW, 300)
+
     def test_active_claim_cannot_be_stolen(self):
         snapshot = claim_task(LedgerSnapshot((task(),)), "task-1", "agent-a", NOW, 300)
         with self.assertRaises(ValueError):
