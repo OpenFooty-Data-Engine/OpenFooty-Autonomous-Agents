@@ -8,12 +8,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import os
+import random
+import time
 from typing import Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from openfooty_agents.providers.routing import FailureKind, classify_failure, choose_next
+
+_MAX_INLINE_RETRY_AFTER_SECONDS = 30.0
+_MAX_EXPONENTIAL_BACKOFF_SECONDS = 8.0
 
 
 @dataclass(frozen=True)
@@ -141,6 +146,9 @@ def _post(url: str, payload: dict, headers: dict[str, str], timeout: int) -> dic
         compact_metadata = metadata.replace("_", "").replace("-", "").replace(" ", "")
         daily_exhausted = any(token in compact_metadata for token in (
             "perday", "dailyquota", "requestsperday", "rpd",
+            # Cloudflare Workers AI documents internal code 3036 and the
+            # explicit "daily free allocation" message for exhausted neurons.
+            "dailyfreeallocation", "3036",
         ))
         retry_after = None
         header = exc.headers.get("Retry-After") if exc.headers else None
@@ -155,8 +163,12 @@ def _post(url: str, payload: dict, headers: dict[str, str], timeout: int) -> dic
                     retry_after = max(0.0, (retry_time - datetime.now(timezone.utc)).total_seconds())
                 except (TypeError, ValueError, OverflowError):
                     retry_after = None
+        failure_kind = (
+            FailureKind.QUOTA_EXHAUSTED if daily_exhausted
+            else classify_failure(exc.code, metadata)
+        )
         raise ProviderError(
-            "provider", classify_failure(exc.code, metadata), exc.code,
+            "provider", failure_kind, exc.code,
             retry_after_seconds=retry_after,
             daily_quota_exhausted=daily_exhausted,
         ) from None
@@ -357,11 +369,12 @@ def generate_with_fallback(
     response_mime_type: str | None = None,
     response_schema: dict | None = None,
 ) -> ModelResponse:
-    """Try configured providers in order with bounded retries and safe fallback.
+    """Try configured providers with bounded, Retry-After-aware backoff.
 
-    Quota exhaustion skips directly to the next provider. Transient and malformed
-    output receive bounded retries on the same provider. Refusals, permission
-    failures and unknown errors are terminal; they are never routed around.
+    Explicit daily quota exhaustion skips a provider. Short-lived rate limits and
+    transient errors receive one bounded retry; long Retry-After windows defer
+    that provider and use only the next explicitly configured provider. No paid
+    or unlisted provider is ever added.
     """
     ordered = tuple(dict.fromkeys(
         name.strip().lower() for name in providers
@@ -406,5 +419,26 @@ def generate_with_fallback(
             )
             if decision.terminal or decision.provider is None or decision.attempt is None:
                 raise
+            if decision.provider == current:
+                if exc.retry_after_seconds is not None:
+                    delay = max(0.0, float(exc.retry_after_seconds))
+                else:
+                    delay = min(
+                        _MAX_EXPONENTIAL_BACKOFF_SECONDS,
+                        float(2 ** max(0, attempt - 1)),
+                    )
+                if delay > _MAX_INLINE_RETRY_AFTER_SECONDS:
+                    # Never retry before the provider's requested time. Defer
+                    # this provider to a later coordinator cycle and use only
+                    # an explicitly configured fallback in this cycle.
+                    decision = choose_next(
+                        ordered, current, FailureKind.TRANSIENT,
+                        max(attempt, 2), attempts_by_provider=attempts_by_provider,
+                    )
+                    if decision.terminal or decision.provider is None or decision.attempt is None:
+                        raise
+                elif delay > 0:
+                    jitter = random.uniform(0.0, min(1.0, delay * 0.25))
+                    time.sleep(delay + jitter)
             current, attempt = decision.provider, decision.attempt
     raise ProviderError("none", FailureKind.UNKNOWN)

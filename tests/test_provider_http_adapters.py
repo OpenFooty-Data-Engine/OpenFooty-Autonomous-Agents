@@ -267,8 +267,24 @@ class ProviderAdapterTests(unittest.TestCase):
             with self.assertRaises(ProviderError) as caught:
                 _post("https://host/?key=secret", {}, {}, 1)
         self.assertNotIn("secret", str(caught.exception))
-        self.assertEqual(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
+        self.assertEqual(caught.exception.kind, FailureKind.TRANSIENT)
 
+
+    def test_cloudflare_daily_free_allocation_429_is_quota_exhausted(self):
+        from urllib.error import HTTPError
+        from io import BytesIO
+        body = b'{"errors":[{"code":3036,"message":"You have used up your daily free allocation"}]}'
+        error = HTTPError(
+            "https://host/", 429, "limited", {"Retry-After": "60"}, BytesIO(body),
+        )
+        with patch("openfooty_agents.providers.http_adapters.urlopen", side_effect=error):
+            from openfooty_agents.providers.http_adapters import _post
+            with self.assertRaises(ProviderError) as caught:
+                _post("https://host/", {}, {}, 1)
+        self.assertEqual(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
+        self.assertTrue(caught.exception.daily_quota_exhausted)
+        self.assertEqual(caught.exception.retry_after_seconds, 60.0)
+        self.assertNotIn("daily free allocation", str(caught.exception))
 
     def test_quota_failure_falls_back_without_retrying_same_provider(self):
         from openfooty_agents.providers.http_adapters import ModelResponse
@@ -306,10 +322,51 @@ class ProviderAdapterTests(unittest.TestCase):
             if provider == "nvidia":
                 raise ProviderError(provider, FailureKind.TRANSIENT, 503)
             return ModelResponse(provider, "model", "ok")
-        with patch("openfooty_agents.providers.http_adapters.generate", side_effect=fake):
+        with patch("openfooty_agents.providers.http_adapters.generate", side_effect=fake), patch(
+            "openfooty_agents.providers.http_adapters.time.sleep"
+        ):
             result = generate_with_fallback(("nvidia", "gemini"), "prompt")
         self.assertEqual(result.provider, "gemini")
         self.assertEqual(calls, ["nvidia", "nvidia", "gemini"])
+
+    def test_retry_after_is_respected_for_short_rate_limits(self):
+        from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
+        from openfooty_agents.providers.routing import FailureKind
+        calls = []
+        def fake(provider, prompt, **kwargs):
+            calls.append(provider)
+            if len(calls) == 1:
+                raise ProviderError(
+                    provider, FailureKind.TRANSIENT, 429, retry_after_seconds=4,
+                )
+            return ModelResponse(provider, "model", "ok")
+        with patch("openfooty_agents.providers.http_adapters.generate", side_effect=fake), patch(
+            "openfooty_agents.providers.http_adapters.time.sleep"
+        ) as sleep:
+            result = generate_with_fallback(("cloudflare",), "prompt")
+        self.assertEqual(result.provider, "cloudflare")
+        self.assertEqual(calls, ["cloudflare", "cloudflare"])
+        self.assertGreaterEqual(sleep.call_args.args[0], 4.0)
+        self.assertLess(sleep.call_args.args[0], 5.1)
+
+    def test_long_retry_after_defers_rate_limited_provider_without_early_retry(self):
+        from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
+        from openfooty_agents.providers.routing import FailureKind
+        calls = []
+        def fake(provider, prompt, **kwargs):
+            calls.append(provider)
+            if provider == "cloudflare":
+                raise ProviderError(
+                    provider, FailureKind.TRANSIENT, 429, retry_after_seconds=300,
+                )
+            return ModelResponse(provider, "model", "ok")
+        with patch("openfooty_agents.providers.http_adapters.generate", side_effect=fake), patch(
+            "openfooty_agents.providers.http_adapters.time.sleep"
+        ) as sleep:
+            result = generate_with_fallback(("cloudflare", "gemini"), "prompt")
+        self.assertEqual(result.provider, "gemini")
+        self.assertEqual(calls, ["cloudflare", "gemini"])
+        sleep.assert_not_called()
 
 
 class CloudflareStructuredFallbackIntegrationTests(unittest.TestCase):
