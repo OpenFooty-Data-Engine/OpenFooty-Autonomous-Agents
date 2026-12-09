@@ -9,7 +9,8 @@ from typing import Protocol
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, Role
 from openfooty_agents.coordinator.completion import completion_evidence_errors
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
-from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, validate_task
+from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, apply_failure, validate_task
+from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
 )
@@ -283,6 +284,18 @@ def reconcile_review_once(store, evidence_reader: EvidenceReader) -> ReviewRecon
             except Exception:
                 pending.append(task.task_id)
                 continue
+            # A closed, unmerged PR cannot ever satisfy the review checkpoint.
+            # Consume one bounded invalid-output attempt and clear the stale
+            # checkpoint so the same task can be freshly scanned and retried.
+            if getattr(evidence, "pr_state", "") == "closed" and not getattr(evidence, "merged", False):
+                retried = apply_failure(
+                    task, FailureKind.INVALID_OUTPUT,
+                    "Published pull request was closed without merge",
+                )
+                tasks[task.task_id] = replace(retried, checkpoint="", owner=None)
+                changed = True
+                continue
+
             if not _evidence_matches_checkpoint(evidence, checkpoint):
                 pending.append(task.task_id)
                 continue
