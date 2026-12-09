@@ -36,7 +36,7 @@ from openfooty_agents.integrations.github_pr_publisher import (
 from openfooty_agents.providers.code_patch_agent import generate_code_patch_proposal_for_role
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
-from openfooty_agents.coordinator.github_merge_runtime import GitHubAPI, execute_gate, load_policy as load_merge_policy
+from openfooty_agents.coordinator.github_merge_runtime import API, GitHubAPI, execute_gate, load_policy as load_merge_policy
 from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review
 from openfooty_agents.recon.scanner import scan_repository
 
@@ -540,13 +540,34 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                         continue
 
                     runs = api.get(f"{prefix}/actions/runs?head_sha={head}&event=pull_request&per_page=100")
+                    workflow_runs = runs.get("workflow_runs", [])
                     matching_base = any(
                         run.get("head_sha") == head
                         and any((item.get("base") or {}).get("sha") == base for item in run.get("pull_requests", []))
-                        for run in runs.get("workflow_runs", [])
+                        for run in workflow_runs
                     )
                     if not matching_base:
-                        results.append({"repository": repository, "pull_request": number, "status": "waiting_for_base_bound_workflow"})
+                        stale_base_run = any(
+                            run.get("head_sha") == head
+                            and any(
+                                item.get("number") == number
+                                and (item.get("base") or {}).get("sha") != base
+                                for item in run.get("pull_requests", [])
+                            )
+                            for run in workflow_runs
+                        )
+                        head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
+                        if stale_base_run and head_repository == repository and pr.get("mergeable") is True:
+                            api.request(
+                                "POST", f"{API}{prefix}/pulls/{number}/update-branch",
+                                {"expected_head_sha": head},
+                            )
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "base_update_requested",
+                            })
+                        else:
+                            results.append({"repository": repository, "pull_request": number, "status": "waiting_for_base_bound_workflow"})
                         continue
 
                     check_data = api.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
