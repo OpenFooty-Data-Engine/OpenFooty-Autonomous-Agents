@@ -358,7 +358,21 @@ def reconcile_review_once(
                 continue
 
             if completion_evidence_errors(evidence):
-                pending.append(task.task_id)
+                if (
+                    getattr(evidence, "pr_state", "") == "closed"
+                    and getattr(evidence, "merged", False)
+                ):
+                    tasks[task.task_id] = replace(
+                        task, status=TaskStatus.BLOCKED, owner=None,
+                        last_error=(
+                            "Merged pull request lacks valid exact-head completion evidence; "
+                            "operator reconciliation required"
+                        ),
+                    )
+                    blocked.append(task.task_id)
+                    changed = True
+                else:
+                    pending.append(task.task_id)
                 continue
             tasks[task.task_id] = replace(
                 task, status=TaskStatus.COMPLETED, owner=None, last_error="",
