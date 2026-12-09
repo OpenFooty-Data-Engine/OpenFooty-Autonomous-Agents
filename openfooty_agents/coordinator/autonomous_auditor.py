@@ -178,17 +178,18 @@ def audit_and_submit_review(
             ("gemini", *_model_review(prompt, "gemini")),
         ]
     else:
-        model, review = None, None
+        model, review, selected_provider = None, None, None
         last_error = None
         for provider in providers:
             try:
                 model, review = _model_review(prompt, provider)
+                selected_provider = provider
                 break
             except Exception as exc:  # noqa: BLE001 - do not expose provider payloads
                 last_error = type(exc).__name__
-        if review is None:
+        if review is None or selected_provider is None:
             raise RuntimeError("auditor_model_unavailable_" + (last_error or "Unknown"))
-        model_reviews = [(providers[0], model, review)]
+        model_reviews = [(selected_provider, model, review)]
     findings = []
     for provider, model, review in model_reviews:
         for finding in review["findings"]:
