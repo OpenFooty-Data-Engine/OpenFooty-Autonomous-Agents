@@ -436,16 +436,18 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         import contextlib
 
         output = StringIO()
-        with patch.dict("os.environ", {
-            "GITHUB_TOKEN": "central-ledger-token",
-            "OPENFOOTY_MERGE_TOKEN": "dedicated-merge-token",
-            "OPENFOOTY_AUDITOR_TOKEN": "dedicated-auditor-token",
-            "TARGET_REPOSITORY_PUBLISHER_TOKEN": "dedicated-publisher-token",
-            "OPENFOOTY_TASK_EXECUTOR_LOGIN": "stale-login",
-        }, clear=True), \\
-             patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api, \\
-             patch("openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation") as reconcile, \\
-             contextlib.redirect_stdout(output):
+        with (
+            patch.dict("os.environ", {
+                "GITHUB_TOKEN": "central-ledger-token",
+                "OPENFOOTY_MERGE_TOKEN": "dedicated-merge-token",
+                "OPENFOOTY_AUDITOR_TOKEN": "dedicated-auditor-token",
+                "TARGET_REPOSITORY_PUBLISHER_TOKEN": "dedicated-publisher-token",
+                "OPENFOOTY_TASK_EXECUTOR_LOGIN": "stale-login",
+            }, clear=True),
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation") as reconcile,
+            contextlib.redirect_stdout(output),
+        ):
             api.return_value.get.return_value = {"login": "actual-publisher"}
             code = main(["--reconcile-merges-only"])
         self.assertEqual(code, 2)
