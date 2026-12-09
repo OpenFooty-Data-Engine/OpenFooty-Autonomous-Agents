@@ -131,12 +131,19 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertEqual(api.calls, [])
 
     def test_execute_gate_separates_review_evidence_and_merge_credentials(self):
+        from types import SimpleNamespace
+
         merge_api = object()
         evidence_api = object()
         policy = make_policy(enabled=True, dry_run=False)
-        with patch("openfooty_agents.coordinator.github_merge_runtime.request_auditor_review") as request_review, \\
-             patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence", return_value=make_evidence()) as collect, \\
-             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit") as persist:
+        audit_json = json.dumps({"decision": {"audit_id": "audit-test"}})
+        with (
+            patch("openfooty_agents.coordinator.github_merge_runtime.request_auditor_review") as request_review,
+            patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence", return_value=make_evidence()) as collect,
+            patch("openfooty_agents.coordinator.github_merge_runtime.evaluate_merge", return_value=SimpleNamespace(should_merge=False)),
+            patch("openfooty_agents.coordinator.github_merge_runtime.serialize_merge_audit", return_value=audit_json),
+            patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit") as persist,
+        ):
             result = execute_gate(
                 merge_api, "owner/repo", 5, policy, True,
                 evidence_api=evidence_api, review_api=evidence_api,
@@ -145,7 +152,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         request_review.assert_called_once_with(evidence_api, "owner/repo", 5, policy)
         collect.assert_called_once()
         self.assertIs(collect.call_args.kwargs["evidence_api"], evidence_api)
-        persist.assert_called_once()
+        persist.assert_called_once_with(evidence_api, "owner/repo", 5, audit_json)
 
     def test_non_execute_invocation_is_always_dry_run(self):
         policy = make_policy(enabled=True, dry_run=False)
