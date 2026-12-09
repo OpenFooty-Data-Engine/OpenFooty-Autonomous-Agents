@@ -56,7 +56,7 @@ def make_event(*, association: str, login: str) -> dict:
 class IssueIntakeIdentityTests(unittest.TestCase):
     def test_trusted_author_allowlist_is_read_from_policy(self):
         self.assertEqual(
-            _trusted_authors_from_policy('{"auditor_logins":["owner-login","",7]}'),
+            _trusted_authors_from_policy('{"trusted_submitter_logins":["owner-login","",7],"auditor_logins":["reviewer"]}'),
             {"owner-login"},
         )
         self.assertEqual(_trusted_authors_from_policy("not-json"), set())
