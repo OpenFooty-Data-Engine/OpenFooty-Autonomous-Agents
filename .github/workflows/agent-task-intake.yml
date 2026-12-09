@@ -34,7 +34,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_EVENT_PATH: ${{ github.event_path }}
-        run: OPENFOOTY_RUNTIME_POLICY_JSON="$(cat config/runtime_policy.json)" python -m openfooty_agents.coordinator.issue_intake
+          OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
+        run: python -m openfooty_agents.coordinator.issue_intake
       - name: Confirm queued task
         if: success()
         uses: actions/github-script@v7
