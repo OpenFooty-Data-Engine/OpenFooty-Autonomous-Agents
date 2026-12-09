@@ -56,6 +56,12 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             GitHubAPI("")
 
+    def test_graphql_errors_use_safe_machine_readable_code(self):
+        api = GitHubAPI("token")
+        with patch.object(api, "request", return_value=({"errors": [{"message": "private details"}]}, {})):
+            with self.assertRaisesRegex(RuntimeError, "^github_graphql_error$"):
+                api.graphql("query { viewer { login } }", {})
+
     def test_execution_requires_explicit_owner_opt_in_before_network(self):
         with self.assertRaisesRegex(RuntimeError, "enabled=true and dry_run=false"):
             execute_gate(object(), "owner/repo", 5, make_policy(), True)
@@ -123,6 +129,30 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             )
         self.assertEqual(requested, ())
         self.assertEqual(api.calls, [])
+
+    def test_execute_gate_separates_review_evidence_and_merge_credentials(self):
+        from types import SimpleNamespace
+
+        merge_api = object()
+        evidence_api = object()
+        policy = make_policy(enabled=True, dry_run=False)
+        audit_json = json.dumps({"decision": {"audit_id": "audit-test"}})
+        with (
+            patch("openfooty_agents.coordinator.github_merge_runtime.request_auditor_review") as request_review,
+            patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence", return_value=make_evidence()) as collect,
+            patch("openfooty_agents.coordinator.github_merge_runtime.evaluate_merge", return_value=SimpleNamespace(should_merge=False)),
+            patch("openfooty_agents.coordinator.github_merge_runtime.serialize_merge_audit", return_value=audit_json),
+            patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit") as persist,
+        ):
+            result = execute_gate(
+                merge_api, "owner/repo", 5, policy, True,
+                evidence_api=evidence_api, review_api=evidence_api,
+            )
+        self.assertFalse(result["merged"])
+        request_review.assert_called_once_with(evidence_api, "owner/repo", 5, policy)
+        collect.assert_called_once()
+        self.assertIs(collect.call_args.kwargs["evidence_api"], evidence_api)
+        persist.assert_called_once_with(evidence_api, "owner/repo", 5, audit_json)
 
     def test_non_execute_invocation_is_always_dry_run(self):
         policy = make_policy(enabled=True, dry_run=False)
