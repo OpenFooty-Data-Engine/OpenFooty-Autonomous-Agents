@@ -225,7 +225,10 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertIn("validate_attempt_budget", workflow)
         self.assertIn('item.task_id == "issue-184"', workflow)
         self.assertIn("and item.attempts == 0", workflow)
-        self.assertIn('item.attempt_history == ("attempt=0;failure=configuration",)', workflow)
+        self.assertIn('item.attempt_history in known_recovery_histories', workflow)
+        self.assertIn('item.last_error in known_recovery_errors', workflow)
+        self.assertIn('Patch generation rejected a fixed configuration or input contract (category=unapproved_patch_repair_feedback)', workflow)
+        self.assertIn('reconnaissance_sha="", reconnaissance_base_sha=""', workflow)
         self.assertIn('or task.attempts != 0', workflow)
 
     def test_patch_recovery_has_three_bounded_proposals(self):
