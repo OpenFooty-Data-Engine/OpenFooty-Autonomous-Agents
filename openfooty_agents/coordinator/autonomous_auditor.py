@@ -69,6 +69,8 @@ def _parse_review(raw: str) -> dict:
             "severity": finding["severity"], "path": finding["path"],
             "line": line, "detail": finding["detail"].strip(),
         })
+    if value["decision"] == "request_changes" and not normalized:
+        raise ValueError("auditor_model_changes_requested_without_findings")
     # A model cannot approve while reporting a defect.
     decision = "request_changes" if normalized else value["decision"]
     return {"decision": decision, "summary": value["summary"].strip(), "findings": normalized}
