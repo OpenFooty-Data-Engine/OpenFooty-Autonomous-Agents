@@ -23,6 +23,8 @@ on:
           - gemini-3.8-flash
           - gemini-2.5-flash-lite
         default: gemini-3.5-flash-lite
+  schedule:
+    - cron: "*/30 * * * *"
 
 permissions:
   contents: write
@@ -34,7 +36,7 @@ concurrency:
 
 jobs:
   sandbox-cycle:
-    if: ${{ inputs.confirm_sandbox_only == true && inputs.confirm_zero_cost_provider == true }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.confirm_sandbox_only == true && inputs.confirm_zero_cost_provider == true) || (github.event_name == 'schedule' && vars.OPENFOOTY_SANDBOX_AUTONOMOUS_ENABLED == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -50,11 +52,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: Validate the one-task sandbox boundary and $0 provider
+        id: preflight
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ inputs.gemini_model }}
+          GEMINI_MODEL: ${{ inputs.gemini_model || vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
           GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -124,6 +127,19 @@ jobs:
               or len(snapshot.tasks) != len(history) + len(stale_reviews) + 1
           ):
               raise SystemExit("Refusing run: expected preserved failed history, the immutable stale issue-138 checkpoint, and exactly one fresh queued task")
+          if not queued:
+              print(json.dumps({
+                  "status": "sandbox_idle",
+                  "repository": sandbox,
+                  "preserved_failed_tasks": len(history),
+                  "stale_checkpoint_tasks": [item.task_id for item in stale_reviews],
+                  "production_dispatch_flags_changed": False,
+              }, sort_keys=True))
+              output_path = os.environ.get("GITHUB_OUTPUT")
+              if output_path:
+                  with open(output_path, "a", encoding="utf-8") as stream:
+                      stream.write("task_available=false\\n")
+              raise SystemExit(0)
           task = queued[0]
           stale_paths = tuple(path for item in stale_reviews[0].work_items for path in item.paths)
           approved_path = ("tests/test_agent_sandbox.py",)
@@ -177,17 +193,22 @@ jobs:
               "eligible_zero_cost_providers": eligible if task.status is TaskStatus.QUEUED else [],
               "production_dispatch_flags_changed": False,
           }, sort_keys=True))
+          output_path = os.environ.get("GITHUB_OUTPUT")
+          if output_path:
+              with open(output_path, "a", encoding="utf-8") as stream:
+                  stream.write("task_available=true\\n")
           PY
       - name: Check whether the task needs an executor
+        if: steps.preflight.outputs.task_available == 'true'
         id: queue
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python -m openfooty_agents.coordinator.production_cycle --check-queued
       - name: Set up cached Docker builder
-        if: steps.queue.outputs.needs_executor == 'true'
+        if: steps.preflight.outputs.task_available == 'true' && steps.queue.outputs.needs_executor == 'true'
         uses: docker/setup-buildx-action@v3
       - name: Build disposable isolated executor only when needed
-        if: steps.queue.outputs.needs_executor == 'true'
+        if: steps.preflight.outputs.task_available == 'true' && steps.queue.outputs.needs_executor == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -196,6 +217,7 @@ jobs:
           load: true
           cache-from: type=gha
       - name: Execute or reconcile the single sandbox task
+        if: steps.preflight.outputs.task_available == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
