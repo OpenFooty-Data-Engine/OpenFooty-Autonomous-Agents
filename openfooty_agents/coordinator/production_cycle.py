@@ -204,6 +204,17 @@ def _build_reconnaissance_context(report: dict[str, Any], *, expected_scan_id: s
     return encoded
 
 
+_SANDBOX_SEMANTIC_REPAIR_FEEDBACK = (
+    "The previous patch applied and passed trusted tests but failed the task-specific "
+    "sandbox acceptance contract. Re-read every acceptance criterion and the exact "
+    "source file. Preserve the existing readiness test byte-for-byte; add exactly one "
+    "test_json_round_trip_preserves_nested_data method with a single module-level json "
+    "import, nested match/goals/metadata data, json.dumps(data, sort_keys=True), "
+    "json.loads(encoded), and self.assertEqual(decoded, data). Change no other file "
+    "or test method."
+)
+
+
 _ISOLATED_FAILURES = {
     "Patch failed git apply --check",
     "Patch could not be applied",
@@ -518,10 +529,22 @@ class ProductionExecutor:
                     changed_files[relative] = path.read_text(encoding="utf-8")
 
                 if not _validate_sandbox_acceptance_patch(task, source_files, changed_files):
+                    logging.getLogger(__name__).info(
+                        "OPENFOOTY_PATCH_SEMANTIC_VALIDATION_REJECTED %s",
+                        json.dumps({
+                            "event": "patch_semantic_validation_rejected",
+                            "attempt": proposal_attempt + 1,
+                            "changed_paths": sorted(changed_files),
+                        }, sort_keys=True),
+                    )
+                    if proposal_attempt == 0 and task.repository == SANDBOX_PROFILE.repository:
+                        repair_feedback = _SANDBOX_SEMANTIC_REPAIR_FEEDBACK
+                        continue
                     return ExecutionOutcome(
                         False, FailureKind.INVALID_OUTPUT,
                         "Patch did not satisfy the deterministic sandbox acceptance criteria",
                     )
+                break
 
                 checks = tuple(repository_policy["required_checks"])
                 auditors = tuple(policy["auditor_logins"])
