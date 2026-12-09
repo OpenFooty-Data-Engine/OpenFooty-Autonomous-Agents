@@ -71,6 +71,7 @@ class MergeEvidence:
     reviews: tuple[MergeReview, ...]
     threads: tuple[MergeThread, ...]
     check_inventory_complete: bool = True
+    live_base_sha: str = ""
 
 @dataclass(frozen=True)
 class MergeDecision:
@@ -130,6 +131,8 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
     if not evidence.task_executor_login.strip(): errors.append("Task executor identity evidence is missing")
     if not _valid_sha(evidence.head_sha) or not _valid_sha(evidence.base_sha):
         errors.append("PR head or base SHA is invalid")
+    if not _valid_sha(evidence.live_base_sha) or evidence.base_sha != evidence.live_base_sha:
+        errors.append("PR base SHA does not match live base branch head")
     if evidence.tested_base_sha != evidence.base_sha:
         errors.append("Tested base SHA does not match current PR base")
     if not _valid_sha(evidence.tested_tree_sha) or evidence.published_tree_sha != evidence.tested_tree_sha:
