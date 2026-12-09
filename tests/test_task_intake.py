@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from openfooty_agents.coordinator.intake import enqueue_task
-from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
+from openfooty_agents.coordinator.ledger import LedgerConflictError, LedgerSnapshot, decode_snapshot, encode_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
 
 
@@ -22,7 +22,7 @@ class MemoryStore:
 
     def save(self, snapshot, expected_blob_sha):
         if expected_blob_sha != self.blob_sha:
-            raise RuntimeError("CAS conflict")
+            raise LedgerConflictError("CAS conflict")
         self.snapshot = decode_snapshot(encode_snapshot(snapshot))
         self.saves += 1
         self.blob_sha = f"v{self.saves + 1}"
@@ -162,14 +162,26 @@ class TaskIntakeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             enqueue_task(MemoryStore(), make_task(count=1), max_items_per_task=0)
 
-    def test_cas_conflict_is_not_retried(self):
-        class ConflictStore(MemoryStore):
+    def test_cas_conflict_reloads_and_preserves_concurrent_task_intake(self):
+        concurrent = make_task(task_id="other-worker-task", count=1)
+        class ConflictOnceStore(MemoryStore):
+            def __init__(self):
+                super().__init__()
+                self.conflicted = False
             def save(self, snapshot, expected_blob_sha):
-                raise RuntimeError("CAS conflict")
-        store = ConflictStore()
-        with self.assertRaisesRegex(RuntimeError, "CAS conflict"):
-            enqueue_task(store, make_task(count=1))
-        self.assertEqual(store.saves, 0)
+                if not self.conflicted:
+                    self.conflicted = True
+                    self.snapshot = decode_snapshot(encode_snapshot(LedgerSnapshot((concurrent,))))
+                    self.blob_sha = "external-v2"
+                    raise LedgerConflictError("CAS conflict")
+                return super().save(snapshot, expected_blob_sha)
+
+        store = ConflictOnceStore()
+        result = enqueue_task(store, make_task(task_id="new-task", count=1))
+        self.assertTrue(result.created)
+        self.assertEqual({task.task_id for task in store.snapshot.tasks},
+                         {"other-worker-task", "new-task"})
+        self.assertEqual(store.saves, 1)
 
 
 if __name__ == "__main__":
