@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from urllib.parse import quote
 
 from openfooty_agents.coordinator.merge_gate import MergePolicy, _is_high_risk
@@ -109,10 +110,12 @@ def _prompt(pr: dict, files: list[dict], head_sha: str, file_contexts: list[dict
         "Look for correctness defects, security vulnerabilities, permission/secret exposure, "
         "unsafe workflow changes, data loss, missing error handling, race conditions, test gaps, "
         "and violations of the described task scope. Do not assume CI passing proves correctness. "
-        "You are given the complete current contents of changed text files where available, in addition "
-        "to each diff. Use the full current file to verify whether a suspected defect is already handled "
-        "elsewhere, whether a setting is defined in another section, and whether the cited line is correct. "
-        "Never report a defect that is contradicted by the supplied current file. Findings must still "
+        "You are given complete current contents for changed files that fit the context budget and "
+        "bounded, line-numbered excerpts around changed hunks for larger files. Treat each context entry's "
+        "status and line_ranges as authoritative: an excerpt is not the complete file. Use supplied context "
+        "to verify whether a suspected defect is already handled nearby, and avoid claims that require "
+        "unseen portions of an excerpted file. Never report a defect contradicted by supplied context. "
+        "Findings must still "
         "refer to a changed line in the diff; use surrounding current-file context to validate behavior. "
         "If a current file is marked deleted, review its removal using the diff. "
         "Return exactly one JSON object matching the provided schema. Approve only when you find "
@@ -125,12 +128,66 @@ def _prompt(pr: dict, files: list[dict], head_sha: str, file_contexts: list[dict
 
 
 
+_MAX_AUDITOR_CONTEXT_BYTES = 96_000
+_MAX_AUDITOR_CONTEXT_FILE_BYTES = 12_000
+
+
+def _changed_line_ranges(patch: str, line_count: int) -> list[tuple[int, int]]:
+    """Return merged new-file line ranges touched by unified-diff hunks."""
+    ranges = []
+    for match in re.finditer(r"^@@ -\\d+(?:,\\d+)? \\+(\\d+)(?:,(\\d+))? @@", patch, re.MULTILINE):
+        start = max(1, int(match.group(1)))
+        count = int(match.group(2) or "1")
+        end = min(line_count, start + max(count, 1) - 1)
+        if start <= line_count:
+            ranges.append((start, max(start, end)))
+    merged = []
+    for start, end in sorted(ranges):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _excerpt_current_file(content: str, patch: str, budget: int) -> tuple[str, list[list[int]]]:
+    """Select line-numbered context around changed hunks without silently claiming completeness."""
+    lines = content.splitlines()
+    ranges = _changed_line_ranges(patch, len(lines))
+    if not ranges:
+        ranges = [(1, min(len(lines), 1))]
+    for radius in (24, 12, 6, 2, 0):
+        windows = []
+        for start, end in ranges:
+            window = (max(1, start - radius), min(len(lines), end + radius))
+            if windows and window[0] <= windows[-1][1] + 1:
+                windows[-1] = (windows[-1][0], max(windows[-1][1], window[1]))
+            else:
+                windows.append(window)
+        rendered = []
+        for start, end in windows:
+            rendered.extend(f"{number}: {lines[number - 1]}" for number in range(start, end + 1))
+        excerpt = "\\n".join(rendered)
+        metadata = f"[bounded current-file excerpt; line ranges: {windows}]\\n"
+        candidate = metadata + excerpt
+        if len(candidate.encode("utf-8")) <= budget:
+            return candidate, [[start, end] for start, end in windows]
+    # A pathological single line can exceed the budget; preserve its beginning and
+    # explicitly mark truncation rather than failing the entire independent review.
+    first = ranges[0][0]
+    line = lines[first - 1] if lines else ""
+    prefix = f"[bounded current-file excerpt; line {first}; line truncated]\\n{first}: "
+    available = max(0, budget - len(prefix.encode("utf-8")))
+    clipped = line.encode("utf-8")[:available].decode("utf-8", errors="ignore")
+    return prefix + clipped, [[first, first]]
+
+
 def _fetch_current_file_context(read_api, repository: str, files: list[dict], head_sha: str) -> list[dict]:
-    """Fetch bounded complete current-file contents so findings can be checked in context."""
+    """Fetch exact-head file context, excerpting large files within a bounded shared budget."""
     owner, name = repository.split("/", 1)
     contexts = []
     total_bytes = 0
-    for item in files:
+    for index, item in enumerate(files):
         filename = item["filename"]
         if item.get("status") == "removed":
             contexts.append({"path": filename, "status": "deleted"})
@@ -145,14 +202,31 @@ def _fetch_current_file_context(read_api, repository: str, files: list[dict], he
         if not isinstance(raw, str):
             raise ValueError("auditor_current_file_context_unavailable")
         try:
-            content = base64.b64decode(raw, validate=False).decode("utf-8")
+            file_content = base64.b64decode(raw, validate=False).decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             raise ValueError("auditor_current_file_context_not_utf8") from None
-        size = len(content.encode("utf-8"))
-        if size > 32_000 or total_bytes + size > 96_000:
-            raise ValueError("auditor_current_file_context_exceeds_review_budget")
-        total_bytes += size
-        contexts.append({"path": filename, "status": "present", "content": content})
+        remaining_files = max(1, len(files) - index)
+        remaining_budget = max(1, _MAX_AUDITOR_CONTEXT_BYTES - total_bytes)
+        file_budget = min(_MAX_AUDITOR_CONTEXT_FILE_BYTES, max(1, remaining_budget // remaining_files))
+        size = len(file_content.encode("utf-8"))
+        if size <= file_budget:
+            context = {
+                "path": filename, "status": "present", "complete": True,
+                "content": file_content,
+            }
+        else:
+            excerpt, line_ranges = _excerpt_current_file(
+                file_content, item.get("patch", ""), file_budget,
+            )
+            context = {
+                "path": filename, "status": "excerpted", "complete": False,
+                "line_ranges": line_ranges, "content": excerpt,
+            }
+        used = len(context["content"].encode("utf-8"))
+        if total_bytes + used > _MAX_AUDITOR_CONTEXT_BYTES:
+            raise ValueError("auditor_current_file_context_budget_invariant_failed")
+        total_bytes += used
+        contexts.append(context)
     return contexts
 
 
