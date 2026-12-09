@@ -46,7 +46,7 @@ class FakeAPI:
 
 class AutonomousAuditorTests(unittest.TestCase):
     def test_low_risk_pr_is_approved_by_separate_identity_after_model_pass(self):
-        read_api = FakeAPI()
+        read_api = FakeAPI(login="merge-actor")
         reviewer_api = FakeAPI()
         review = {"decision": "approve", "summary": "No defects found", "findings": []}
         with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
@@ -116,7 +116,7 @@ class AutonomousAuditorTests(unittest.TestCase):
         with patch("openfooty_agents.coordinator.autonomous_auditor._model_review") as model:
             with self.assertRaisesRegex(ValueError, "identity_mismatch"):
                 audit_and_submit_review(
-                    FakeAPI(), FakeAPI(login="Cyber-Ghorst"), "owner/repo", 7, policy(),
+                    FakeAPI(login="merge-actor"), FakeAPI(login="Cyber-Ghorst"), "owner/repo", 7, policy(),
                     expected_auditor_login="CyGhJa002", executor_login="task-publisher",
                     publisher_logins=("Cyber-Ghorst",),
                 )
@@ -126,7 +126,7 @@ class AutonomousAuditorTests(unittest.TestCase):
         with patch("openfooty_agents.coordinator.autonomous_auditor._model_review") as model:
             with self.assertRaisesRegex(ValueError, "not_independent"):
                 audit_and_submit_review(
-                    FakeAPI(login="CyGhJa002"), FakeAPI(login="CyGhJa002"),
+                    FakeAPI(login="merge-actor"), FakeAPI(login="CyGhJa002"),
                     "owner/repo", 7, policy(), expected_auditor_login="CyGhJa002",
                     executor_login="task-publisher", publisher_logins=("CyGhJa002",),
                 )
