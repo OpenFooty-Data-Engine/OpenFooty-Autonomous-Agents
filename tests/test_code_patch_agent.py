@@ -136,6 +136,20 @@ class CodePatchAgentTests(unittest.TestCase):
         self.assertEqual(generate.call_args.kwargs["max_tokens"], 8192)
 
     @patch("openfooty_agents.providers.http_adapters.generate_with_fallback")
+    def test_final_transient_provider_failure_is_not_misclassified_as_bad_model_output(self, generate):
+        from openfooty_agents.providers.http_adapters import ProviderError
+        from openfooty_agents.providers.routing import FailureKind
+
+        generate.side_effect = [
+            ModelResponse("gemini", "gemini-3.5-flash-lite", "not json"),
+            ModelResponse("gemini", "gemini-3.5-flash-lite", "still not json"),
+            ProviderError("cloudflare", FailureKind.TRANSIENT),
+        ]
+        with self.assertRaises(ProviderError) as raised:
+            generate_code_patch_proposal(**self.inputs())
+        self.assertEqual(raised.exception.kind, FailureKind.TRANSIENT)
+
+    @patch("openfooty_agents.providers.http_adapters.generate_with_fallback")
     def test_provider_refusal_is_not_routed_around(self, generate):
         from openfooty_agents.providers.http_adapters import ProviderError
         from openfooty_agents.providers.routing import FailureKind

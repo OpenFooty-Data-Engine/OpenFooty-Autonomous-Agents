@@ -215,6 +215,12 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertIn("or task.attempts >= task.max_attempts", workflow)
         self.assertNotIn("or task.attempts != 0", workflow)
 
+    def test_patch_recovery_has_three_bounded_proposals(self):
+        from openfooty_agents.coordinator.production_cycle import _MAX_PATCH_PROPOSAL_ATTEMPTS
+
+        # Correctable model diffs get more than one chance, but retries stay bounded.
+        self.assertEqual(_MAX_PATCH_PROPOSAL_ATTEMPTS, 3)
+
     def test_patch_repair_feedback_is_fixed_and_limited_to_apply_failures(self):
         from types import SimpleNamespace
 

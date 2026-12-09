@@ -162,6 +162,7 @@ def generate_code_patch_proposal(
 
     ordered = tuple(dict.fromkeys(name.strip().lower() for name in providers))
     last_contract_error: PatchProposalError | None = None
+    last_transient_error: ProviderError | None = None
     for provider_index, provider in enumerate(ordered, start=1):
         # A syntactically valid HTTP response is not necessarily a valid patch.
         # Validate before considering the provider successful, then give it one
@@ -184,10 +185,15 @@ def generate_code_patch_proposal(
             except ProviderError as exc:
                 if exc.kind in (FailureKind.REFUSAL, FailureKind.UNKNOWN):
                     raise
+                if exc.kind in (FailureKind.QUOTA_EXHAUSTED, FailureKind.TRANSIENT):
+                    last_transient_error = exc
                 # Configuration, quota, transient and invalid-output failures may
                 # move to the next explicitly configured provider, never to an
                 # unlisted or paid provider.
                 break
+            # A later provider response proves transport recovered; only retain a
+            # transient failure when no subsequent provider returned a response.
+            last_transient_error = None
             try:
                 proposal = parse_patch_proposal(response.text, allowed_paths)
                 _emit_provider_diagnostic(response, task, provider_index, format_attempt)
@@ -210,6 +216,8 @@ def generate_code_patch_proposal(
                     )
                 continue
 
+    if last_transient_error is not None:
+        raise last_transient_error
     if last_contract_error is not None:
         # PatchProposalError messages are fixed parser-authored strings; never
         # include raw provider output or exception bodies in persisted diagnostics.
