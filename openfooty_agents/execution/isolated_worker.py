@@ -1,20 +1,18 @@
-"""Disposable Docker execution boundary for untrusted model-proposed patches.
+"""Disposable Docker test boundary for host-prepared model-proposed patches.
 
-The caller owns repository checkout and trusted policy selection. This module
-passes only the checkout, proposal and test policy into a no-network container;
-it never forwards host environment variables or GitHub/provider credentials.
+The caller owns repository checkout, patch application and trusted policy
+selection. This module mounts the prepared checkout read-only into a no-network
+container and forwards no proposal, host environment variables, or credentials.
 """
 from __future__ import annotations
 
 import argparse
 from dataclasses import asdict
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tempfile
 
 from openfooty_agents.execution.sandbox import (
@@ -30,11 +28,11 @@ def build_docker_command(
     *, checkout: str | Path, policy_file: str | Path,
     expected_base_sha: str, image: str, uid: int, gid: int,
 ) -> list[str]:
-    """Build a hardened docker-run argv; never interpolate through a shell."""
+    """Build a hardened, read-only docker-run argv; never interpolate through a shell."""
     if not _SHA.fullmatch(expected_base_sha or ""):
         raise ValueError("A full expected base SHA is required")
     if not isinstance(image, str) or not image.strip():
-        raise ValueError("A pinned execution image is required")
+        raise ValueError("An execution image is required")
     if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in (uid, gid)):
         raise ValueError("Container user and group IDs must be non-negative integers")
     root = Path(checkout).resolve(strict=True)
