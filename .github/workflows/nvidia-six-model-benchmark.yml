@@ -2,6 +2,12 @@ name: NVIDIA six-model benchmark (dormant)
 
 on:
   workflow_dispatch:
+    inputs:
+      run_live_benchmark:
+        description: "Send requests to NVIDIA models (may incur charges)"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -11,10 +17,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  benchmark:
-    if: ${{ vars.NVIDIA_BENCHMARK_ENABLED == 'true' && vars.NVIDIA_ZERO_COST_CONFIRMED == 'true' }}
+  validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - name: Checkout benchmark code
         uses: actions/checkout@v4
@@ -26,6 +31,23 @@ jobs:
           python-version: "3.12"
       - name: Validate benchmark script syntax
         run: python -m py_compile scripts/nvidia_model_benchmark.py
+      - name: Run offline benchmark-scoring tests
+        run: python -m unittest tests.test_nvidia_model_benchmark -v
+
+  benchmark:
+    if: ${{ inputs.run_live_benchmark == true && vars.NVIDIA_BENCHMARK_ENABLED == 'true' && vars.NVIDIA_ZERO_COST_CONFIRMED == 'true' }}
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout benchmark code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Run identical tasks against all six NVIDIA models
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
