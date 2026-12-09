@@ -129,6 +129,52 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         self.assertEqual(caught.exception.kind, FailureKind.COOLDOWN)
         self.assertEqual(caught.exception.retry_after_seconds, 75)
 
+    def test_reuses_existing_exact_ref_and_pull_request_after_interrupted_publish(self):
+        expected_ref = "agent/task-42-" + BASE[:8] + "-" + hashlib.sha256(PATCH.encode("utf-8")).hexdigest()[:8]
+        class ExistingPublisher(FakePublisher):
+            def _request(self, method, path, payload=None):
+                self.calls.append((method, path, payload))
+                if method == "GET" and "/git/ref/heads/main" in path:
+                    return {"object": {"type": "commit", "sha": BASE}}
+                if method == "GET" and "/git/commits/" in path:
+                    return {"tree": {"sha": "c" * 40}}
+                if method == "POST" and path.endswith("/git/blobs"):
+                    return {"sha": "d" * 40}
+                if method == "POST" and path.endswith("/git/trees"):
+                    return {"sha": TREE}
+                if method == "POST" and path.endswith("/git/commits"):
+                    return {"sha": "e" * 40}
+                if method == "POST" and path.endswith("/git/refs"):
+                    raise PublishError("already exists", status_code=422)
+                if method == "GET" and "/git/ref/heads/agent/" in path:
+                    return {"object": {"sha": "e" * 40}}
+                if method == "POST" and path.endswith("/pulls"):
+                    raise PublishError("already exists", status_code=422)
+                if method == "GET" and "/pulls?head=" in path:
+                    return [{
+                        "number": 42,
+                        "html_url": "https://github.com/OpenFooty-Data-Engine/football-prediction-app/pull/42",
+                        "state": "open", "draft": False,
+                        "head": {"ref": expected_ref, "sha": "e" * 40},
+                        "base": {"ref": "main", "sha": BASE},
+                    }]
+                raise AssertionError((method, path, payload))
+        result = ExistingPublisher().publish_pull_request(
+            repository="OpenFooty-Data-Engine/football-prediction-app",
+            task_id="task-42", base_branch="main", base_sha=BASE,
+            files={"sample.py": "VALUE = 2\n"}, patch=PATCH,
+            execution=execution(), title="Update sample", body="Tests passed.",
+        )
+        self.assertEqual(result.pull_request_number, 42)
+
+    def test_github_403_without_rate_limit_headers_remains_a_non_retryable_error(self):
+        headers = Message()
+        error = HTTPError("https://api.github.com", 403, "permission denied", headers, None)
+        with patch("openfooty_agents.integrations.github_pr_publisher.urlopen", side_effect=error):
+            with self.assertRaises(PublishError) as caught:
+                GitHubPullRequestPublisher("test-token")._request("GET", "/user")
+        self.assertEqual(caught.exception.kind, FailureKind.UNKNOWN)
+
     def test_rejects_pr_response_with_unexpected_head_sha(self):
         class WrongHead(FakePublisher):
             def _request(self, method, path, payload=None):
