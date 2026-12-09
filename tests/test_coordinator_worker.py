@@ -127,7 +127,13 @@ class DispatchOnceTests(unittest.TestCase):
 
     def test_heartbeat_retries_cas_conflict_and_preserves_other_worker_update(self):
         first = queued_task()
-        second = replace(queued_task(), task_id="task-2", last_error="")
+        second = Task(
+            task_id="task-2", repository="OpenFooty-Data-Engine/football-prediction-app",
+            title="Independent task", priority=2,
+            work_items=(WorkItem("item-2", "Edit another module", ("other.py",), ("Tests pass",)),),
+            acceptance_criteria=("Verified result",),
+        )
+        second = attach_reconnaissance(second, SCAN, SCAN_BASE)
         class ConflictOnceHeartbeatStore(MemoryStore):
             def __init__(self):
                 super().__init__(LedgerSnapshot((first, second)))
