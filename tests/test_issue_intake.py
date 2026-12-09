@@ -4,7 +4,7 @@ import unittest
 
 from openfooty_agents.coordinator.issue_intake import (
     _trusted_authors_from_policy,
-    parse_issue_task,
+    parse_issue_task, main,
 )
 
 
@@ -88,6 +88,31 @@ class IssueIntakeIdentityTests(unittest.TestCase):
             make_event(association="MEMBER", login="member-account"),
         )
         self.assertEqual(task.role, "engineering")
+
+
+    def test_intake_requires_owner_controlled_policy_and_does_not_fall_back_to_repo_file(self):
+        import contextlib
+        import io
+        import json
+        import os
+        from unittest.mock import patch
+
+        output = io.StringIO()
+        with (
+            patch.dict(os.environ, {
+                "GITHUB_EVENT_PATH": "/unused/event.json",
+                "GITHUB_TOKEN": "test-token",
+            }, clear=True),
+            patch("openfooty_agents.coordinator.issue_intake.Path.read_text",
+                  return_value=json.dumps(make_event(association="OWNER", login="owner"))),
+            patch("openfooty_agents.coordinator.issue_intake._refresh_authoritative_issue_authorization",
+                  side_effect=lambda event, token: event),
+            contextlib.redirect_stdout(output),
+        ):
+            code = main()
+
+        self.assertEqual(code, 2)
+        self.assertIn("Owner-controlled OPENFOOTY_RUNTIME_POLICY_JSON is required", output.getvalue())
 
 
 if __name__ == "__main__":
