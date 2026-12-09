@@ -76,6 +76,10 @@ class SafeMergeGateTests(unittest.TestCase):
     def test_missing_skipped_pending_or_wrong_sha_check_is_rejected(self):
         for checks in ((), (MergeCheck("unit-tests", HEAD, "completed", "skipped"),),
                        (MergeCheck("unit-tests", HEAD, "in_progress", ""),),
+                       # A completion timestamp and successful conclusion do not
+                       # override a contradictory non-terminal GitHub status.
+                       (MergeCheck("handoff-action-smoke", HEAD, "in_progress", "success",
+                                   "2026-12-09T19:17:31Z"),),
                        (MergeCheck("unit-tests", "e"*40, "completed", "success"),)):
             self.assertFalse(evaluate_merge(evidence(checks=checks), policy()).eligible)
 
