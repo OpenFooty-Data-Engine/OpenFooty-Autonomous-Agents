@@ -8,6 +8,7 @@ from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
     _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
+    _validate_sandbox_acceptance_patch,
     select_sandbox_settled_tasks,
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
@@ -702,6 +703,47 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertTrue(api.requests[0][1].endswith("/pulls/155/update-branch"))
         self.assertEqual(api.requests[0][2], {"expected_head_sha": head})
         self.assertEqual(store.saves, 0)
+
+
+    def test_sandbox_acceptance_contract_rejects_generic_noop_assertion_and_accepts_json_round_trip(self):
+        from types import SimpleNamespace
+
+        task = SimpleNamespace(
+            repository="OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
+            work_items=(SimpleNamespace(item_id="sandbox-acceptance-tests-retry-18"),),
+        )
+        before = """import unittest
+
+
+class AgentSandboxAcceptanceTests(unittest.TestCase):
+    def test_sandbox_is_ready_for_controlled_agent_work(self):
+        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+        invalid = before.replace(
+            "import unittest\n",
+            "import unittest\n",
+        ).replace(
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
+            '    def test_json_round_trip_preserves_nested_data(self):\n'
+            '        self.assertTrue(True)\n',
+        )
+        valid = before.replace("import unittest\n", "import json\nimport unittest\n").replace(
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
+            '    def test_json_round_trip_preserves_nested_data(self):\n'
+            '        data = {"match": {"home": "A", "away": "B"}, "goals": [1, 2], "metadata": {"round": 1}}\n'
+            '        encoded = json.dumps(data, sort_keys=True)\n'
+            '        decoded = json.loads(encoded)\n'
+            '        self.assertEqual(decoded, data)\n',
+        )
+        self.assertFalse(_validate_sandbox_acceptance_patch(task, { "tests/test_agent_sandbox.py": before }, { "tests/test_agent_sandbox.py": invalid }))
+        self.assertTrue(_validate_sandbox_acceptance_patch(task, { "tests/test_agent_sandbox.py": before }, { "tests/test_agent_sandbox.py": valid }))
+
 
 
 if __name__ == "__main__":
