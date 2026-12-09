@@ -580,7 +580,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "")
     publisher_token = os.environ.get("TARGET_REPOSITORY_PUBLISHER_TOKEN", "")
-    merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip() or publisher_token
+    secondary_publisher_token = os.environ.get("CYBER_GHORST_PUBLISHER_TOKEN", "").strip()
+    merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
     github_token = os.environ.get("GITHUB_TOKEN", "")
     policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
     if not policy_raw:
@@ -594,12 +595,14 @@ def main(argv: list[str] | None = None) -> int:
     if not read_token or not github_token:
         print(json.dumps({"ok": False, "error": "required_github_credentials_missing"}))
         return 2
-    if (
-        (publisher_token and publisher_token == read_token)
-        or publisher_token == github_token
-        or read_token == github_token
-    ):
-        print(json.dumps({"ok": False, "error": "ledger_read_and_publish_credentials_must_be_separate"}))
+    configured_credentials = [
+        token for token in (
+            read_token, github_token, publisher_token,
+            secondary_publisher_token, merge_token,
+        ) if token
+    ]
+    if len(configured_credentials) != len(set(configured_credentials)):
+        print(json.dumps({"ok": False, "error": "read_ledger_publish_and_merge_credentials_must_be_distinct"}))
         return 2
     try:
         store = GitHubContentsLedgerStore(token=github_token)

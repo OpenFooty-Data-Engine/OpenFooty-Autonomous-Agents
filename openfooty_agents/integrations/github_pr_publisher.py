@@ -7,8 +7,10 @@ PR and never approves, merges, or writes to the base branch.
 from __future__ import annotations
 
 import base64
+import hashlib
 from dataclasses import dataclass
 import json
+import os
 import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -64,8 +66,37 @@ class GitHubPullRequestPublisher:
             raise ValueError("A dedicated publisher token is required")
         if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or timeout_seconds < 1:
             raise ValueError("Timeout must be a positive integer")
-        self._token = token.strip()
+        self._primary_token = token.strip()
+        self._secondary_token = os.environ.get("CYBER_GHORST_PUBLISHER_TOKEN", "").strip()
+        self._token = self._primary_token
         self._timeout = timeout_seconds
+
+    def _select_publisher_credential(self, task_id: str) -> None:
+        """Select a stable per-task publisher identity and verify it before use."""
+        if self._secondary_token and self._secondary_token == self._primary_token:
+            raise PublishError("Publisher credentials must be distinct")
+        use_secondary = bool(self._secondary_token) and bool(hashlib.sha256(task_id.encode("utf-8")).digest()[0] & 1)
+        if use_secondary:
+            self._token = self._secondary_token
+            expected_login = "Cyber-Ghorst"
+        else:
+            self._token = self._primary_token
+            expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
+        require_identity = os.environ.get("OPENFOOTY_REQUIRE_PUBLISHER_IDENTITY", "").casefold() == "true"
+        if expected_login:
+            self.verify_identity(expected_login)
+        elif require_identity:
+            raise PublishError("Expected publisher identity is not configured")
+
+    def verify_identity(self, expected_login: str) -> str:
+        """Verify the publisher credential belongs to the configured GitHub account."""
+        if not isinstance(expected_login, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", expected_login):
+            raise PublishError("An explicit expected publisher login is required")
+        profile = self._request("GET", "/user")
+        login = profile.get("login")
+        if not isinstance(login, str) or login.casefold() != expected_login.casefold():
+            raise PublishError("Publisher credential authenticated as an unexpected GitHub account")
+        return login
 
     def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
         request = Request(
@@ -112,6 +143,7 @@ class GitHubPullRequestPublisher:
             raise ValueError("Publisher requires the exact main branch commit SHA")
         if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", task_id):
             raise ValueError("Task ID is invalid for a publisher branch")
+        self._select_publisher_credential(task_id)
         if not isinstance(title, str) or not title.strip() or len(title) > 200:
             raise ValueError("Pull request title is invalid")
         if not isinstance(body, str) or len(body) > 20_000:
