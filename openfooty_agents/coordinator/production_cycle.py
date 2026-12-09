@@ -608,7 +608,9 @@ def main(argv: list[str] | None = None) -> int:
         except OSError:
             policy_raw = ""
     image = os.environ.get("OPENFOOTY_EXECUTOR_IMAGE", "openfooty-agent-executor:runtime")
-    owner = os.environ.get("GITHUB_RUN_ID", "manual-coordinator-cycle")
+    run_id = os.environ.get("GITHUB_RUN_ID", "manual-coordinator-cycle")
+    worker_id = os.environ.get("OPENFOOTY_WORKER_ID", "1").strip() or "1"
+    owner = f"{run_id}-worker-{worker_id}"
     if not read_token or not github_token:
         print(json.dumps({"ok": False, "error": "required_github_credentials_missing"}))
         return 2
@@ -644,13 +646,9 @@ def main(argv: list[str] | None = None) -> int:
                 owner=owner, now=datetime.now(timezone.utc),
                 lease_seconds=1800, heartbeat_interval_seconds=300,
             )
-            merge_decisions = _run_guarded_merge_reconciliation(
-                store, ledger_token=github_token, target_token=merge_token,
-                policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
-            )
             cycles.append({
                 "cycle": cycle_number,
-                "merge_decisions": merge_decisions,
+                "merge_decisions": [],
                 "review_completed": list(result.review.completed_task_ids),
                 "review_pending": list(result.review.pending_task_ids),
                 "review_blocked": list(result.review.blocked_task_ids),
@@ -660,10 +658,16 @@ def main(argv: list[str] | None = None) -> int:
                 "dispatch_task": result.dispatch.task_id,
                 "detail": result.dispatch.detail[:300],
             })
-            if result.dispatch.status == "idle" or result.dispatch.task_id is None:
-                break
             if result.dispatch.status == "lease_lost":
                 raise RuntimeError("task_lease_lost")
+            if result.dispatch.status == "ledger_conflict":
+                continue
+            if result.dispatch.status == "idle" and result.reconnaissance.updated:
+                # Another worker may have claimed the scanned task while this
+                # worker was scanning; continue so we can scan the next ready task.
+                continue
+            if result.dispatch.status == "idle" or result.dispatch.task_id is None:
+                break
     except Exception as exc:  # noqa: BLE001 - emit only safe exception class
         print(json.dumps({
             "ok": False, "error": f"coordinator_cycle_failed_{type(exc).__name__}",
