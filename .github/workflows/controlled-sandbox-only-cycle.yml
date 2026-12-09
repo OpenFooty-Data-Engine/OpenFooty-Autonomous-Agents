@@ -74,9 +74,11 @@ jobs:
           python - <<'PY'
           import json
           import os
+          from dataclasses import replace
           from pathlib import Path
 
           from openfooty_agents.coordinator.production_cycle import load_runtime_policy, select_sandbox_settled_tasks
+          from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
           from openfooty_agents.coordinator.scheduler import TaskStatus
           from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
           from openfooty_agents.providers.http_adapters import ProviderError, load_provider_config
@@ -113,9 +115,47 @@ jobs:
           ):
               raise SystemExit("Refusing run: repository cost policy is not strict $0")
 
-          snapshot = GitHubContentsLedgerStore(token=os.environ["GITHUB_TOKEN"]).load().snapshot
+          ledger_store = GitHubContentsLedgerStore(token=os.environ["GITHUB_TOKEN"])
+          snapshot = ledger_store.load().snapshot
           if snapshot.claims:
               raise SystemExit("Refusing run: an unexpected task claim is active")
+          # A configuration-blocked task with zero consumed attempts may be
+          # resumed only for the exact known legacy issue-184 state. Preserve its
+          # attempt history; never reopen an exhausted or unrelated blocked task.
+          blocked = [item for item in snapshot.tasks if item.status is TaskStatus.BLOCKED]
+          resumable = [
+              item for item in blocked
+              if item.task_id == "issue-184"
+              and item.repository == sandbox
+              and item.role == "engineering"
+              and item.attempts == 0
+              and item.max_attempts == 3
+              and item.attempt_history == ("attempt=0;failure=configuration",)
+              and item.last_error == "The selected agent seat is not configured for code-patch work"
+              and tuple(path for work in item.work_items for path in work.paths) == ("tests/test_agent_sandbox.py",)
+          ]
+          if blocked:
+              if len(blocked) != 1 or len(resumable) != 1:
+                  raise SystemExit("Refusing run: blocked task is not an approved zero-attempt recovery")
+              def resume_known_configuration_block(current):
+                  if current.claims:
+                      raise ValueError("active claim prevents safe task recovery")
+                  task = next((item for item in current.tasks if item.task_id == "issue-184"), None)
+                  if (
+                      task is None or task.status is not TaskStatus.BLOCKED
+                      or task.attempts != 0 or task.max_attempts != 3
+                      or task.attempt_history != ("attempt=0;failure=configuration",)
+                      or task.last_error != "The selected agent seat is not configured for code-patch work"
+                      or task.repository != sandbox or task.role != "engineering"
+                      or tuple(path for work in task.work_items for path in work.paths) != ("tests/test_agent_sandbox.py",)
+                  ):
+                      raise ValueError("task changed before safe recovery")
+                  resumed = replace(task, status=TaskStatus.QUEUED, owner=None, last_error="")
+                  tasks = tuple(resumed if item.task_id == task.task_id else item for item in current.tasks)
+                  return LedgerSnapshot(tasks, current.claims), task.task_id
+              _, resumed_id, _ = mutate_snapshot(ledger_store, resume_known_configuration_block)
+              snapshot = ledger_store.load().snapshot
+              print(json.dumps({"status": "resumed_zero_attempt_configuration_block", "task_id": resumed_id}, sort_keys=True))
           history = [item for item in snapshot.tasks if item.status is TaskStatus.FAILED]
           stale_reviews = [item for item in snapshot.tasks if item.status is TaskStatus.AWAITING_REVIEW]
           completed = [item for item in snapshot.tasks if item.status is TaskStatus.COMPLETED]
