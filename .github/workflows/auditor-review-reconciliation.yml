@@ -30,7 +30,18 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Wait until the trusted reconciliation code is on the default branch
+        id: availability
+        shell: bash
+        run: |
+          if grep -Fq 'if arguments == ["--reconcile-reviews-only"]:' openfooty_agents/coordinator/production_cycle.py; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Review reconciliation code is not merged to the trusted default branch yet; safely skipping this pre-merge review event."
+          fi
       - name: Reconcile exact-head auditor decisions into bounded repair tasks
+        if: steps.availability.outputs.available == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
