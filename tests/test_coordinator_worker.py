@@ -408,6 +408,34 @@ class DispatchOnceTests(unittest.TestCase):
         self.assertEqual(result.status, "queued")
         self.assertEqual(store.snapshot.tasks[0].last_error, message)
 
+    def test_allowlisted_patch_agent_configuration_category_is_preserved(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(),)))
+        message = (
+            "Patch generation rejected a fixed configuration or input contract "
+            "(category=unapproved_role_provider_override)"
+        )
+        result = dispatch_once(
+            store,
+            lambda task: ExecutionOutcome(False, FailureKind.CONFIGURATION, message),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.status, "blocked")
+        self.assertEqual(store.snapshot.tasks[0].last_error, message)
+
+    def test_unrecognized_patch_agent_category_is_not_persisted(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(),)))
+        message = (
+            "Patch generation rejected a fixed configuration or input contract "
+            "(category=secret_token_value)"
+        )
+        result = dispatch_once(
+            store,
+            lambda task: ExecutionOutcome(False, FailureKind.CONFIGURATION, message),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(result.status, "blocked")
+        self.assertNotIn("secret_token_value", store.snapshot.tasks[0].last_error)
+
     def test_arbitrary_executor_message_is_not_persisted(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
         result = dispatch_once(
