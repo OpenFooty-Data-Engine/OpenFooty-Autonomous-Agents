@@ -23,7 +23,10 @@ from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
 )
-from openfooty_agents.coordinator.review import ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint
+from openfooty_agents.coordinator.review import (
+    ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
+    reconcile_review_once,
+)
 from openfooty_agents.coordinator.runtime import run_cycle
 from openfooty_agents.coordinator.ledger import mutate_snapshot, recover_expired_claims
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, select_ready_tasks
@@ -1070,6 +1073,39 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         except Exception as exc:  # noqa: BLE001 - emit only safe exception class
             print(json.dumps({"ok": False, "error": f"merge_reconciliation_failed_{type(exc).__name__}"}))
+            return 1
+    if arguments == ["--reconcile-sandbox-reviews-only"]:
+        ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
+        read_token = os.environ.get("TARGET_REPOSITORY_READ_TOKEN", "").strip()
+        policy_raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
+        if not policy_raw:
+            policy_path = Path(__file__).resolve().parents[2] / "config" / "runtime_policy.json"
+            try:
+                policy_raw = policy_path.read_text(encoding="utf-8")
+            except OSError:
+                policy_raw = ""
+        if not ledger_token or not read_token or not policy_raw:
+            print(json.dumps({"ok": False, "error": "ledger_read_and_runtime_policy_required"}))
+            return 2
+        try:
+            policy = load_runtime_policy(policy_raw)
+            if SANDBOX_PROFILE.repository not in policy["repositories"]:
+                raise RuntimeConfigurationError("Sandbox repository is not enabled by runtime policy")
+            store = GitHubContentsLedgerStore(token=ledger_token)
+            evidence_reader = GitHubCompletionEvidenceReader(read_token)
+            result = reconcile_review_once(
+                store, evidence_reader, repositories=(SANDBOX_PROFILE.repository,),
+            )
+            print(json.dumps({
+                "ok": True, "mode": "sandbox_review_reconciliation_only",
+                "completed": list(result.completed_task_ids),
+                "pending": list(result.pending_task_ids),
+                "blocked": list(result.blocked_task_ids),
+                "repair_tasks_queued": list(result.repair_task_ids),
+            }, sort_keys=True))
+            return 0
+        except Exception as exc:  # noqa: BLE001 - emit only safe exception class
+            print(json.dumps({"ok": False, "error": f"sandbox_review_reconciliation_failed_{type(exc).__name__}"}))
             return 1
     if arguments == ["--check-queued"]:
         token = os.environ.get("GITHUB_TOKEN", "")
