@@ -1,8 +1,8 @@
 """Single-task dispatcher core; provider execution is injected by the runtime.
 
 This module deliberately does not choose a provider or make network requests.
-It coordinates one bounded task using the durable CAS ledger. Production callers
-must serialize this operation with the documented GitHub Actions concurrency group.
+It coordinates one bounded task using the durable CAS ledger. Concurrent workers
+may share the ledger only through revalidated bounded CAS mutations and path locks.
 """
 from __future__ import annotations
 
@@ -17,12 +17,14 @@ from openfooty_agents.coordinator.completion import (
     completion_evidence_errors,
 )
 from openfooty_agents.coordinator.ledger import (
+    LedgerConflictError,
     LedgerSnapshot,
     claim_task,
     finish_task,
     recover_expired_claims,
     renew_claim,
     validate_snapshot,
+    mutate_snapshot,
 )
 from openfooty_agents.coordinator.scheduler import (
     Task,
@@ -113,12 +115,6 @@ def _safe_failure_detail(failure: FailureKind, message: str) -> str:
     return f"Executor failed ({failure.value})"
 
 
-def _save(store, snapshot: LedgerSnapshot, blob_sha: str):
-    """Persist once; callers must reconcile a CAS conflict instead of blind retry."""
-    return store.save(snapshot, expected_blob_sha=blob_sha)
-
-
-
 class LeaseHeartbeatExecutor:
     """Wrap an executor with a CAS-backed background lease heartbeat.
 
@@ -170,12 +166,13 @@ class LeaseHeartbeatExecutor:
             while not stop.wait(self.interval):
                 try:
                     with write_lock:
-                        version = self.store.load()
-                        renewed = renew_claim(
-                            version.snapshot, task.task_id, self.owner,
-                            self.clock(), self.lease_seconds,
-                        )
-                        self.store.save(renewed, expected_blob_sha=version.blob_sha)
+                        def renew(snapshot):
+                            updated = renew_claim(
+                                snapshot, task.task_id, self.owner,
+                                self.clock(), self.lease_seconds,
+                            )
+                            return updated, None
+                        mutate_snapshot(self.store, renew, max_attempts=8)
                 except Exception as exc:  # noqa: BLE001 - retain only exception type
                     heartbeat_error.append(type(exc).__name__)
                     stop.set()
@@ -206,12 +203,12 @@ def dispatch_once(
     clock: Callable[[], datetime] | None = None,
     heartbeat_interval_seconds: int | None = None,
 ) -> DispatchResult:
-    """Recover stale claims, claim one ready task, execute it, and persist its result.
+    """Claim, execute and settle one task using revalidated bounded CAS mutations.
 
-    Tasks without reconnaissance evidence are intentionally not dispatchable.
-    Provider calls are supplied by an injected executor and are not implemented
-    by this module. Exceptions are classified without persisting exception text,
-    which could contain credentials or other sensitive request data.
+    Every ledger write reloads and reapplies its pure mutation after a conflict.
+    Claims are reselected against current running-task path locks, heartbeats
+    revalidate lease ownership/expiry, and settlement revalidates the same lease
+    before changing task state. A lost lease never settles stale executor output.
     """
     if not callable(executor):
         raise TypeError("A callable task executor is required")
@@ -220,36 +217,49 @@ def dispatch_once(
     heartbeat_interval = heartbeat_interval_seconds
     if heartbeat_interval is None:
         heartbeat_interval = max(1, min(300, lease_seconds // 3))
-    version = store.load()
-    snapshot = version.snapshot
+    current_clock = clock or (lambda: now)
 
-    recovered = recover_expired_claims(snapshot, now)
-    if recovered != snapshot:
-        version = _save(store, recovered, version.blob_sha)
-        snapshot = recovered
+    def prepare(snapshot: LedgerSnapshot):
+        claim_now = current_clock()
+        recovered = recover_expired_claims(snapshot, claim_now)
+        completed = {
+            item.task_id for item in recovered.tasks
+            if item.status is TaskStatus.COMPLETED
+        }
+        ready_candidates = select_ready_tasks(
+            recovered.tasks,
+            completed_ids=completed,
+            max_concurrent=1,
+        )
+        ready = tuple(
+            item for item in ready_candidates
+            if item.reconnaissance_sha and item.reconnaissance_base_sha
+        )
+        if not ready:
+            return recovered, None
+        selected = ready[0]
+        claimed = claim_task(
+            recovered, selected.task_id, owner, claim_now, lease_seconds,
+        )
+        return claimed, selected.task_id
 
-    completed = {
-        task.task_id for task in snapshot.tasks
-        if task.status is TaskStatus.COMPLETED
-    }
-    ready_candidates = select_ready_tasks(
-        snapshot.tasks,
-        completed_ids=completed,
-        max_concurrent=1,
+    try:
+        claimed_version, selected_task_id, _ = mutate_snapshot(
+            store, prepare, max_attempts=8,
+        )
+    except LedgerConflictError:
+        return DispatchResult(
+            "ledger_conflict", owner=owner,
+            detail="Ledger remained busy after bounded claim retries; no task was started",
+        )
+    if selected_task_id is None:
+        return DispatchResult(
+            "idle", detail="No queued task has satisfied dependencies and reconnaissance",
+        )
+    claimed_task = next(
+        item for item in claimed_version.snapshot.tasks
+        if item.task_id == selected_task_id
     )
-    # Keep running-task path locks in the scheduler input, then fail closed if
-    # the highest-priority ready task has not completed commit-bound scanning.
-    ready = tuple(
-        task for task in ready_candidates
-        if task.reconnaissance_sha and task.reconnaissance_base_sha
-    )
-    if not ready:
-        return DispatchResult("idle", detail="No queued task has satisfied dependencies and reconnaissance")
-    task = ready[0]
-
-    claimed = claim_task(snapshot, task.task_id, owner, now, lease_seconds)
-    version = _save(store, claimed, version.blob_sha)
-    claimed_task = next(item for item in claimed.tasks if item.task_id == task.task_id)
 
     try:
         heartbeat_executor = LeaseHeartbeatExecutor(
@@ -275,97 +285,91 @@ def dispatch_once(
             f"Executor raised {type(exc).__name__}; operator diagnosis required",
         )
 
-    # Reload before settlement so a concurrent/expired lease is never overwritten.
-    latest = store.load()
-    current_claim = next(
-        (claim for claim in latest.snapshot.claims if claim.task_id == task.task_id),
-        None,
-    )
-    if current_claim is None or current_claim.owner != owner:
-        return DispatchResult(
-            "lease_lost", task.task_id, owner,
-            "Execution ended but the durable claim is no longer owned by this worker",
-        )
-
-    finished_at = (clock or (lambda: datetime.now(timezone.utc)))()
-    if outcome.awaiting_review:
-        try:
-            released = finish_task(
-                latest.snapshot, task.task_id, owner, finished_at, success=False,
-                error="Awaiting independent review and exact-head checks",
-            )
-        except ValueError:
-            return DispatchResult("lease_lost", task.task_id, owner,
-                "Execution ended after the durable lease expired; review checkpoint was not saved")
-        tasks = {item.task_id: item for item in released.tasks}
-        tasks[task.task_id] = replace(
-            tasks[task.task_id], status=TaskStatus.AWAITING_REVIEW,
-            checkpoint=outcome.checkpoint, last_error="", owner=None,
-        )
-        settled = LedgerSnapshot(
-            tasks=tuple(tasks[item.task_id] for item in released.tasks), claims=released.claims,
-        )
-        validate_snapshot(settled)
-        status = TaskStatus.AWAITING_REVIEW.value
-    elif outcome.success:
-        try:
-            settled = finish_task(
-                latest.snapshot, task.task_id, owner, finished_at, success=True
-            )
-        except ValueError:
-            return DispatchResult(
-                "lease_lost", task.task_id, owner,
-                "Execution ended after the durable lease expired; result was not settled",
-            )
-        status = "completed"
-    else:
+    if not outcome.success and not outcome.awaiting_review:
         try:
             failure = FailureKind(outcome.failure_kind)
         except (TypeError, ValueError):
             failure = FailureKind.UNKNOWN
         safe_detail = _safe_failure_detail(failure, outcome.message)
-        try:
+    else:
+        failure = None
+        safe_detail = ""
+
+    def settle(snapshot: LedgerSnapshot):
+        current_claim = next(
+            (claim for claim in snapshot.claims if claim.task_id == selected_task_id),
+            None,
+        )
+        if current_claim is None or current_claim.owner != owner:
+            return snapshot, (
+                "lease_lost",
+                "Execution ended but the durable claim is no longer owned by this worker",
+            )
+        finished_at = current_clock()
+        if outcome.awaiting_review:
             released = finish_task(
-                latest.snapshot,
-                task.task_id,
-                owner,
-                finished_at,
-                success=False,
-                error=safe_detail,
+                snapshot, selected_task_id, owner, finished_at, success=False,
+                error="Awaiting independent review and exact-head checks",
             )
-        except ValueError:
-            return DispatchResult(
-                "lease_lost", task.task_id, owner,
-                "Execution ended after the durable lease expired; failure was not settled",
+            tasks = {item.task_id: item for item in released.tasks}
+            tasks[selected_task_id] = replace(
+                tasks[selected_task_id], status=TaskStatus.AWAITING_REVIEW,
+                checkpoint=outcome.checkpoint, last_error="", owner=None,
             )
+            settled = LedgerSnapshot(
+                tasks=tuple(tasks[item.task_id] for item in released.tasks),
+                claims=released.claims,
+            )
+            return settled, (
+                TaskStatus.AWAITING_REVIEW.value,
+                "PR published; awaiting exact-head checks and independent review",
+            )
+        if outcome.success:
+            settled = finish_task(
+                snapshot, selected_task_id, owner, finished_at, success=True,
+            )
+            return settled, ("completed", "Task completed")
+
+        released = finish_task(
+            snapshot, selected_task_id, owner, finished_at,
+            success=False, error=safe_detail,
+        )
         tasks = {item.task_id: item for item in released.tasks}
         failed_task = apply_failure(
-            tasks[task.task_id],
-            failure,
-            safe_detail,
+            tasks[selected_task_id], failure or FailureKind.UNKNOWN, safe_detail,
         )
-        tasks[task.task_id] = replace(failed_task, owner=None)
+        tasks[selected_task_id] = replace(failed_task, owner=None)
         settled = LedgerSnapshot(
             tasks=tuple(tasks[item.task_id] for item in released.tasks),
             claims=released.claims,
         )
-        validate_snapshot(settled)
-        status = tasks[task.task_id].status.value
         repair_detail = ""
-        if status == TaskStatus.FAILED.value and outcome.repair_request is not None:
+        if tasks[selected_task_id].status is TaskStatus.FAILED and outcome.repair_request is not None:
             try:
-                plan = enqueue_repair_task(settled, task.task_id, outcome.repair_request)
+                plan = enqueue_repair_task(settled, selected_task_id, outcome.repair_request)
             except (TypeError, ValueError):
-                plan = None
                 repair_detail = "; malformed repair metadata ignored"
-            if plan is not None:
+            else:
                 settled = plan.snapshot
                 if plan.created:
                     repair_detail = f"; repair task {plan.repair_task_id} queued for fresh reconnaissance"
+        return settled, (
+            tasks[selected_task_id].status.value,
+            f"Task failed ({(failure or FailureKind.UNKNOWN).value}){repair_detail}",
+        )
 
-    _save(store, settled, latest.blob_sha)
-    detail = "Task completed" if outcome.success else (
-        "PR published; awaiting exact-head checks and independent review"
-        if outcome.awaiting_review else f"Task failed ({failure.value}){repair_detail}"
-    )
-    return DispatchResult(status, task.task_id, owner, detail)
+    try:
+        _, (status, detail), _ = mutate_snapshot(
+            store, settle, max_attempts=8,
+        )
+    except LedgerConflictError:
+        return DispatchResult(
+            "ledger_conflict", selected_task_id, owner,
+            "Ledger remained busy during settlement; the task lease will expire and recover safely",
+        )
+    except ValueError:
+        return DispatchResult(
+            "lease_lost", selected_task_id, owner,
+            "Execution ended after the durable lease expired; result was not settled",
+        )
+    return DispatchResult(status, selected_task_id, owner, detail)
