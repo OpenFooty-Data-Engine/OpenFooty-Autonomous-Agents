@@ -112,27 +112,36 @@ jobs:
               raise SystemExit("Refusing run: an unexpected task claim is active")
           history = [item for item in snapshot.tasks if item.status is TaskStatus.FAILED]
           stale_reviews = [item for item in snapshot.tasks if item.status is TaskStatus.AWAITING_REVIEW]
+          completed = [item for item in snapshot.tasks if item.status is TaskStatus.COMPLETED]
           queued = [item for item in snapshot.tasks if item.status is TaskStatus.QUEUED]
           history_ids = {item.task_id for item in history}
           if (
               "issue-75" not in history_ids
               or "issue-80" not in history_ids
               or not history
-              or len(stale_reviews) != 1
-              or stale_reviews[0].task_id != "issue-138"
-              or stale_reviews[0].repository != sandbox
-              or not stale_reviews[0].checkpoint
-              or stale_reviews[0].attempts != 0
-              or len(queued) != 1
-              or len(snapshot.tasks) != len(history) + len(stale_reviews) + 1
+              or not any(item.task_id == "issue-138" for item in stale_reviews + completed)
+              or len(queued) > 1
+              or len(snapshot.tasks) != len(history) + len(stale_reviews) + len(completed) + len(queued)
           ):
-              raise SystemExit("Refusing run: expected preserved failed history, the immutable stale issue-138 checkpoint, and exactly one fresh queued task")
+              raise SystemExit("Refusing run: expected preserved failed history, immutable issue-138 checkpoint, accepted sandbox tasks and at most one fresh queued task")
+          approved_path = ("tests/test_agent_sandbox.py",)
+          for settled in stale_reviews + completed:
+              settled_paths = tuple(path for item in settled.work_items for path in item.paths)
+              if (
+                  not settled.task_id.startswith("issue-")
+                  or settled.repository != sandbox
+                  or settled.role != "engineering"
+                  or not settled.checkpoint
+                  or settled_paths != approved_path
+              ):
+                  raise SystemExit("Refusing run: a settled sandbox task has invalid scope or missing checkpoint")
           if not queued:
               print(json.dumps({
                   "status": "sandbox_idle",
                   "repository": sandbox,
                   "preserved_failed_tasks": len(history),
-                  "stale_checkpoint_tasks": [item.task_id for item in stale_reviews],
+                  "review_pending_tasks": [item.task_id for item in stale_reviews],
+                  "completed_tasks": [item.task_id for item in completed],
                   "production_dispatch_flags_changed": False,
               }, sort_keys=True))
               output_path = os.environ.get("GITHUB_OUTPUT")
@@ -141,10 +150,6 @@ jobs:
                       stream.write("task_available=false\\n")
               raise SystemExit(0)
           task = queued[0]
-          stale_paths = tuple(path for item in stale_reviews[0].work_items for path in item.paths)
-          approved_path = ("tests/test_agent_sandbox.py",)
-          if stale_paths != approved_path:
-              raise SystemExit("Refusing run: stale issue-138 task scope is not the expected sandbox test file")
           for prior in history:
               prior_paths = tuple(path for item in prior.work_items for path in item.paths)
               if (
