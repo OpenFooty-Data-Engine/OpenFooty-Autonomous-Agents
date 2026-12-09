@@ -65,7 +65,9 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             def __init__(self):
                 self.calls = []
             def get(self, path):
-                return {"user": {"login": "author"}, "requested_reviewers": []}
+                return {"user": {"login": "author"}, "requested_reviewers": [], "head": {"sha": HEAD}}
+            def pages(self, path):
+                return []
             def request(self, method, url, payload=None):
                 self.calls.append((method, url, payload))
                 return ({}, {})
@@ -96,7 +98,9 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             def __init__(self):
                 self.calls = []
             def get(self, path):
-                return {"user": {"login": "author"}, "requested_reviewers": []}
+                return {"user": {"login": "author"}, "requested_reviewers": [], "head": {"sha": HEAD}}
+            def pages(self, path):
+                return []
             def request(self, method, url, payload=None):
                 self.calls.append((method, url, payload))
                 return ({"merged": True, "sha": "f" * 40}, {})
@@ -117,7 +121,9 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             def __init__(self):
                 self.calls = []
             def get(self, path):
-                return {"user": {"login": "author"}, "requested_reviewers": []}
+                return {"user": {"login": "author"}, "requested_reviewers": [], "head": {"sha": HEAD}}
+            def pages(self, path):
+                return []
             def request(self, method, url, payload=None):
                 self.calls.append((method, url, payload))
                 if method == "PUT":
