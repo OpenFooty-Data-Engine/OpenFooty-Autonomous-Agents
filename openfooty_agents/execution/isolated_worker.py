@@ -231,6 +231,7 @@ def _execute_cli(argv: list[str] | None = None) -> int:
             expected_changed_paths=changed_paths,
             trusted_test_commands=commands,
             command_timeout_seconds=timeout,
+            verify_tree=False,
         )
     except (OSError, UnicodeDecodeError, ValueError, KeyError, TypeError):
         print(json.dumps({
