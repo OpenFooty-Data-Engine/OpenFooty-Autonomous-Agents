@@ -52,7 +52,9 @@ TASK_MODEL_ORDER: dict[str, tuple[str, ...]] = {
     # models are deliberately excluded so a cooldown cannot route reviews into
     # a model that rejects the structured review contract with HTTP 400.
     "evidence_review": (
-        "gemini-3.8-flash", "gemini-3.5-flash-lite",
+        # The owner has explicitly confirmed zero-cost entitlement for this
+        # model. Keep the auditor route pinned to it until another model is
+        # separately verified for this project's free tier and schema support.
         "gemini-3.1-flash-lite",
     ),
     "research": (
