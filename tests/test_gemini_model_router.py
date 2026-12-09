@@ -153,6 +153,24 @@ class GeminiModelRouterTests(unittest.TestCase):
             choose_gemini_model("engineering", set())
         self.assertEqual(caught.exception.kind, FailureKind.CONFIGURATION)
 
+    def test_generation_reports_cooldown_after_every_model_has_a_transient_failure(self):
+        from unittest.mock import patch
+        from openfooty_agents.providers.http_adapters import ProviderConfig
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = QuotaLedger(Path(directory) / "quota.json")
+            config = ProviderConfig("gemini", "test-key", "gemini-3.8-flash", zero_cost_confirmed=True)
+            with patch("openfooty_agents.providers.gemini_model_router.load_provider_config", return_value=config), patch(
+                "openfooty_agents.providers.gemini_model_router.generate",
+                side_effect=[ProviderError("gemini", FailureKind.TRANSIENT), ProviderError("gemini", FailureKind.TRANSIENT)],
+            ):
+                with self.assertRaises(ProviderError) as caught:
+                    generate_gemini_with_model_fallback(
+                        "engineering", "prompt", ledger=ledger,
+                        free_models=("gemini-3.8-flash", "gemini-3.6-flash"),
+                    )
+            self.assertEqual(caught.exception.kind, FailureKind.COOLDOWN)
+            self.assertGreater(caught.exception.retry_after_seconds, 0)
+
     def test_router_skips_exhausted_best_model(self):
         with tempfile.TemporaryDirectory() as directory:
             ledger = QuotaLedger(Path(directory) / "quota.json")
