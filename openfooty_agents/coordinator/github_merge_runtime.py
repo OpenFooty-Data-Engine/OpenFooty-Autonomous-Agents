@@ -194,8 +194,13 @@ def request_auditor_review(api: GitHubAPI, repository: str, number: int, policy:
         if item.get("commit_id") == head_sha
         and item.get("state") in {"APPROVED", "CHANGES_REQUESTED"}
     }
+    # Bot reviewers cannot be requested through this endpoint; the installed
+    # Auditor App reviews independently. Only request the human backup when its
+    # dedicated automation token is configured, otherwise never create a manual gate.
+    backup_enabled = bool(os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip())
     missing = tuple(login for login in eligible
-                    if not login.casefold().endswith("[bot]")
+                    if backup_enabled
+                    and not login.casefold().endswith("[bot]")
                     and login.casefold() not in already
                     and login.casefold() not in reviewed_on_head)
     if missing:
