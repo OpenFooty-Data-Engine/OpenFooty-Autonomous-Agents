@@ -56,6 +56,41 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             GitHubAPI("")
 
+    def test_http_403_diagnostic_classifies_missing_token_permissions(self):
+        import urllib.error
+        from email.message import Message
+
+        headers = Message()
+        headers["X-Accepted-GitHub-Permissions"] = "pull_requests=write"
+        error = urllib.error.HTTPError(
+            "https://api.github.com/repos/owner/repo/pulls/5/reviews",
+            403, "Forbidden", headers,
+            __import__("io").BytesIO(b'{"message":"Resource not accessible by personal access token"}'),
+        )
+        api = GitHubAPI("token", opener=lambda *args, **kwargs: (_ for _ in ()).throw(error))
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r"github_api_http_403_resource_not_accessible;accepted_permissions=pull_requests=write",
+        ):
+            api.request("POST", "https://api.github.com/repos/owner/repo/pulls/5/reviews", {"event": "APPROVE"})
+
+    def test_http_403_diagnostic_classifies_sso_without_leaking_header_url(self):
+        import urllib.error
+        from email.message import Message
+
+        headers = Message()
+        headers["X-GitHub-SSO"] = "required; url=https://example.invalid/secret"
+        error = urllib.error.HTTPError(
+            "https://api.github.com/repos/owner/repo/pulls/5/reviews",
+            403, "Forbidden", headers,
+            __import__("io").BytesIO(b'{"message":"Forbidden"}'),
+        )
+        api = GitHubAPI("token", opener=lambda *args, **kwargs: (_ for _ in ()).throw(error))
+        with self.assertRaisesRegex(RuntimeError, "github_api_http_403_sso_authorization_required;github_sso_header_present") as caught:
+            api.request("POST", "https://api.github.com/repos/owner/repo/pulls/5/reviews", {"event": "APPROVE"})
+        self.assertNotIn("example.invalid", str(caught.exception))
+        self.assertNotIn("secret", str(caught.exception))
+
     def test_graphql_errors_use_safe_machine_readable_code(self):
         api = GitHubAPI("token")
         with patch.object(api, "request", return_value=({"errors": [{"message": "private details"}]}, {})):
