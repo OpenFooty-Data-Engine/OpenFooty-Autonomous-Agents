@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 import re
 from typing import Iterable
 
@@ -144,6 +145,26 @@ def safe_relative(path: str, profile: RepositoryAccessProfile) -> bool:
     suffix = "." + name.rsplit(".", 1)[-1] if "." in name else ""
     return suffix in EXTENSIONS
 
+
+
+def resolve_scoped_path(root: str | Path, path: str, profile: RepositoryAccessProfile) -> Path:
+    """Resolve a policy-approved path without following symlinks or escaping root."""
+    if not safe_relative(path, profile):
+        raise ValueError("Path is outside the repository access policy")
+    base = Path(root).resolve(strict=True)
+    if not base.is_dir():
+        raise ValueError("Repository checkout root must be a directory")
+    candidate = base
+    for part in path.split("/"):
+        candidate = candidate / part
+        if candidate.is_symlink():
+            raise ValueError("Symbolic links are not accepted in scoped source paths")
+    try:
+        resolved = candidate.resolve(strict=False)
+        resolved.relative_to(base)
+    except (OSError, RuntimeError, ValueError):
+        raise ValueError("Scoped source path escapes the repository checkout") from None
+    return candidate
 
 def safe_target(mode: str, path: str, profile: RepositoryAccessProfile) -> bool:
     if mode == "project":
