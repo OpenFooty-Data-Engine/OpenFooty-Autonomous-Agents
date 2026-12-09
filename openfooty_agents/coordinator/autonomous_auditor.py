@@ -179,10 +179,16 @@ def audit_and_submit_review(
     if high_risk:
         if not {"cloudflare", "gemini"}.issubset(set(providers)):
             raise ValueError("high_risk_requires_two_approved_model_providers")
-        model_reviews = [
-            ("cloudflare", *_model_review(prompt, "cloudflare")),
-            ("gemini", *_model_review(prompt, "gemini")),
-        ]
+        model_reviews = []
+        for provider in ("cloudflare", "gemini"):
+            try:
+                model, review = _model_review(prompt, provider)
+            except Exception as exc:  # noqa: BLE001 - expose only a fixed safe diagnostic
+                failure_class = type(exc).__name__.casefold()
+                raise ValueError(
+                    "auditor_provider_unavailable_" + provider + "_" + failure_class
+                ) from None
+            model_reviews.append((provider, model, review))
     else:
         model, review, selected_provider = None, None, None
         last_error = None
@@ -194,7 +200,8 @@ def audit_and_submit_review(
             except Exception as exc:  # noqa: BLE001 - do not expose provider payloads
                 last_error = type(exc).__name__
         if review is None or selected_provider is None:
-            raise RuntimeError("auditor_model_unavailable_" + (last_error or "Unknown"))
+            failure_class = (last_error or "unknown").casefold()
+            raise ValueError("auditor_model_unavailable_" + failure_class)
         model_reviews = [(selected_provider, model, review)]
     findings = []
     for provider, model, review in model_reviews:
