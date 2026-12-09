@@ -1,3 +1,4 @@
+import base64
 import unittest
 from unittest.mock import patch
 
@@ -31,6 +32,8 @@ class FakeAPI:
     def get(self, path):
         if path == "/user":
             return {"login": self.login}
+        if "/contents/" in path:
+            return {"encoding": "base64", "content": base64.b64encode(b"current full file: handled_error = True\\n").decode()}
         return {
             "state": "open", "draft": False, "merged": False,
             "head": {"sha": HEAD}, "user": {"login": "task-publisher"},
@@ -64,6 +67,26 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertEqual(model.call_count, 1)
         self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
         self.assertEqual(reviewer_api.calls[0][2]["commit_id"], HEAD)
+
+
+    def test_model_receives_complete_current_file_context(self):
+        read_api = FakeAPI(login="merge-actor")
+        reviewer_api = FakeAPI()
+        review = {"decision": "approve", "summary": "No defects found", "findings": []}
+        captured = []
+        def capture(prompt, provider):
+            captured.append(prompt)
+            return "review-model", review
+        with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role", return_value=("cloudflare",)):
+            with patch("openfooty_agents.coordinator.autonomous_auditor._model_review", side_effect=capture):
+                audit_and_submit_review(
+                    read_api, reviewer_api, "owner/repo", 7, policy(),
+                    expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                )
+        self.assertEqual(len(captured), 1)
+        self.assertIn("current_file_context", captured[0])
+        self.assertIn("current full file: handled_error = True", captured[0])
+        self.assertIn("Never report a defect that is contradicted by the supplied current file", captured[0])
 
     def test_high_risk_requires_two_distinct_provider_reviews(self):
         read_api = FakeAPI(login="merge-actor", files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
