@@ -41,6 +41,16 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual((first.provider, first.attempt), ("gemini", 2))
         self.assertEqual((second.provider, second.attempt), ("cloudflare", 1))
 
+    def test_cooldown_skips_to_next_explicit_provider(self):
+        decision = choose_next(("gemini", "cloudflare"), "gemini", FailureKind.COOLDOWN, 1)
+        self.assertEqual((decision.provider, decision.attempt), ("cloudflare", 1))
+        self.assertFalse(decision.terminal)
+
+    def test_cooldown_without_fallback_is_terminal_for_this_cycle(self):
+        decision = choose_next(("gemini",), "gemini", FailureKind.COOLDOWN, 1)
+        self.assertTrue(decision.terminal)
+        self.assertIsNone(decision.provider)
+
     def test_refusal_is_terminal_and_never_routes_to_another_provider(self):
         decision = choose_next(("nvidia", "gemini"), "nvidia", "refusal", 1)
         self.assertTrue(decision.terminal)
