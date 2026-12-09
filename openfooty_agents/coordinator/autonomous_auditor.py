@@ -144,9 +144,13 @@ def audit_and_submit_review(
     actual_login = (profile or {}).get("login", "")
     if not isinstance(actual_login, str) or actual_login.casefold() != expected_auditor_login.casefold():
         raise ValueError("auditor_credential_identity_mismatch")
+    merge_profile = read_api.get("/user")
+    merge_login = (merge_profile or {}).get("login", "")
+    if not isinstance(merge_login, str) or merge_login.casefold() == actual_login.casefold():
+        raise ValueError("auditor_and_merge_identities_must_be_separate")
     pr = read_api.get(f"/repos/{repository}/pulls/{number}")
     author = (pr.get("user") or {}).get("login", "")
-    excluded = {author.casefold(), executor_login.casefold()}
+    excluded = {author.casefold(), executor_login.casefold(), merge_login.casefold()}
     excluded.update(login.casefold() for login in publisher_logins if isinstance(login, str))
     if actual_login.casefold() in excluded:
         raise ValueError("auditor_identity_is_not_independent")
