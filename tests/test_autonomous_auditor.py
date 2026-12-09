@@ -64,7 +64,7 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertEqual(reviewer_api.calls[0][2]["commit_id"], HEAD)
 
     def test_high_risk_requires_two_distinct_provider_reviews(self):
-        read_api = FakeAPI(files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
+        read_api = FakeAPI(login="merge-actor", files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
         reviewer_api = FakeAPI()
         review = {"decision": "approve", "summary": "No defects found", "findings": []}
         with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
@@ -82,7 +82,7 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
 
     def test_high_risk_does_not_approve_if_either_model_finds_a_defect(self):
-        read_api = FakeAPI(files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
+        read_api = FakeAPI(login="merge-actor", files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
         reviewer_api = FakeAPI()
         clean = {"decision": "approve", "summary": "No defects", "findings": []}
         defect = {"decision": "request_changes", "summary": "Unsafe default", "findings": [
@@ -101,7 +101,7 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertEqual(reviewer_api.calls[0][2]["event"], "REQUEST_CHANGES")
 
     def test_high_risk_fails_closed_without_both_approved_providers(self):
-        read_api = FakeAPI(files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
+        read_api = FakeAPI(login="merge-actor", files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
         with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
                    return_value=("gemini",)), \
              patch("openfooty_agents.coordinator.autonomous_auditor._model_review") as model:
@@ -133,7 +133,7 @@ class AutonomousAuditorTests(unittest.TestCase):
         model.assert_not_called()
 
     def test_existing_exact_head_review_is_not_duplicated(self):
-        read_api = FakeAPI(reviews=[{
+        read_api = FakeAPI(login="merge-actor", reviews=[{
             "user": {"login": "CyGhJa002"}, "commit_id": HEAD,
             "state": "APPROVED", "submitted_at": "2026-12-09T00:00:00Z",
         }])
@@ -150,7 +150,7 @@ class AutonomousAuditorTests(unittest.TestCase):
             _parse_review('{"decision":"request_changes","summary":"Unsafe","findings":[]}')
 
     def test_incomplete_diff_fails_closed(self):
-        read_api = FakeAPI(files=[{"filename": "src/app.py"}])
+        read_api = FakeAPI(login="merge-actor", files=[{"filename": "src/app.py"}])
         with patch("openfooty_agents.coordinator.autonomous_auditor._model_review") as model:
             with self.assertRaisesRegex(ValueError, "diff_incomplete"):
                 audit_and_submit_review(
