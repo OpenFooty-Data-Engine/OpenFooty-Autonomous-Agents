@@ -163,6 +163,16 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertIn("vars.OPENFOOTY_REVIEW_REPAIR_ENABLED == 'true'", workflow)
         self.assertIn("vars.OPENFOOTY_REVIEW_REPAIR_OWNER_APPROVED == 'true'", workflow)
 
+    def test_review_repair_skips_executor_when_no_repair_task_is_ready(self):
+        workflow = Path(".github/workflows/auditor-repair-execution.yml").read_text(encoding="utf-8")
+        execute_step = workflow.split("- name: Execute auditor repair tasks only", 1)[1].split("- name:", 1)[0]
+        self.assertIn("if: steps.queue.outputs.needs_executor == 'true'", execute_step)
+        self.assertIn("idle_no_ready_repair_tasks", workflow)
+        self.assertIn("if: steps.queue.outputs.needs_executor != 'true'", workflow)
+        self.assertIn("Verify publisher identity and export expected login", workflow)
+        self.assertIn("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN=${login}", workflow)
+        self.assertNotIn("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN: ${{ vars.OPENFOOTY_TASK_EXECUTOR_LOGIN }}", workflow)
+
     def test_rejects_unsafe_timeout_and_malformed_policy(self):
         invalid = policy()
         invalid["repositories"][REPOSITORY]["command_timeout_seconds"] = True
