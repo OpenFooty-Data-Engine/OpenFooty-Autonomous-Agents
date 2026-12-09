@@ -700,6 +700,7 @@ def _run_guarded_merge_reconciliation(
     target_token: str,
     auditor_token: str,
     policy_path: Path,
+    review_token: str = "",
 ) -> list[dict[str, Any]]:
     """Audit PRs independently, then run the exact-head guarded merge gate."""
     if not target_token.strip():
@@ -708,7 +709,10 @@ def _run_guarded_merge_reconciliation(
         snapshot = store.load().snapshot
     except Exception as exc:  # noqa: BLE001 - report only fixed exception class
         return [{"status": "blocked", "reason": f"ledger_read_{type(exc).__name__}"}]
-    intake = _register_external_review_candidates(store, GitHubAPI(target_token), policy_path)
+    # Use the verified publisher credential for PR discovery and branch updates.
+    # Keep the dedicated merge credential isolated to the guarded merge operation.
+    review_api = GitHubAPI(review_token) if review_token.strip() else GitHubAPI(target_token)
+    intake = _register_external_review_candidates(store, review_api, policy_path)
     snapshot = store.load().snapshot
     candidates = [
         task for task in snapshot.tasks
@@ -798,7 +802,7 @@ def main(argv: list[str] | None = None) -> int:
             store = GitHubContentsLedgerStore(token=ledger_token)
             decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=ledger_token, target_token=merge_token,
-                auditor_token=auditor_token,
+                auditor_token=auditor_token, review_token=publisher_token,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
             print(json.dumps({
