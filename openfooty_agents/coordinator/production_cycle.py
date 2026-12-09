@@ -38,7 +38,10 @@ from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStor
 from openfooty_agents.integrations.github_pr_publisher import (
     GitHubPullRequestPublisher, PublishError,
 )
-from openfooty_agents.providers.code_patch_agent import generate_code_patch_proposal_for_role
+from openfooty_agents.providers.code_patch_agent import (
+    SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK,
+    generate_code_patch_proposal_for_role,
+)
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.coordinator.github_merge_runtime import API, GitHubAPI, execute_gate, load_policy as load_merge_policy
@@ -271,20 +274,7 @@ def _patch_repair_feedback(execution) -> str:
     return ""
 
 
-_SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK = (
-    "Implement the requested test in tests/test_agent_sandbox.py with this exact AST shape: "
-    "add one standalone module-level 'import json' (keep the existing unittest import); "
-    "inside AgentSandboxAcceptanceTests, append exactly one method named "
-    "test_json_round_trip_preserves_nested_data after the existing readiness test. "
-    "The new method must contain exactly four statements and no docstring or extra statements: "
-    "1) data = a dictionary with exactly the keys 'match', 'goals', and 'metadata', where match "
-    "and metadata are non-empty dictionaries and goals is a non-empty list of numeric literals; "
-    "2) encoded = json.dumps(data, sort_keys=True); "
-    "3) decoded = json.loads(encoded); "
-    "4) self.assertEqual(decoded, data). Preserve the existing readiness test source byte-for-byte. "
-    "Return a complete unified diff against the exact supplied file, with exact context and hunk counts. "
-    "Change no other file. Do not weaken or bypass any acceptance check."
-)
+
 
 
 
@@ -484,7 +474,7 @@ class ProductionExecutor:
 
             with tempfile.TemporaryDirectory(prefix="openfooty-agent-task-") as temp:
                 repair_feedback = (
-                    _SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK
+                    SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK
                     if task.repository == SANDBOX_PROFILE.repository
                     and any(item.item_id == "sandbox-acceptance-tests-retry-18" for item in task.work_items)
                     else ""
@@ -585,7 +575,7 @@ class ProductionExecutor:
                                 }, sort_keys=True),
                             )
                             if proposal_attempt + 1 < _MAX_PATCH_PROPOSAL_ATTEMPTS:
-                                repair_feedback = _SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK
+                                repair_feedback = SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK
                                 continue
                             return ExecutionOutcome(
                                 False, FailureKind.INVALID_OUTPUT,

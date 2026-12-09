@@ -2,6 +2,7 @@ import unittest
 import json
 from unittest.mock import patch
 from openfooty_agents.providers.code_patch_agent import (
+    SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK,
     build_patch_prompt,
     generate_code_patch_proposal,
     generate_code_patch_proposal_for_role,
@@ -121,6 +122,14 @@ class CodePatchAgentTests(unittest.TestCase):
             repair_feedback=semantic_feedback,
         )
         self.assertIn(semantic_feedback, semantic_prompt)
+        task_specific_prompt = build_patch_prompt(
+            title="Add a JSON round-trip test",
+            acceptance_criteria=["Preserve the readiness test and add the exact nested JSON round-trip method"],
+            allowed_paths=["tests/test_agent_sandbox.py"],
+            source_files={"tests/test_agent_sandbox.py": "import unittest\\n"},
+            repair_feedback=SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK,
+        )
+        self.assertIn(SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK, task_specific_prompt)
         with self.assertRaisesRegex(ValueError, "not an approved fixed diagnostic"):
             build_patch_prompt(
                 title="Add a JSON round-trip test",
