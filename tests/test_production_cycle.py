@@ -220,9 +220,11 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         }}, "merged": False}
         with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api, \
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
-             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate:
+             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate, \
+             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}):
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
+                auditor_token="independent-auditor-token",
                 policy_path=Path("config/merge_policy.json"),
             )
         self.assertEqual(result[0]["audit_id"], "audit-1")
@@ -249,9 +251,11 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         }}, "merged": True}
         with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"), \
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
+             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}), \
              patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate:
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
+                auditor_token="independent-auditor-token",
                 policy_path=Path("config/merge_policy.json"),
             )
         self.assertTrue(result[0]["merged"])
@@ -285,6 +289,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "GITHUB_TOKEN": "central-ledger-token",
             "OPENFOOTY_MERGE_TOKEN": "dedicated-merge-token",
+            "OPENFOOTY_AUDITOR_TOKEN": "independent-auditor-token",
         }, clear=True), \
              patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore") as store, \
              patch("openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation",
@@ -296,6 +301,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         reconcile.assert_called_once()
         self.assertEqual(reconcile.call_args.kwargs["ledger_token"], "central-ledger-token")
         self.assertEqual(reconcile.call_args.kwargs["target_token"], "dedicated-merge-token")
+        self.assertEqual(reconcile.call_args.kwargs["auditor_token"], "independent-auditor-token")
 
 if __name__ == "__main__":
     unittest.main()
