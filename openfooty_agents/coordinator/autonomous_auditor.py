@@ -10,7 +10,7 @@ import json
 import os
 
 from openfooty_agents.coordinator.merge_gate import MergePolicy, _is_high_risk
-from openfooty_agents.providers.http_adapters import generate_with_fallback
+from openfooty_agents.providers.http_adapters import ProviderError, generate_with_fallback
 from openfooty_agents.providers.role_routing import providers_for_role
 from openfooty_agents.contracts.role_contract import Role
 
@@ -114,6 +114,27 @@ def _prompt(pr: dict, files: list[dict], head_sha: str) -> str:
     )
 
 
+
+def _safe_provider_failure(provider: str, exc: Exception) -> str:
+    """Expose only allowlisted provider failure metadata, never raw error content."""
+    if isinstance(exc, ProviderError):
+        kind = getattr(exc.kind, "value", "")
+        allowed = {
+            "transient", "quota_exhausted", "configuration",
+            "invalid_output", "refusal", "permission", "unknown",
+        }
+        if kind in allowed:
+            code = provider + "_" + kind
+            status = exc.status_code
+            if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
+                code += "_" + str(status)
+            return code
+    failure_class = type(exc).__name__.casefold()
+    if not failure_class or not all(char.isalnum() or char == "_" for char in failure_class):
+        failure_class = "unknown"
+    return provider + "_" + failure_class[:32]
+
+
 def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
     response = generate_with_fallback(
         (provider,), prompt, timeout_seconds=60, max_tokens=4096,
@@ -179,22 +200,27 @@ def audit_and_submit_review(
     if high_risk:
         if not {"cloudflare", "gemini"}.issubset(set(providers)):
             raise ValueError("high_risk_requires_two_approved_model_providers")
-        model_reviews = [
-            ("cloudflare", *_model_review(prompt, "cloudflare")),
-            ("gemini", *_model_review(prompt, "gemini")),
-        ]
+        model_reviews = []
+        for provider in ("cloudflare", "gemini"):
+            try:
+                model, review = _model_review(prompt, provider)
+            except Exception as exc:  # noqa: BLE001 - expose only a fixed safe diagnostic
+                failure_code = _safe_provider_failure(provider, exc)
+                raise ValueError("auditor_provider_unavailable_" + failure_code) from None
+            model_reviews.append((provider, model, review))
     else:
         model, review, selected_provider = None, None, None
-        last_error = None
+        failures = []
         for provider in providers:
             try:
                 model, review = _model_review(prompt, provider)
                 selected_provider = provider
                 break
             except Exception as exc:  # noqa: BLE001 - do not expose provider payloads
-                last_error = type(exc).__name__
+                failures.append(_safe_provider_failure(provider, exc))
         if review is None or selected_provider is None:
-            raise RuntimeError("auditor_model_unavailable_" + (last_error or "Unknown"))
+            failure_code = "_".join(failures) if failures else "unknown"
+            raise ValueError("auditor_model_unavailable_" + failure_code)
         model_reviews = [(selected_provider, model, review)]
     findings = []
     for provider, model, review in model_reviews:
