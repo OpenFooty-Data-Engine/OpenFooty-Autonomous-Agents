@@ -277,7 +277,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         sandbox = parsed["repositories"]["OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"]
         self.assertFalse(sandbox["owner_signoff_required"])
         self.assertEqual(sandbox["owner_logins"], [])
-        self.assertEqual(parsed["auditor_logins"], ["openfooty-independent-auditor[bot]", "CyGhJa002"])
+        self.assertEqual(parsed["auditor_logins"], ["CyGhJa002"])
 
     def test_merge_only_cli_runs_without_enabling_task_dispatch(self):
         from unittest.mock import patch
