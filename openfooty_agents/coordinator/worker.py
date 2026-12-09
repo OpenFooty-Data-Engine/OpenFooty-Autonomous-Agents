@@ -229,7 +229,7 @@ def dispatch_once(
         }
         selection_pool = tuple(
             item for item in recovered.tasks
-            if item.status is TaskStatus.RUNNING or not repair_only or item.repair_of is not None
+            if not repair_only or item.repair_of is not None
         )
         ready_candidates = select_ready_tasks(
             selection_pool,

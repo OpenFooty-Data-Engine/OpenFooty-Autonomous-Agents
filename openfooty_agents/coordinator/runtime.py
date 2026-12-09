@@ -52,7 +52,7 @@ def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner, *, repair_o
     }
     selection_pool = tuple(
         task for task in snapshot.tasks
-        if task.status is TaskStatus.RUNNING or not repair_only or task.repair_of is not None
+        if not repair_only or task.repair_of is not None
     )
     ready = select_ready_tasks(
         selection_pool,
@@ -133,6 +133,7 @@ def run_cycle(
     clock: Callable[[], datetime] | None = None,
     heartbeat_interval_seconds: int | None = None,
     repair_only: bool = False,
+    review_repositories: tuple[str, ...] | None = None,
 ) -> RuntimeCycleResult:
     """Reconcile review, scan a ready task, then dispatch at most one task.
 
@@ -144,7 +145,7 @@ def run_cycle(
     before attaching scan evidence. Duplicate read-only scans are harmless; only
     one exact snapshot is persisted.
     """
-    review_result = reconcile_review_once(store, evidence_reader)
+    review_result = reconcile_review_once(store, evidence_reader, repositories=review_repositories)
     reconnaissance_result = scan_next_ready_task_once(store, reconnaissance, repair_only=repair_only)
     dispatch_result = dispatch_once(
         store,
