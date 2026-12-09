@@ -4,6 +4,7 @@ import argparse
 from dataclasses import replace
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -248,6 +249,22 @@ def request_auditor_review(api: GitHubAPI, repository: str, number: int, policy:
     return missing
 
 
+def _is_github_forbidden_error(exc: Exception) -> bool:
+    """Recognize sanitized GitHub 403 diagnostics without matching other failures."""
+    detail = str(exc).split(";", 1)[0]
+    return detail == "github_api_http_403" or detail.startswith("github_api_http_403_")
+
+
+def _safe_merge_failure(exc: Exception) -> str:
+    """Retain fixed GitHub error categories while excluding response bodies and secrets."""
+    detail = str(exc).split(";", 1)[0]
+    if re.fullmatch(r"github_api_http_[1-5][0-9]{2}_[a-z_]+", detail):
+        return detail
+    if detail in {"github_api_transport_error", "github_api_invalid_json", "github_graphql_error"}:
+        return detail
+    return f"merge_api_{type(exc).__name__}"
+
+
 def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None, *, evidence_api: GitHubAPI | None = None, review_api: GitHubAPI | None = None, merge_fallback_api: GitHubAPI | None = None) -> dict:
     if execute and (not policy.enabled or policy.dry_run):
         raise RuntimeError("Execution refused: policy must explicitly set enabled=true and dry_run=false")
@@ -278,25 +295,26 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
         # The verified publisher credential is a safe fallback if the dedicated
         # merge token lacks effective PR-write/bypass permission. The independent
         # exact-head review and merge gate have already been revalidated.
-        if str(exc) == "github_api_http_403" and merge_fallback_api is not None:
+        if _is_github_forbidden_error(exc) and merge_fallback_api is not None:
             try:
                 merged, _ = merge_fallback_api.request(
                     "PUT", f"{API}/repos/{owner}/{name}/pulls/{number}/merge", merge_payload)
             except Exception as fallback_exc:  # noqa: BLE001 - persist fixed categories only
                 merge_sha = "failed"
                 result.update(merged=False, merge_failed=True,
-                              failure=f"merge_api_{type(exc).__name__}",
-                              fallback_failure=f"merge_fallback_{type(fallback_exc).__name__}")
+                              failure=_safe_merge_failure(exc),
+                              fallback_failure=_safe_merge_failure(fallback_exc))
             else:
                 result.update(merged=bool(merged.get("merged")), merge_sha=merged.get("sha"),
-                              merge_message=merged.get("message"), merge_credential_fallback=True)
+                              merge_message=merged.get("message"), merge_credential_fallback=True,
+                              initial_merge_failure=_safe_merge_failure(exc))
                 merge_sha = merged.get("sha") or "none"
         else:
             merge_sha = "failed"
-            result.update(merged=False, merge_failed=True, failure=f"merge_api_{type(exc).__name__}")
+            result.update(merged=False, merge_failed=True, failure=_safe_merge_failure(exc))
     except Exception as exc:  # noqa: BLE001 - persist only a fixed failure category
         merge_sha = "failed"
-        result.update(merged=False, merge_failed=True, failure=f"merge_api_{type(exc).__name__}")
+        result.update(merged=False, merge_failed=True, failure=_safe_merge_failure(exc))
     else:
         result.update(merged=bool(merged.get("merged")), merge_sha=merged.get("sha"),
                       merge_message=merged.get("message"))
