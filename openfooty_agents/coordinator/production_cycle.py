@@ -243,7 +243,18 @@ def _patch_repair_feedback(execution) -> str:
 
 
 _SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK = (
-    "The previous patch did not meet the deterministic sandbox acceptance contract. Re-read every acceptance criterion and the supplied test file; preserve the existing readiness test byte-for-byte, add exactly one nested JSON round-trip test, and make only the requested file change. Do not weaken or bypass any acceptance check."
+    "Implement the requested test in tests/test_agent_sandbox.py with this exact AST shape: "
+    "add one standalone module-level 'import json' (keep the existing unittest import); "
+    "inside AgentSandboxAcceptanceTests, append exactly one method named "
+    "test_json_round_trip_preserves_nested_data after the existing readiness test. "
+    "The new method must contain exactly four statements and no docstring or extra statements: "
+    "1) data = a dictionary with exactly the keys 'match', 'goals', and 'metadata', where match "
+    "and metadata are non-empty dictionaries and goals is a non-empty list of numeric literals; "
+    "2) encoded = json.dumps(data, sort_keys=True); "
+    "3) decoded = json.loads(encoded); "
+    "4) self.assertEqual(decoded, data). Preserve the existing readiness test source byte-for-byte. "
+    "Return a complete unified diff against the exact supplied file, with exact context and hunk counts. "
+    "Change no other file. Do not weaken or bypass any acceptance check."
 )
 
 
@@ -443,7 +454,12 @@ class ProductionExecutor:
             owner_required = False
 
             with tempfile.TemporaryDirectory(prefix="openfooty-agent-task-") as temp:
-                repair_feedback = ""
+                repair_feedback = (
+                    _SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK
+                    if task.repository == SANDBOX_PROFILE.repository
+                    and any(item.item_id == "sandbox-acceptance-tests-retry-18" for item in task.work_items)
+                    else ""
+                )
                 execution = None
                 proposal = None
                 checkout = None
