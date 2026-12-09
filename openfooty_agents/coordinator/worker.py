@@ -92,10 +92,33 @@ _SAFE_EXECUTOR_DIAGNOSTICS = frozenset({
 })
 
 
+_SAFE_PATCH_AGENT_CATEGORIES = frozenset({
+    "unknown_agent_role",
+    "role_not_authorized_for_patch",
+    "missing_role_task_profile",
+    "unapproved_role_provider_override",
+    "missing_role_provider_order",
+    "invalid_patch_task_title",
+    "invalid_patch_acceptance_criteria",
+    "invalid_patch_path_allowlist",
+    "patch_source_scope_mismatch",
+    "invalid_patch_source_types",
+    "patch_source_context_too_large",
+    "recon_context_too_large",
+    "unapproved_patch_repair_feedback",
+    "unclassified_patch_agent_value_error",
+})
+
+
 def _safe_failure_detail(failure: FailureKind, message: str) -> str:
-    """Retain useful fixed diagnostics without persisting arbitrary model/error text."""
+    """Retain fixed diagnostics and allowlisted categories, never arbitrary text."""
     if isinstance(message, str) and message in _SAFE_EXECUTOR_DIAGNOSTICS:
         return message
+    prefix = "Patch generation rejected a fixed configuration or input contract (category="
+    if isinstance(message, str) and message.startswith(prefix) and message.endswith(")"):
+        category = message[len(prefix):-1]
+        if category in _SAFE_PATCH_AGENT_CATEGORIES:
+            return message
     if (
         isinstance(message, str)
         and message.startswith("Production executor failed (")
