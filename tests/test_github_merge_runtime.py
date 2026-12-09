@@ -73,7 +73,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                 return ({}, {})
 
         api = RequestAPI()
-        with patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor"}):
+        with patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor", "OPENFOOTY_AUDITOR_TOKEN": "backup-auditor-token"}):
             requested = request_auditor_review(
                 api, "owner/repo", 5,
                 make_policy(auditor_logins=("auditor", "author", "executor")),
@@ -102,6 +102,27 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             )
         self.assertEqual(requested, ("CyGhJa002",))
         self.assertEqual(api.calls[0][2], {"reviewers": ["CyGhJa002"]})
+
+    def test_app_auditor_path_does_not_create_a_manual_review_gate_without_backup_token(self):
+        class RequestAPI:
+            def __init__(self):
+                self.calls = []
+            def get(self, path):
+                return {"user": {"login": "publisher"}, "requested_reviewers": [], "head": {"sha": HEAD}}
+            def pages(self, path):
+                return []
+            def request(self, method, url, payload=None):
+                self.calls.append((method, url, payload))
+                return ({}, {})
+
+        api = RequestAPI()
+        with patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor"}, clear=True):
+            requested = request_auditor_review(
+                api, "owner/repo", 5,
+                make_policy(auditor_logins=("openfooty-independent-auditor[bot]", "CyGhJa002", "executor")),
+            )
+        self.assertEqual(requested, ())
+        self.assertEqual(api.calls, [])
 
     def test_non_execute_invocation_is_always_dry_run(self):
         policy = make_policy(enabled=True, dry_run=False)
