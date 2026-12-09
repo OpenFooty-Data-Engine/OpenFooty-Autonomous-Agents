@@ -1,10 +1,14 @@
 import hashlib
 import unittest
+from email.message import Message
+from urllib.error import HTTPError
+from unittest.mock import patch
 
 from openfooty_agents.execution.sandbox import CheckResult, ExecutionResult
 from openfooty_agents.integrations.github_pr_publisher import (
     GitHubPullRequestPublisher, PublishError,
 )
+from openfooty_agents.providers.routing import FailureKind
 
 
 BASE = "a" * 40
@@ -37,7 +41,7 @@ class FakePublisher(GitHubPullRequestPublisher):
                 "number": 42,
                 "html_url": "https://github.com/OpenFooty-Data-Engine/football-prediction-app/pull/42",
                 "state": "open", "draft": False,
-                "head": {"ref": "agent/task-42-" + BASE[:8], "sha": "e" * 40},
+                "head": {"ref": "agent/task-42-" + BASE[:8] + "-" + hashlib.sha256(PATCH.encode("utf-8")).hexdigest()[:8], "sha": "e" * 40},
                 "base": {"ref": "main", "sha": BASE},
             }
         raise AssertionError((method, path, payload))
@@ -114,6 +118,16 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         pr_call = next(call for call in publisher.calls if call[1].endswith("/pulls"))
         self.assertFalse(pr_call[2]["draft"])
         self.assertNotIn("merge", pr_call[2])
+
+    def test_github_429_is_a_deferred_cooldown_with_retry_after(self):
+        headers = Message()
+        headers["Retry-After"] = "75"
+        error = HTTPError("https://api.github.com", 429, "rate limited", headers, None)
+        with patch("openfooty_agents.integrations.github_pr_publisher.urlopen", side_effect=error):
+            with self.assertRaises(PublishError) as caught:
+                GitHubPullRequestPublisher("test-token")._request("GET", "/user")
+        self.assertEqual(caught.exception.kind, FailureKind.COOLDOWN)
+        self.assertEqual(caught.exception.retry_after_seconds, 75)
 
     def test_rejects_pr_response_with_unexpected_head_sha(self):
         class WrongHead(FakePublisher):
