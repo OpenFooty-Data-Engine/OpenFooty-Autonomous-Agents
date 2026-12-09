@@ -18,6 +18,43 @@ from openfooty_agents.coordinator.completion import (
 _API_ROOT = "https://api.github.com"
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
+_REVIEW_FINDING_LINE = re.compile(
+    r"^\\s*-\\s*\\[(?:critical|high|medium|low)\\]\\s+"
+    r"([A-Za-z0-9_./-]+)(?::[0-9]+)?\\s+[—–-]\\s+(.+?)\\s*$",
+    re.IGNORECASE,
+)
+
+
+def _structured_review_body_findings(review: dict, reviewer: str, head: str) -> tuple[ReviewFinding, ...]:
+    """Extract only explicit severity/path findings from a trusted exact-head review body.
+
+    Free-form review prose is never promoted into executable task instructions.
+    Every extracted path is subsequently checked against the repository access
+    profile by the repair-task builder.
+    """
+    body = review.get("body")
+    review_id = review.get("id")
+    if not isinstance(body, str) or not isinstance(review_id, int):
+        return ()
+    findings = []
+    for line_number, line in enumerate(body.splitlines(), start=1):
+        match = _REVIEW_FINDING_LINE.fullmatch(line)
+        if match is None:
+            continue
+        path, detail = match.groups()
+        if not path or not detail.strip():
+            continue
+        findings.append(ReviewFinding(
+            finding_id=f"review-{review_id}-{line_number}",
+            reviewer_id=reviewer,
+            reviewed_sha=head,
+            path=path,
+            body=detail.strip()[:2000],
+        ))
+        if len(findings) >= 50:
+            break
+    return tuple(findings)
+
 
 class CompletionReadError(RuntimeError):
     """A safe, non-secret failure while collecting GitHub completion evidence."""
@@ -178,6 +215,10 @@ class GitHubCompletionEvidenceReader:
                     and isinstance(comment.get("body"), str)
                     and comment.get("body", "").strip()
                 )
+                if not findings:
+                    findings = _structured_review_body_findings(
+                        selected_review, review_reviewer, head,
+                    )
 
         owner_signed_off = False
         if owner_signoff_required:
