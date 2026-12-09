@@ -53,6 +53,48 @@ class CodePatchAgentTests(unittest.TestCase):
                 source_files={"src/parser.py": "x"},
             )
 
+    def test_prompt_rejects_excessive_criteria_and_path_counts(self):
+        base = self.inputs()
+        with self.assertRaises(ValueError):
+            build_patch_prompt(
+                title=base["title"],
+                acceptance_criteria=["criterion"] * 21,
+                allowed_paths=base["allowed_paths"],
+                source_files=base["source_files"],
+            )
+        with self.assertRaises(ValueError):
+            build_patch_prompt(
+                title=base["title"],
+                acceptance_criteria=["x" * 4_000] * 5,
+                allowed_paths=base["allowed_paths"],
+                source_files=base["source_files"],
+            )
+        paths = [f"src/file_{index}.py" for index in range(21)]
+        with self.assertRaises(ValueError):
+            build_patch_prompt(
+                title=base["title"],
+                acceptance_criteria=base["acceptance_criteria"],
+                allowed_paths=paths,
+                source_files={path: "pass" for path in paths},
+            )
+
+    def test_structured_schema_bounds_test_description_array(self):
+        with patch("openfooty_agents.providers.http_adapters.generate_with_fallback") as generate:
+            patch_text = (
+                "diff --git a/src/parser.py b/src/parser.py\n"
+                "--- a/src/parser.py\n+++ b/src/parser.py\n"
+                "@@ -1 +1 @@\n-old\n+new\n"
+            )
+            generate.return_value = ModelResponse(
+                "gemini", "test-model",
+                json.dumps({"summary": "Fix parser", "patch": patch_text, "tests": ["Parser regression"]}),
+            )
+            generate_code_patch_proposal(**self.inputs())
+            schema = generate.call_args.kwargs["response_schema"]["properties"]["tests"]
+            self.assertEqual(schema["minItems"], 1)
+            self.assertEqual(schema["maxItems"], 20)
+            self.assertEqual(schema["items"]["maxLength"], 1_000)
+
     def test_patch_prompt_includes_only_approved_application_repair_feedback(self):
         from openfooty_agents.providers.code_patch_agent import build_patch_prompt
 
