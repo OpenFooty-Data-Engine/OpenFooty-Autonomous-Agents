@@ -34,6 +34,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Verify publisher identity and export expected login
+        # Derive the executor identity from the authenticated publisher token.
         env:
           TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
         run: |
