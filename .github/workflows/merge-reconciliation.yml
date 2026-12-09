@@ -2,8 +2,13 @@ name: Automatic PR review and merge reconciliation
 
 on:
   workflow_dispatch:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   schedule:
     - cron: "*/15 * * * *"
+  workflow_run:
+    workflows: ["Agent Runtime Tests", "Network-Restricted Offline Runtime Acceptance"]
+    types: [completed]
 
 permissions:
   contents: write
@@ -32,6 +37,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENFOOTY_MERGE_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN }}
+          TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
           OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}
           OPENFOOTY_EXPECTED_AUDITOR_LOGIN: CyGhJa002
           OPENFOOTY_TASK_EXECUTOR_LOGIN: ${{ vars.OPENFOOTY_TASK_EXECUTOR_LOGIN }}

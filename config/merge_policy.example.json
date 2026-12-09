@@ -5,7 +5,8 @@
   "allowed_repositories": [
     "OpenFooty-Data-Engine/football-prediction-app",
     "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
-    "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+    "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
+    "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
   ],
   "allowed_base_branches": [
     "main"
@@ -19,6 +20,10 @@
     ],
     "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox": [
       "sandbox-tests"
+    ],
+    "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents": [
+      "unit-tests",
+      "offline-runtime-acceptance"
     ]
   },
   "auditor_logins": [
@@ -35,5 +40,8 @@
     "migrations/",
     "secrets/",
     "credentials/"
+  ],
+  "review_intake_repositories": [
+    "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
   ]
 }
