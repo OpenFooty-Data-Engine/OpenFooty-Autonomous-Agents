@@ -3,6 +3,8 @@ name: Agent Role - Independent Auditor
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "*/10 * * * *"
   workflow_run:
     workflows:
       - Agent Runtime Tests
@@ -44,4 +46,9 @@ jobs:
       - name: Audit exact PR head without executing PR code
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python -m openfooty_agents.coordinator.central_pr_automation audit
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            python -m openfooty_agents.coordinator.central_pr_automation audit-open
+          else
+            python -m openfooty_agents.coordinator.central_pr_automation audit
+          fi
