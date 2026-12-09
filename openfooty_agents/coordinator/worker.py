@@ -79,6 +79,8 @@ _SAFE_EXECUTOR_DIAGNOSTICS = frozenset({
     "Model proposal rejected by patch contract: Patch touches a path outside the task allowlist",
     "Model proposal rejected by patch contract: Duplicate or ambiguous file headers are not accepted",
     "Isolated patch validation or trusted tests did not pass",
+    "Patch did not satisfy the deterministic sandbox acceptance criteria after bounded repair attempts",
+    "A scoped source file is not a bounded regular text file",
     "A separate target-repository publisher token is required",
     "No reviewed execution policy exists for the target repository",
     "Task paths failed the target repository access policy",
