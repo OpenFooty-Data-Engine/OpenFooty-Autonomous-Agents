@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import re
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from openfooty_agents.coordinator.intake import enqueue_task, parse_task_definition
 from openfooty_agents.integrations.github_ledger import (
@@ -126,12 +128,60 @@ def parse_issue_task(event: dict, *, trusted_authors: set[str] | None = None):
     return parse_task_definition(json.dumps(payload))
 
 
+
+def _refresh_authoritative_issue_authorization(event: dict, token: str) -> dict:
+    """Refresh stale issue-event author metadata from GitHub before trusting it."""
+    repository = event.get("repository") if isinstance(event, dict) else None
+    issue = event.get("issue") if isinstance(event, dict) else None
+    if not isinstance(repository, dict) or not isinstance(issue, dict):
+        raise ValueError("GitHub issue payload is missing")
+    repo_name = repository.get("full_name")
+    number = issue.get("number")
+    if (
+        not isinstance(repo_name, str)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo_name)
+        or isinstance(number, bool)
+        or not isinstance(number, int)
+        or number < 1
+    ):
+        raise ValueError("GitHub issue identity is invalid")
+    url = f"https://api.github.com/repos/{repo_name}/issues/{number}"
+    request = Request(url, headers={
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "OpenFooty-Agent-Task-Intake",
+    })
+    try:
+        with urlopen(request, timeout=10) as response:
+            metadata = json.loads(response.read(65_537).decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise ValueError("Could not verify task submitter against GitHub") from None
+    if not isinstance(metadata, dict) or metadata.get("number") != number:
+        raise ValueError("GitHub returned mismatched issue metadata")
+    event_author = issue.get("user")
+    current_author = metadata.get("user")
+    event_login = event_author.get("login") if isinstance(event_author, dict) else None
+    current_login = current_author.get("login") if isinstance(current_author, dict) else None
+    if not event_login or current_login != event_login:
+        raise ValueError("GitHub issue author changed or could not be verified")
+    refreshed = dict(event)
+    refreshed_issue = dict(issue)
+    refreshed_issue["author_association"] = metadata.get("author_association")
+    refreshed_issue["user"] = current_author
+    refreshed["issue"] = refreshed_issue
+    return refreshed
+
 def main() -> int:
     event_path = os.environ.get("GITHUB_EVENT_PATH", "")
     try:
         if not event_path:
             raise ValueError("GitHub event path is missing")
         event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        token = os.environ.get("GITHUB_TOKEN", "").strip()
+        if not token:
+            raise ValueError("GitHub token is required to verify task submitter")
+        event = _refresh_authoritative_issue_authorization(event, token)
         raw_policy = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
         if not raw_policy:
             policy_path = Path(__file__).resolve().parents[2] / "config" / "runtime_policy.json"
