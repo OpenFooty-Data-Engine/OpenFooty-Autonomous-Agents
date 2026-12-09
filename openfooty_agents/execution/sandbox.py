@@ -70,6 +70,33 @@ def _changed_paths(root: Path, env: dict[str, str]) -> tuple[str, ...]:
     )))
 
 
+def _validate_patch_targets(checkout: Path, patch: str) -> None:
+    """Reject symlinked patch targets before the trusted host applies a diff."""
+    targets = []
+    for line in patch.splitlines():
+        if line.startswith("+++ b/"):
+            targets.append(line[6:])
+        elif line == "+++ /dev/null":
+            raise ValueError("Patch deletions are not supported")
+    if not targets:
+        raise ValueError("Patch does not declare supported file targets")
+    root = checkout.resolve(strict=True)
+    for relative in sorted(set(targets)):
+        if not relative or relative.startswith("/") or "\\" in relative:
+            raise ValueError("Patch target path is invalid")
+        current = root
+        for part in relative.split("/"):
+            if part in ("", ".", ".."):
+                raise ValueError("Patch target path is invalid")
+            current = current / part
+            if current.is_symlink():
+                raise ValueError("Patch target traverses a symbolic link")
+        try:
+            current.resolve(strict=False).relative_to(root)
+        except (OSError, RuntimeError, ValueError):
+            raise ValueError("Patch target escapes the repository checkout") from None
+
+
 def prepare_patch_in_checkout(
     proposal: CodePatchProposal,
     *,
@@ -90,6 +117,10 @@ def prepare_patch_in_checkout(
     root = Path(checkout).resolve(strict=True)
     if not root.is_dir() or not (root / ".git").exists():
         raise ValueError("Execution requires an existing Git checkout")
+    try:
+        _validate_patch_targets(root, proposal.patch)
+    except ValueError:
+        return ExecutionResult(False, (), (), "Patch target contains a symbolic link or escapes the checkout")
     with tempfile.TemporaryDirectory(prefix="openfooty-agent-home-") as home:
         env = _safe_environment(home)
         status = _run(("git", "status", "--porcelain", "--untracked-files=all"), cwd=root, timeout=20, env=env)
