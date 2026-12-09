@@ -9,7 +9,7 @@ from openfooty_agents.coordinator.production_cycle import (
     _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
-    _summarize_coordinator_outcome, main,
+    _summarize_coordinator_outcome, _configure_publisher_identity, main,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -32,6 +32,43 @@ def policy():
 
 
 class ProductionCycleConfigurationTests(unittest.TestCase):
+    def test_publisher_identity_is_verified_and_bound_for_auditor_exclusions(self):
+        from unittest.mock import patch
+
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch.dict("os.environ", {"OPENFOOTY_EXPECTED_PUBLISHER_LOGIN": "jacksonader003-ship-it"}),
+        ):
+            api.return_value.get.return_value = {"login": "jacksonader003-ship-it"}
+            login = _configure_publisher_identity("publisher-token")
+            self.assertEqual(login, "jacksonader003-ship-it")
+            self.assertEqual(
+                __import__("os").environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"],
+                "jacksonader003-ship-it",
+            )
+            api.assert_called_once_with("publisher-token")
+            api.return_value.get.assert_called_once_with("/user")
+
+    def test_publisher_identity_rejects_mismatch_and_missing_identity(self):
+        from unittest.mock import patch
+
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch.dict("os.environ", {"OPENFOOTY_EXPECTED_PUBLISHER_LOGIN": "Cyber-Ghorst"}),
+        ):
+            api.return_value.get.return_value = {"login": "jacksonader003-ship-it"}
+            with self.assertRaises(RuntimeConfigurationError):
+                _configure_publisher_identity("publisher-token")
+        with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api:
+            api.return_value.get.return_value = {}
+            with self.assertRaises(RuntimeConfigurationError):
+                _configure_publisher_identity("publisher-token")
+
+    def test_publisher_identity_requires_a_credential(self):
+        with self.assertRaises(RuntimeConfigurationError):
+            _configure_publisher_identity("")
+
+
     def test_accepts_owner_controlled_policy_for_approved_repository(self):
         parsed = load_runtime_policy(json.dumps(policy()))
         self.assertEqual(parsed["auditor_logins"], ["trusted-auditor"])
