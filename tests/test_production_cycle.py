@@ -228,6 +228,10 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             _patch_repair_feedback(SimpleNamespace(failure="secret raw worker output")),
             "",
         )
+        self.assertEqual(
+            _patch_repair_feedback(SimpleNamespace(failure="Patch failed semantic validation")),
+            "",
+        )
 
     def test_isolated_execution_diagnostic_records_failure_without_test_output(self):
         from types import SimpleNamespace
