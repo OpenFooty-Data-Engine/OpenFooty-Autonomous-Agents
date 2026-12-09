@@ -238,6 +238,26 @@ class DispatchOnceTests(unittest.TestCase):
         self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
         self.assertEqual(store.snapshot.tasks[0].checkpoint, checkpoint)
 
+    def test_review_reconciliation_accepts_exact_head_already_merged_pr(self):
+        store = MemoryStore(LedgerSnapshot((queued_task(),)))
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository="OpenFooty-Data-Engine/football-prediction-app",
+            pull_request=42, tested_base_sha="a" * 40, tested_tree_sha="c" * 40,
+            required_checks=("unit-tests", "handoff-action-smoke"),
+            auditor_logins=("trusted-auditor",),
+        ))
+        dispatch_once(
+            store, lambda task: ExecutionOutcome(False, awaiting_review=True, checkpoint=checkpoint),
+            owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        evidence = replace(valid_completion(), pr_state="closed", merged=True)
+        class Reader:
+            def read(self, **kwargs):
+                return evidence
+        reconciled = reconcile_review_once(store, Reader())
+        self.assertEqual(reconciled.completed_task_ids, ("task-1",))
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
+
     def test_review_reconciliation_keeps_task_pending_without_approval(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
         checkpoint = encode_review_checkpoint(ReviewCheckpoint(
