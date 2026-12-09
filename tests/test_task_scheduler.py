@@ -1,5 +1,7 @@
 import unittest
 
+from openfooty_agents.providers.routing import FailureKind
+
 from openfooty_agents.coordinator.scheduler import (
     Task, TaskStatus, WorkItem, apply_failure, checkpoint_task,
     select_ready_tasks, split_task, validate_task,
