@@ -288,5 +288,40 @@ class RuntimeCycleTests(unittest.TestCase):
         )
 
 
+    def test_repair_only_cycle_scopes_review_reconciliation_to_authorized_repositories(self):
+        control_plane = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        allowed_checkpoint = checkpoint()
+        other_checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=control_plane, pull_request=43,
+            tested_base_sha="e" * 40, tested_tree_sha="f" * 40,
+            required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+        ))
+        allowed = task("allowed-review", 1, TaskStatus.AWAITING_REVIEW, allowed_checkpoint)
+        unrelated = replace(
+            task("unrelated-review", 2, TaskStatus.AWAITING_REVIEW, other_checkpoint),
+            repository=control_plane,
+        )
+        store = MemoryStore(LedgerSnapshot((allowed, unrelated)))
+        evidence_calls = []
+
+        class Reader:
+            def read(self, **kwargs):
+                evidence_calls.append(kwargs["repository"])
+                return replace(valid_evidence(), repository=kwargs["repository"])
+
+        result = run_cycle(
+            store, lambda _: self.fail("repair-only review must not dispatch ordinary work"),
+            Reader(), lambda _: self.fail("no queued repair should be scanned"),
+            owner="repair-worker", now=NOW, clock=lambda: NOW,
+            repair_only=True, review_repositories=(REPOSITORY,),
+        )
+        self.assertEqual(evidence_calls, [REPOSITORY])
+        self.assertEqual(result.review.completed_task_ids, ("allowed-review",))
+        self.assertEqual(
+            next(item for item in store.snapshot.tasks if item.task_id == "unrelated-review").status,
+            TaskStatus.AWAITING_REVIEW,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
