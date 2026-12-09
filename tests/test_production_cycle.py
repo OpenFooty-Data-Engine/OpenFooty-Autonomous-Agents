@@ -233,6 +233,36 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertFalse(gate.call_args.kwargs["execute"])
         self.assertEqual(gate.call_args.kwargs["ledger_token"], "central-ledger-token")
 
+    def test_exact_head_auditor_preflight_requires_latest_independent_allowlisted_review(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.production_cycle import _has_exact_head_auditor_approval
+
+        head = "d" * 40
+        class API:
+            def __init__(self, reviews):
+                self.reviews = reviews
+            def get(self, path):
+                if path.endswith("/pulls/44"):
+                    return {"state": "open", "draft": False, "merged": False,
+                            "head": {"sha": head}, "user": {"login": "author"}}
+                if path == "/user":
+                    return {"login": "merge-actor"}
+                raise AssertionError(path)
+            def pages(self, path):
+                return self.reviews
+
+        policy = SimpleNamespace(auditor_logins=("Trusted-Auditor",))
+        approved = {"user": {"login": "trusted-auditor"}, "state": "APPROVED",
+                    "commit_id": head, "submitted_at": "2026-12-09T05:00:00Z"}
+        self.assertTrue(_has_exact_head_auditor_approval(API([approved]), REPOSITORY, 44, policy))
+        later_rejection = dict(approved, state="CHANGES_REQUESTED", submitted_at="2026-12-09T06:00:00Z")
+        self.assertFalse(_has_exact_head_auditor_approval(
+            API([approved, later_rejection]), REPOSITORY, 44, policy))
+        stale = dict(approved, commit_id="e" * 40)
+        self.assertFalse(_has_exact_head_auditor_approval(API([stale]), REPOSITORY, 44, policy))
+        self.assertFalse(_has_exact_head_auditor_approval(
+            API([approved]), REPOSITORY, 44, policy, publisher_logins=("trusted-auditor",)))
+
     def test_existing_exact_head_approval_skips_model_audit_even_when_auditor_token_exists(self):
         from types import SimpleNamespace
         from unittest.mock import patch
