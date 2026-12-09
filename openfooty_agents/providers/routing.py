@@ -38,7 +38,8 @@ def classify_failure(status_code: int | None = None, message: str = "") -> Failu
     if status_code in (401, 403, 410) or any(token in text for token in ("permission denied", "unauthorized", "forbidden", "public api endpoints access", "hosted inference access")):
         return FailureKind.PERMISSION
     if any(token in text for token in (
-        "daily quota", "quota exhausted", "requests per day", "perday", "rpd",
+        "daily quota", "daily free allocation", "quota exhausted",
+        "requests per day", "perday", "rpd",
     )):
         return FailureKind.QUOTA_EXHAUSTED
     # HTTP 429 is not synonymous with a daily quota. Providers also use it for
