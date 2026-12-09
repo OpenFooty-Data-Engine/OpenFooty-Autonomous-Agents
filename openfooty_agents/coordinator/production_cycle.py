@@ -1201,7 +1201,7 @@ def main(argv: list[str] | None = None) -> int:
             }
             repair_tasks = tuple(
                 task for task in snapshot.tasks
-                if task.status is TaskStatus.RUNNING or task.repair_of is not None
+                if task.repair_of is not None
             )
             ready = select_ready_tasks(
                 repair_tasks, completed_ids=completed, max_concurrent=1,
@@ -1281,8 +1281,11 @@ def main(argv: list[str] | None = None) -> int:
                 owner=owner, now=datetime.now(timezone.utc),
                 lease_seconds=1800, heartbeat_interval_seconds=300,
                 repair_only=review_repairs_only,
+                review_repositories=(tuple(sorted(load_runtime_policy(policy_raw)["repositories"])) if review_repairs_only else None),
             )
-            merge_decisions = _run_guarded_merge_reconciliation(
+            # Repair-only cycles must not intake, audit, or merge unrelated PRs.
+            # Normal merge reconciliation remains in the standard coordinator cycle.
+            merge_decisions = [] if review_repairs_only else _run_guarded_merge_reconciliation(
                 store, ledger_token=github_token, target_token=merge_token,
                 auditor_token=auditor_token, review_token=publisher_token,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
