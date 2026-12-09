@@ -195,6 +195,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertTrue(policy.dry_run)
         raw = json.loads(Path("config/merge_policy.example.json").read_text())
         raw["enabled"] = True
+        raw["auditor_logins"] = ["REPLACE_AUDITOR"]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "policy.json"
             path.write_text(json.dumps(raw))
