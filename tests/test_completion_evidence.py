@@ -82,6 +82,17 @@ class CompletionEvidenceTests(unittest.TestCase):
         self.assertFalse(is_completion_ready(closed_unmerged))
         self.assertFalse(is_completion_ready(open_merged))
 
+    def test_closed_merged_pr_is_accepted_when_exact_evidence_is_valid(self):
+        evidence = replace(valid_evidence(), pr_state="closed", merged=True)
+        self.assertTrue(is_completion_ready(evidence))
+        self.assertEqual(completion_evidence_errors(evidence), ())
+
+    def test_closed_unmerged_and_open_merged_states_are_rejected(self):
+        closed_unmerged = replace(valid_evidence(), pr_state="closed", merged=False)
+        open_merged = replace(valid_evidence(), pr_state="open", merged=True)
+        self.assertFalse(is_completion_ready(closed_unmerged))
+        self.assertFalse(is_completion_ready(open_merged))
+
     def test_no_evidence_fails_closed(self):
         self.assertFalse(is_completion_ready(None))
         self.assertTrue(completion_evidence_errors(None))
