@@ -21,6 +21,8 @@ jobs:
           python-version: "3.12"
       - name: Run shared contract tests
         run: python -m unittest discover -s tests -v
+      - name: Validate repository clock Worker syntax
+        run: node --check clock/worker.js
       - name: Run repository clock state tests
         run: node --test clock/state.test.js
 
