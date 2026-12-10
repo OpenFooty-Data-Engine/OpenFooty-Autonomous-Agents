@@ -19,6 +19,7 @@ import re
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 from typing import Any
 
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
@@ -122,6 +123,26 @@ def select_merge_reconciliation_candidates(tasks, eligible_open_prs):
         reverse=True,
     ))
 
+
+def load_review_queue_with_retry(store, eligible_open_prs, *, max_attempts: int = 4, delay_seconds: float = 0.2):
+    """Re-read the durable ledger briefly after intake to tolerate GitHub read-after-write lag.
+
+    Every candidate is selected from a fresh read and still passes the normal
+    exact-head review and merge gates. Retries never manufacture queue entries.
+    """
+    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or not 1 <= max_attempts <= 8:
+        raise ValueError("Review queue read attempts must be between one and eight")
+    if isinstance(delay_seconds, bool) or not isinstance(delay_seconds, (int, float)) or not 0 <= delay_seconds <= 2:
+        raise ValueError("Review queue retry delay must be between zero and two seconds")
+    snapshot = None
+    candidates = ()
+    for attempt in range(max_attempts):
+        snapshot = store.load().snapshot
+        candidates = select_merge_reconciliation_candidates(snapshot.tasks, eligible_open_prs)
+        if candidates or not eligible_open_prs or attempt + 1 >= max_attempts:
+            break
+        time.sleep(delay_seconds * (attempt + 1))
+    return snapshot, candidates
 
 def load_runtime_policy(raw: str) -> dict[str, Any]:
     """Parse owner-maintained policy; no task or model text can set test commands."""
@@ -1360,7 +1381,13 @@ def _run_guarded_merge_reconciliation(
         and isinstance(item.get("pull_request"), int)
         and not isinstance(item.get("pull_request"), bool)
     }
-    candidates = select_merge_reconciliation_candidates(snapshot.tasks, eligible_open_prs)
+    try:
+        snapshot, candidates = load_review_queue_with_retry(store, eligible_open_prs)
+    except Exception as exc:  # noqa: BLE001 - keep ledger failures fail-closed
+        decisions = [{"review_intake": item} for item in intake]
+        decisions.append({"status": "blocked", "reason": f"review_queue_read_{type(exc).__name__}"})
+        _persist_github_cooldown_state(cooldown_store, governor)
+        return decisions
     decisions: list[dict[str, Any]] = [{"review_intake": item} for item in intake]
     decisions.append({
         "status": "review_queue_scan",
