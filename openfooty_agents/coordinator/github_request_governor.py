@@ -94,6 +94,16 @@ class GitHubRequestGovernor:
             return normalized
         return "other"
 
+    def _protected_role_reserve(self, role: str, now: float) -> int:
+        if self._role_requests.get(role, 0) >= self._role_limits.get(role, 0):
+            return 0
+        if any(
+            now < self._cooldowns.get(other_identity, 0.0)
+            for other_identity in self._ROLE_IDENTITIES.get(role, set())
+        ):
+            return 0
+        return max(0, self._identity_reserves.get(role, 0) - self._role_requests.get(role, 0))
+
     def reserve(self, identity: str) -> None:
         now = self._clock()
         deadline = self._cooldowns.get(identity, 0.0)
@@ -111,13 +121,9 @@ class GitHubRequestGovernor:
             self._metrics["identity_budget_deferrals"] += 1
             raise RuntimeError("github_api_identity_request_budget_exhausted")
         protected_for_others = sum(
-            max(0, reserve - self._role_requests.get(other_role, 0))
-            for other_role, reserve in self._identity_reserves.items()
+            self._protected_role_reserve(other_role, now)
+            for other_role in self._identity_reserves
             if other_role != role
-            and not any(
-                now < self._cooldowns.get(other_identity, 0.0)
-                for other_identity in self._ROLE_IDENTITIES.get(other_role, set())
-            )
         )
         if remaining <= protected_for_others:
             self._metrics["budget_exhaustions"] += 1
@@ -249,8 +255,8 @@ class GitHubRequestGovernor:
             "identity_role_limits": dict(sorted(self._role_limits.items())),
             "identity_reserves": dict(sorted(self._identity_reserves.items())),
             "identity_reserves_remaining": {
-                role: max(0, reserve - self._role_requests.get(role, 0))
-                for role, reserve in sorted(self._identity_reserves.items())
+                role: self._protected_role_reserve(role, self._clock())
+                for role in sorted(self._identity_reserves)
             },
             "active_identity_cooldowns": sum(
                 1 for deadline in self._cooldowns.values() if deadline > self._clock()
