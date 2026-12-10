@@ -195,6 +195,7 @@ class GitHubPullRequestPublisher:
                 raise PublishError("Alternate publisher identity verification failed") from None
             self._token = self._alternate_token
             self._expected_login = self._alternate_expected_login
+            os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = login
             self._fallback_used = True
             return self._request_with_token(self._token, method, path, payload)
 
