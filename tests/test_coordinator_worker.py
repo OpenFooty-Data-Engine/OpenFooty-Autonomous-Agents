@@ -227,7 +227,10 @@ class DispatchOnceTests(unittest.TestCase):
                     self.snapshot = decode_snapshot(encode_snapshot(snapshot))
                     self.saves += 1
                     self.blob_sha = f"v{self.saves + 1}"
-                    return self.load()
+                    return type("Version", (), {
+                        "snapshot": self.snapshot,
+                        "blob_sha": self.blob_sha,
+                    })()
 
         store = ConcurrentMemoryStore(LedgerSnapshot((first, second)))
         both_workers_started = Barrier(2)
