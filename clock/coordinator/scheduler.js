@@ -1,4 +1,4 @@
-import { SANDBOX_REPOSITORY, assertSandboxTarget } from "./policy.js";
+import { SANDBOX_REPOSITORY, assertSandboxTarget, validateSandboxPatchEnvelope } from "./policy.js";
 
 export const SANDBOX_TASK_STATUSES = Object.freeze([
   "queued", "running", "awaiting_review", "blocked", "completed", "failed",
@@ -80,6 +80,28 @@ function validateTask(task) {
   return paths;
 }
 
+/**
+ * Validate a proposed patch against the task's immutable reconnaissance manifest
+ * before any executor accepts or applies it. The patch envelope is necessary but
+ * not sufficient: its base and both path lists must match the validated task.
+ */
+export function validateSandboxPatchProposal(task, envelope) {
+  const taskPathsList = validateTask(task);
+  if (task.status !== "running" || !task.reconnaissance_base_sha) {
+    throw new TypeError("sandbox_patch_task_not_reconnoitered");
+  }
+  const validated = validateSandboxPatchEnvelope(envelope);
+  const expectedPaths = [...taskPathsList].sort();
+  const allowedPaths = [...validated.allowedPaths].sort();
+  const changedPaths = [...validated.changedPaths].sort();
+  if (validated.repository !== task.repository ||
+      validated.baseSha !== task.reconnaissance_base_sha ||
+      JSON.stringify(allowedPaths) !== JSON.stringify(expectedPaths) ||
+      JSON.stringify(changedPaths) !== JSON.stringify(expectedPaths)) {
+    throw new TypeError("sandbox_patch_proposal_manifest_mismatch");
+  }
+  return validated;
+}
 /** Deterministic, sandbox-only, path-conflict-aware queue selection. */
 export function selectReadySandboxTasks(
   tasks,
