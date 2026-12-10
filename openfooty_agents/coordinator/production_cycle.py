@@ -1426,6 +1426,19 @@ def _run_guarded_merge_reconciliation(
     }
     candidates = select_merge_reconciliation_candidates(snapshot.tasks, eligible_open_prs)
     decisions: list[dict[str, Any]] = [{"review_intake": item} for item in intake]
+    decisions.append({
+        "status": "review_queue_scan",
+        "eligible_open_pr_count": len(eligible_open_prs),
+        "ledger_candidate_count": len(candidates),
+        "review_only": not allow_merge,
+    })
+    if eligible_open_prs and not candidates:
+        decisions.append({
+            "status": "blocked",
+            "reason": "review_queue_invariant_violation",
+            "eligible_open_pr_count": len(eligible_open_prs),
+            "ledger_candidate_count": 0,
+        })
     api = GitHubAPI(target_token or review_token, governor=governor, identity_label="merge")
     auditor_api = GitHubAPI(auditor_token, governor=governor, identity_label="auditor") if auditor_token.strip() else None
     expected_auditor = os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
