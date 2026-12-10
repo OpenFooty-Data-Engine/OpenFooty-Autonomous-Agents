@@ -2,11 +2,14 @@ name: Independent PR review dispatch
 
 on:
   workflow_dispatch:
+  # Review immediately when any PR is opened, reopened, updated, or marked ready.
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   # Dispatch a fresh independent review after the PR's offline acceptance succeeds.
   workflow_run:
     workflows: ["Network-Restricted Offline Runtime Acceptance"]
     types: [completed]
-  # Periodic full inventory recovers missed workflow events and newly opened PRs.
+  # Periodic full inventory recovers missed review events and newly opened PRs.
   schedule:
     - cron: "0,15,30,45 * * * *"
 
