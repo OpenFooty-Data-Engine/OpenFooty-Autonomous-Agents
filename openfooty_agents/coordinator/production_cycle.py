@@ -1343,17 +1343,21 @@ def _run_guarded_merge_reconciliation(
                         f"{checkpoint.repository.split('/', 1)[1]}/branches/main"
                     ).get("commit") or {}
                 ).get("sha", "")
+                base_sha = live_base_info.get("sha", "")
+                head_sha = (live_pr.get("head") or {}).get("sha", "")
                 if (
                     isinstance(live_main_sha, str) and len(live_main_sha) == 40
-                    and live_base_info.get("sha") != live_main_sha
+                    and isinstance(base_sha, str) and len(base_sha) == 40
+                    and isinstance(head_sha, str) and len(head_sha) == 40
+                    and base_sha != live_main_sha
                 ):
                     superseded = _close_pr_when_changes_are_already_on_main(
                         review_api,
                         f"/repos/{checkpoint.repository.split('/', 1)[0]}/"
                         f"{checkpoint.repository.split('/', 1)[1]}",
                         checkpoint.pull_request,
-                        (live_pr.get("head") or {}).get("sha", ""),
-                        live_base_info.get("sha", ""),
+                        head_sha,
+                        base_sha,
                         live_main_sha,
                     )
                     if superseded is not None:
