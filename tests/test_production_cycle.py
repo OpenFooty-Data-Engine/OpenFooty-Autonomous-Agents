@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
+from openfooty_agents.coordinator.github_merge_runtime import PublisherGitHubAPI
 from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
     _build_reconnaissance_context, _summarize_task_outcome,
@@ -33,6 +34,14 @@ def policy():
             },
         },
     }
+
+
+def make_verified_publisher_api(state=None):
+    from unittest.mock import Mock
+    api = Mock(spec=PublisherGitHubAPI)
+    api.active_login = "jacksonader003-ship-it"
+    api.get.return_value = state or {"state": "open", "merged": False}
+    return api
 
 
 class ProductionCycleConfigurationTests(unittest.TestCase):
@@ -351,12 +360,12 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
              patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate, \
              patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}):
-            api.return_value.get.return_value = {"state": "open", "merged": False}
+            publisher_api = make_verified_publisher_api()
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="independent-auditor-token",
                 policy_path=Path("config/merge_policy.json"),
-                publisher_api=api.return_value,
+                publisher_api=publisher_api,
             )
         self.assertEqual(result[0]["audit_id"], "audit-1")
         self.assertFalse(result[0]["merged"])
@@ -479,8 +488,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         task = SimpleNamespace(task_id="task-credentials", status=TaskStatus.AWAITING_REVIEW, checkpoint=checkpoint)
         store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
         policy = SimpleNamespace(enabled=True, dry_run=False, auditor_logins=("trusted-auditor",))
-        publisher_api, merge_api, auditor_api = Mock(), Mock(), Mock()
-        publisher_api.get.return_value = {"state": "open", "merged": False}
+        publisher_api, merge_api, auditor_api = make_verified_publisher_api(), Mock(), Mock()
         api_by_token = {
             "publisher-token": publisher_api,
             "merge-token": merge_api,
@@ -538,7 +546,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                           return_value=SimpleNamespace(enabled=True, dry_run=False)),
                     patch("openfooty_agents.coordinator.production_cycle.execute_gate") as gate,
                 ):
-                    api.return_value.get.return_value = {"state": state, "merged": merged}
+                    publisher_api = make_verified_publisher_api({"state": state, "merged": merged})
                     result = _run_guarded_merge_reconciliation(
                         store, ledger_token="central-ledger-token", target_token="target-token",
                         auditor_token="", policy_path=Path("config/merge_policy.json"),
