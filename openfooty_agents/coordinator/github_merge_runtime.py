@@ -498,6 +498,13 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
         evidence_api is None or evidence_api is api or reviewer_api is api or shared_token
     ):
         raise RuntimeError("Execution refused: publisher evidence/review and dedicated merge identities must be separate")
+    if execute and (
+        not isinstance(ledger_token, str) or not ledger_token.strip()
+        or (isinstance(merge_token, str) and merge_token and ledger_token == merge_token)
+        or (isinstance(evidence_token, str) and evidence_token and ledger_token == evidence_token)
+        or (isinstance(reviewer_token, str) and reviewer_token and ledger_token == reviewer_token)
+    ):
+        raise RuntimeError("Execution refused: central ledger and publisher/merge identities must be separate")
     if execute:
         request_auditor_review(reviewer_api, repository, number, effective)
     evidence = collect_evidence(api, repository, number, effective, ledger_token=ledger_token, evidence_api=evidence_api)
