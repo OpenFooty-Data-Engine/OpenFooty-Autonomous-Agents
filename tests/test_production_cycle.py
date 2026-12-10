@@ -697,8 +697,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                     }
                 if "/actions/runs?" in path:
                     return {"workflow_runs": [{
-                        "head_sha": head,
-                        "pull_requests": [{"number": 226, "base": {"sha": tested_base}}],
+                        "head_sha": head, "event": "pull_request",
+                        # GitHub omits pull_requests metadata for this already-merged PR.
+                        "pull_requests": [],
                     }]}
                 if path.endswith("/check-runs?per_page=100"):
                     return {"total_count": 2, "check_runs": [
