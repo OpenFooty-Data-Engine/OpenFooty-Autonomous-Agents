@@ -148,6 +148,7 @@ class PublisherGitHubAPI(GitHubAPI):
             raise RuntimeError("publisher_fallback_identity_mismatch")
         self.token = self.secondary_token
         self.active_login = login
+        os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = login
         self.fallback_used = True
 
     def request(self, method: str, url: str, payload: dict | None = None):
