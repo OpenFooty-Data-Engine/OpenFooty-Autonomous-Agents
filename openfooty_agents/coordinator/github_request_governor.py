@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from email.utils import parsedate_to_datetime
 from datetime import timezone
+import math
 import time
 from typing import Any
 
@@ -266,16 +267,39 @@ class GitHubRequestGovernor:
         }
 
 
+def _validated_cooldown_document(document: Any) -> dict[str, Any]:
+    """Validate the durable state envelope before it can authorize API probes."""
+    if not isinstance(document, dict):
+        raise ValueError("unsupported cooldown state document")
+    if not document:
+        return {}
+    if type(document.get("version")) is not int or document.get("version") != 1:
+        raise ValueError("unsupported cooldown state version")
+    cooldowns = document.get("cooldowns")
+    if not isinstance(cooldowns, dict):
+        raise ValueError("unsupported cooldown state payload")
+    for identity, deadline in cooldowns.items():
+        if (
+            not isinstance(identity, str) or not identity.strip()
+            or isinstance(deadline, bool)
+            or not isinstance(deadline, (int, float))
+            or not math.isfinite(float(deadline))
+        ):
+            raise ValueError("malformed cooldown state entry")
+    return cooldowns
+
+
 def restore_cooldowns(state_store, governor: GitHubRequestGovernor) -> str:
     """Restore persisted cooldowns or return a fixed fail-closed diagnostic."""
     if state_store is None:
         return "skipped_no_state_store"
     try:
         document, _ = state_store.load_json_document()
-        if document and document.get("version") not in (None, 1):
-            return "unsupported_state_version"
-        governor.load_cooldowns(document.get("cooldowns", {}))
+        cooldowns = _validated_cooldown_document(document)
+        governor.load_cooldowns(cooldowns)
         return "loaded"
+    except ValueError:
+        return "unsupported_state_schema"
     except Exception as exc:  # noqa: BLE001 - expose only a fixed exception category
         return f"failed_{type(exc).__name__}"
 
@@ -286,27 +310,20 @@ def persist_cooldown_state(state_store, governor: GitHubRequestGovernor) -> str:
         return "skipped_no_state_store"
 
     def merge_deadlines(document):
-        current = document.get("cooldowns", {}) if isinstance(document, dict) else {}
+        current = _validated_cooldown_document(document)
         merged = {}
         now = governor._clock()
-        if isinstance(current, dict):
-            for identity, deadline in current.items():
-                if (
-                    isinstance(identity, str) and identity.strip()
-                    and isinstance(deadline, (int, float)) and not isinstance(deadline, bool)
-                    and deadline > now
-                ):
-                    merged[identity.strip()] = min(float(deadline), now + 604800.0)
+        for identity, deadline in current.items():
+            if deadline > now:
+                merged[identity.strip()] = min(float(deadline), now + 604800.0)
         for identity, deadline in governor.cooldown_snapshot().items():
             merged[identity] = max(merged.get(identity, 0.0), float(deadline))
         return merged
 
     try:
         document, blob_sha = state_store.load_json_document()
-        if document and document.get("version") not in (None, 1):
-            return "unsupported_state_version"
+        existing = _validated_cooldown_document(document)
         merged = merge_deadlines(document)
-        existing = document.get("cooldowns", {}) if isinstance(document, dict) else {}
         if document.get("version") == 1 and existing == merged:
             return "unchanged"
         for _ in range(3):
@@ -321,9 +338,10 @@ def persist_cooldown_state(state_store, governor: GitHubRequestGovernor) -> str:
                 if type(exc).__name__ != "LedgerConflictError" and "HTTP 422" not in str(exc):
                     return f"failed_{type(exc).__name__}"
                 document, blob_sha = state_store.load_json_document()
-                if document and document.get("version") not in (None, 1):
-                    return "unsupported_state_version"
+                existing = _validated_cooldown_document(document)
                 merged = merge_deadlines(document)
         return "conflict_after_bounded_retries"
+    except ValueError:
+        return "unsupported_state_schema"
     except Exception as exc:  # noqa: BLE001 - expose only a fixed exception category
         return f"failed_{type(exc).__name__}"
