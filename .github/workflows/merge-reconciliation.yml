@@ -2,10 +2,8 @@ name: Automatic PR review and merge reconciliation
 
 on:
   workflow_dispatch:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, closed]
-  pull_request_review:
-    types: [submitted]
+  # Scheduled and successful-check recovery are the durable review dispatchers.
+  # PR lifecycle hooks were producing GitHub startup_failure runs with zero jobs.
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_run:
@@ -21,8 +19,8 @@ concurrency:
 
 jobs:
   reconcile:
-    # PR lifecycle/review events provide immediate wake-ups. The final offline
-    # acceptance event and scheduled/manual runs remain recovery backstops.
+    # The successful offline-check event wakes review immediately; scheduled
+    # and manual dispatches recover any missed event without fragile PR hooks.
     if: >-
       (
         github.event_name != 'workflow_run' ||
