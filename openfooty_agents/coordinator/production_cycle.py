@@ -1269,7 +1269,11 @@ def _configure_publisher_identity(publisher_token: str, secondary_publisher_toke
         login = profile.get("login", "")
     if not isinstance(login, str) or not login.strip():
         raise RuntimeConfigurationError("Publisher credential identity is unavailable")
-    expected = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
+    expected = (
+        os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "Cyber-Ghorst").strip()
+        if secondary_publisher_token and api.fallback_used
+        else os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
+    )
     if expected and expected.casefold() != login.casefold():
         raise RuntimeConfigurationError("Publisher credential does not match the verified workflow identity")
     os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = login
@@ -1487,8 +1491,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps({"ok": False, "error": "publisher_credential_identity_unavailable"}))
                 return 2
             configured_login = os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip()
-            if configured_login and configured_login.casefold() != publisher_login.casefold():
-                print(json.dumps({"ok": False, "error": "configured_executor_login_does_not_match_publisher_credential"}))
+            allowed_publisher_logins = {
+                os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "jacksonader003-ship-it").casefold(),
+                os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "Cyber-Ghorst").casefold(),
+            }
+            if configured_login and configured_login.casefold() not in allowed_publisher_logins:
+                print(json.dumps({"ok": False, "error": "configured_executor_login_is_not_an_allowlisted_publisher"}))
                 return 2
             os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = publisher_login
             store = GitHubContentsLedgerStore(token=ledger_token)
