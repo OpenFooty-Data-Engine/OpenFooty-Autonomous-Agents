@@ -6,9 +6,10 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
     def test_pr_lifecycle_and_review_events_wake_reconciliation_without_trusting_pr_code(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
         self.assertIn("pull_request:", workflow)
-        self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", workflow)
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review, closed]", workflow)
         self.assertIn("pull_request_review:", workflow)
         self.assertIn("types: [submitted]", workflow)
+        self.assertIn("github.event.pull_request.merged == true", workflow)
         self.assertIn('workflows: ["Network-Restricted Offline Runtime Acceptance"]', workflow)
         self.assertNotIn("pull_request_target:", workflow)
         self.assertIn("ref: main", workflow)
