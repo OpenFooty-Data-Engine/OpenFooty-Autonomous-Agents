@@ -32,7 +32,7 @@ from openfooty_agents.coordinator.review import (
     reconcile_review_once,
 )
 from openfooty_agents.coordinator.runtime import run_cycle
-from openfooty_agents.coordinator.ledger import mutate_snapshot, recover_expired_claims
+from openfooty_agents.coordinator.ledger import LedgerConflictError, LedgerStoreError, mutate_snapshot, recover_expired_claims
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, select_ready_tasks
 from openfooty_agents.coordinator.worker import ExecutionOutcome
 from openfooty_agents.execution.isolated_worker import run_isolated_patch
@@ -1281,6 +1281,59 @@ def _configure_publisher_identity(publisher_token: str, secondary_publisher_toke
     return login
 
 
+def _persist_github_cooldown_state(state_store, governor) -> str:
+    """CAS-persist active identity cooldowns so scheduled runs do not re-probe early."""
+    import time
+
+    def merge_deadlines(document):
+        current = document.get("cooldowns", {}) if isinstance(document, dict) else {}
+        merged = {}
+        now = time.time()
+        if isinstance(current, dict):
+            for identity, deadline in current.items():
+                if (
+                    isinstance(identity, str) and identity.strip()
+                    and isinstance(deadline, (int, float)) and not isinstance(deadline, bool)
+                    and deadline > now
+                ):
+                    merged[identity.strip()] = float(deadline)
+        for identity, deadline in governor.cooldown_snapshot().items():
+            merged[identity] = max(merged.get(identity, 0.0), float(deadline))
+        return merged
+
+    try:
+        document, blob_sha = state_store.load_json_document()
+        if document and document.get("version") not in (None, 1):
+            return "unsupported_state_version"
+        merged = merge_deadlines(document)
+        existing = document.get("cooldowns", {}) if isinstance(document, dict) else {}
+        if document.get("version") == 1 and existing == merged:
+            return "unchanged"
+        for _ in range(3):
+            try:
+                state_store.save_json_document({
+                    "version": 1,
+                    "cooldowns": merged,
+                    "updated_at": int(time.time()),
+                }, blob_sha)
+                return "saved"
+            except LedgerConflictError:
+                document, blob_sha = state_store.load_json_document()
+                if document and document.get("version") not in (None, 1):
+                    return "unsupported_state_version"
+                merged = merge_deadlines(document)
+            except LedgerStoreError as exc:
+                if "HTTP 422" not in str(exc):
+                    raise
+                document, blob_sha = state_store.load_json_document()
+                if document and document.get("version") not in (None, 1):
+                    return "unsupported_state_version"
+                merged = merge_deadlines(document)
+        return "conflict_after_bounded_retries"
+    except Exception as exc:  # noqa: BLE001 - only fixed type is exposed
+        return f"failed_{type(exc).__name__}"
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -1302,6 +1355,19 @@ def _run_guarded_merge_reconciliation(
     governor = GitHubRequestGovernor()
     store.governor = governor
     store.identity_label = "ledger"
+    cooldown_store = GitHubContentsLedgerStore(
+        token=ledger_token, path="state/github-api-cooldowns.json",
+        governor=governor, identity_label="ledger",
+    )
+    cooldown_state_load = "loaded"
+    try:
+        cooldown_document, _ = cooldown_store.load_json_document()
+        if cooldown_document and cooldown_document.get("version") not in (None, 1):
+            cooldown_state_load = "unsupported_state_version"
+        else:
+            governor.load_cooldowns(cooldown_document.get("cooldowns", {}))
+    except Exception as exc:  # noqa: BLE001 - preserve only a fixed category
+        cooldown_state_load = f"failed_{type(exc).__name__}"
     if publisher_api is not None:
         publisher_api.governor = governor
     # Read-side evidence and review always use the publisher identity; the
@@ -1313,12 +1379,21 @@ def _run_guarded_merge_reconciliation(
         governor=governor,
     )
     if isinstance(review_api, PublisherGitHubAPI):
-        verified_login = review_api.active_login or review_api.verify_identity()
-        os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = verified_login
+        try:
+            verified_login = review_api.active_login or review_api.verify_identity()
+            os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = verified_login
+        except Exception:
+            _persist_github_cooldown_state(cooldown_store, governor)
+            raise
     try:
         snapshot = store.load().snapshot
-    except Exception as exc:  # noqa: BLE001 - report only fixed exception class
-        return [{"status": "blocked", "reason": f"ledger_read_{type(exc).__name__}"}]
+    except Exception as exc:  # noqa: BLE001 - report only fixed API failure class
+        state_status = _persist_github_cooldown_state(cooldown_store, governor)
+        return [{
+            "status": "blocked",
+            "reason": f"ledger_read_{type(exc).__name__}",
+            "cooldown_state": state_status,
+        }]
     intake = _register_external_review_candidates(store, review_api, policy_path)
     snapshot = store.load().snapshot
     candidates = [
@@ -1462,6 +1537,11 @@ def _run_guarded_merge_reconciliation(
                 "reason": f"merge_gate_{type(exc).__name__}",
                 **({"reason_code": safe_code} if safe_code else {}),
             })
+    decisions.append({
+        "status": "github_cooldown_state",
+        "load": cooldown_state_load,
+        "persist": _persist_github_cooldown_state(cooldown_store, governor),
+    })
     decisions.append({"status": "github_request_governor", "metrics": governor.snapshot()})
     return decisions
 
