@@ -101,7 +101,11 @@ class GeminiModelRouterTests(unittest.TestCase):
         order = TASK_MODEL_ORDER["evidence_review"]
         self.assertEqual(
             order,
-            ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+            (
+                "gemini-3.8-flash", "gemini-3.6-flash",
+                "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+                "gemini-2.5-flash-lite",
+            ),
         )
         self.assertNotIn("gemma-4-31b-it", order)
         self.assertNotIn("gemma-4-26b-a4b-it", order)
@@ -114,6 +118,17 @@ class GeminiModelRouterTests(unittest.TestCase):
             })(),
         )
         self.assertEqual(choice.model, "gemini-3.1-flash-lite")
+
+    def test_evidence_review_honours_configured_gemini_35_flash_lite(self):
+        choice = choose_gemini_model(
+            "evidence_review",
+            {
+                "gemini-3.8-flash", "gemini-3.6-flash",
+                "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+            },
+            preferred_model="gemini-3.5-flash-lite",
+        )
+        self.assertEqual(choice.model, "gemini-3.5-flash-lite")
 
     def test_gemma4_is_available_as_a_task_specific_fallback(self):
         choice = choose_gemini_model(
