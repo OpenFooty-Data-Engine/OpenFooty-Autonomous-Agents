@@ -1,5 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  DEFAULT_LEDGER_BRANCH,
+  GitHubContentsLedgerStore,
+  LedgerAccessError,
+  LedgerRateLimitError,
+  LedgerStoreError,
+} from "./coordinator/ledger.js";
+import { observeShadowLedger } from "./coordinator/shadow.js";
+import {
   claimDueTick,
   createInitialClockState,
   settleTick,
@@ -14,6 +22,32 @@ function json(data, status = 200) {
     status,
     headers: { "content-type": "application/json; charset=utf-8" },
   });
+}
+
+function shadowLedgerErrorCode(error) {
+  if (error instanceof LedgerRateLimitError) return "ledger_rate_limited";
+  if (error instanceof LedgerAccessError) return "ledger_access_denied";
+  if (error instanceof LedgerStoreError) return "ledger_unavailable";
+  return "ledger_observation_failed";
+}
+
+async function readShadowLedgerObservation(env, now) {
+  const observedAt = new Date(now).toISOString();
+  const token = (env.CLOCK_LEDGER_READ_TOKEN || "").trim();
+  if (!token) {
+    return { schema_version: 1, status: "not_configured", observed_at: observedAt };
+  }
+  try {
+    const store = new GitHubContentsLedgerStore({
+      token, branch: DEFAULT_LEDGER_BRANCH, readOnly: true,
+    });
+    return await observeShadowLedger(store, observedAt);
+  } catch (error) {
+    return {
+      schema_version: 1, status: "unavailable", observed_at: observedAt,
+      error_code: shadowLedgerErrorCode(error),
+    };
+  }
 }
 
 function hex(bytes) {
@@ -43,11 +77,24 @@ export class RepositoryClock extends DurableObject {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       const state = await this.ctx.storage.get("state") ?? createInitialClockState();
+      const storedObservation = await this.ctx.storage.get("last_shadow_observation") ?? null;
+      const ledgerObservation = storedObservation ? {
+        status: storedObservation.status,
+        observed_at: storedObservation.observed_at,
+        ledger_task_count: storedObservation.ledger_task_count ?? null,
+        sandbox_task_count: storedObservation.sandbox_task_count ?? null,
+        sandbox_queued_count: storedObservation.sandbox_queued_count ?? null,
+        sandbox_running_count: storedObservation.sandbox_running_count ?? null,
+        sandbox_ready_count: Array.isArray(storedObservation.ready_task_ids)
+          ? storedObservation.ready_task_ids.length : null,
+        error_code: storedObservation.error_code ?? "",
+      } : null;
       return json({
         ok: true,
         component: "openfooty-sandbox-clock",
         mode: this.env.CLOCK_MODE || "shadow",
         target_repository: SANDBOX_REPOSITORY,
+        ledger_observation: ledgerObservation,
         state,
       });
     }
@@ -96,6 +143,12 @@ export class RepositoryClock extends DurableObject {
 
     const mode = this.env.CLOCK_MODE || "shadow";
     if (mode === "shadow") {
+      const observation = await readShadowLedgerObservation(this.env, now);
+      try {
+        await this.ctx.storage.put("last_shadow_observation", observation);
+      } catch {
+        // The clock remains shadow-only; failed observation persistence never dispatches work.
+      }
       return this.settle(decision.tickId, {
         ok: false,
         shadow: true,
