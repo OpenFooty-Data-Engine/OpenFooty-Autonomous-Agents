@@ -426,12 +426,12 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate,
         ):
-            api.return_value.get.return_value = {"state": "open", "merged": False}
+            publisher_api = make_verified_publisher_api()
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="configured-but-unneeded-token",
                 policy_path=Path("config/merge_policy.json"),
-                publisher_api=api.return_value,
+                publisher_api=publisher_api,
             )
         self.assertTrue(result[0]["merged"])
         self.assertEqual(result[0]["autonomous_review"]["status"], "existing_exact_head_approval_only")
@@ -462,12 +462,12 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate,
         ):
-            api.return_value.get.return_value = {"state": "open", "merged": False}
+            publisher_api = make_verified_publisher_api()
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="",
                 policy_path=Path("config/merge_policy.json"),
-                publisher_api=api.return_value,
+                publisher_api=publisher_api,
             )
         self.assertTrue(result[0]["merged"])
         self.assertEqual(result[0]["autonomous_review"]["status"], "existing_exact_head_approval_only")
@@ -550,7 +550,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                     result = _run_guarded_merge_reconciliation(
                         store, ledger_token="central-ledger-token", target_token="target-token",
                         auditor_token="", policy_path=Path("config/merge_policy.json"),
-                        publisher_api=api.return_value,
+                        publisher_api=publisher_api,
                     )
                 self.assertEqual(result[0]["status"], expected)
                 self.assertFalse(gate.called)
