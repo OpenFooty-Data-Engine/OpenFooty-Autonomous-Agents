@@ -13,7 +13,9 @@ import re
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-\nfrom openfooty_agents.coordinator.github_merge_runtime import inspect_ruleset_merge_blockers\n
+
+from openfooty_agents.coordinator.github_merge_runtime import inspect_ruleset_merge_blockers
+
 API = "https://api.github.com"
 REQUIRED_CHECKS = (
     # GitHub exposes workflow job names as check runs, not workflow display names.
