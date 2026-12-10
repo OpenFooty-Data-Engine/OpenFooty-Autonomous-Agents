@@ -92,11 +92,13 @@ class GitHubPullRequestPublisher:
         if self._secondary_token and self._secondary_token == self._primary_token:
             raise PublishError("Publisher credentials must be distinct")
         self._token = self._primary_token
-        expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"
+        expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
         self._alternate_token = self._secondary_token
         self._alternate_expected_login = "Cyber-Ghorst"
-        self._expected_login = expected_login
         require_identity = os.environ.get("OPENFOOTY_REQUIRE_PUBLISHER_IDENTITY", "").casefold() == "true"
+        if not expected_login and require_identity:
+            expected_login = "jacksonader003-ship-it"
+        self._expected_login = expected_login
         if expected_login:
             self.verify_identity(expected_login)
         elif require_identity:
