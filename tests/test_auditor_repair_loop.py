@@ -313,10 +313,11 @@ class AuditorRepairLoopTests(unittest.TestCase):
         first = run_cycle(
             store, executor, Reader(), scan_report,
             owner="worker-repair", now=now, clock=lambda: now,
+            repair_only=True,
         )
         self.assertEqual(first.review.repair_task_ids, (calls[0].task_id,))
         self.assertEqual(first.dispatch.status, "awaiting_review")
-        self.assertEqual(calls[0].role, "engineering")
+        self.assertEqual(calls[0].role, "engineering2")
         self.assertTrue(calls[0].reconnaissance_sha)
 
         second = run_cycle(
