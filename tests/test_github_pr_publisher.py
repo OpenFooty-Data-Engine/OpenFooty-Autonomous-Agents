@@ -73,14 +73,14 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         with self.assertRaises(PublishError):
             FakePublisher().verify_identity("not a valid login")
 
-    def test_selects_secondary_publisher_by_stable_task_id_and_checks_identity(self):
+    def test_prefers_primary_publisher_before_rate_limit_failover(self):
         from unittest.mock import patch
 
         class CredentialPublisher(FakePublisher):
             def _request(self, method, path, payload=None):
                 self.calls.append((method, path, payload))
                 if method == "GET" and path == "/user":
-                    return {"login": "Cyber-Ghorst" if self._token == "cyber-token" else "primary-publisher"}
+                    return {"login": "primary-publisher"}
                 raise AssertionError((method, path))
 
         with patch.dict("os.environ", {
@@ -90,10 +90,8 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         }, clear=False):
             publisher = CredentialPublisher()
             publisher._select_publisher_credential("task-1")
-            selected_login = "Cyber-Ghorst" if publisher._token == "cyber-token" else "primary-publisher"
-            expected_login = "Cyber-Ghorst" if hashlib.sha256(b"task-1").digest()[0] & 1 else "primary-publisher"
-            self.assertEqual(selected_login, expected_login)
-
+            self.assertEqual(publisher._token, "test-token")
+            self.assertEqual(publisher._alternate_token, "cyber-token")
     def test_rejects_duplicate_publisher_credentials(self):
         from unittest.mock import patch
 
