@@ -369,7 +369,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
              patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate, \
              patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}):
-            api.return_value.get.return_value = {"state": "open", "merged": False}
+            api.return_value.get.return_value = {"state": "open", "merged": False, "draft": False, "base": {"ref": "main"}}
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="independent-auditor-token",
@@ -434,7 +434,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate,
         ):
-            api.return_value.get.return_value = {"state": "open", "merged": False}
+            api.return_value.get.return_value = {"state": "open", "merged": False, "draft": False, "base": {"ref": "main"}}
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="configured-but-unneeded-token",
@@ -469,7 +469,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate,
         ):
-            api.return_value.get.return_value = {"state": "open", "merged": False}
+            api.return_value.get.return_value = {"state": "open", "merged": False, "draft": False, "base": {"ref": "main"}}
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="",
@@ -495,7 +495,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
         policy = SimpleNamespace(enabled=True, dry_run=False, auditor_logins=("trusted-auditor",))
         publisher_api, merge_api, auditor_api = Mock(), Mock(), Mock()
-        publisher_api.get.return_value = {"state": "open", "merged": False}
+        publisher_api.get.return_value = {"state": "open", "merged": False, "draft": False, "base": {"ref": "main"}}
         api_by_token = {
             "publisher-token": publisher_api,
             "merge-token": merge_api,
