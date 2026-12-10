@@ -16,7 +16,6 @@ import logging
 import sys
 import os
 from pathlib import Path
-from urllib.parse import urlparse
 import subprocess
 import tempfile
 from typing import Any
@@ -26,6 +25,7 @@ from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
     resolve_scoped_path,
 )
+from openfooty_agents.coordinator.github_checks import is_control_plane_reconciliation_check
 from openfooty_agents.coordinator.review import (
     ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
     reconcile_review_once,
@@ -729,44 +729,6 @@ def _summarize_coordinator_outcome(snapshot, cycles: list[dict[str, Any]], attem
 
 
 
-_CONTROL_PLANE_RECONCILIATION_WORKFLOWS = {
-    ".github/workflows/auditor-review-reconciliation.yml",
-    ".github/workflows/merge-reconciliation.yml",
-}
-
-
-def _is_control_plane_reconciliation_check(api: GitHubAPI, prefix: str, check: dict[str, Any]) -> bool:
-    """Exclude only trusted control-plane reconcile jobs from high-risk CI inventory.
-
-    These workflows run in response to reviews and PR changes. Counting their own
-    in-progress job as a prerequisite for reconciliation creates a circular gate.
-    Unknown workflows named "reconcile" remain ordinary checks and still block
-    intake until they reach a terminal successful/skipped state.
-    """
-    if check.get("name") != "reconcile":
-        return False
-    details_url = check.get("details_url", "")
-    if not isinstance(details_url, str):
-        return False
-    parsed = urlparse(details_url)
-    if parsed.scheme != "https" or parsed.netloc != "github.com":
-        return False
-    browser_repo_path = "/" + "/".join(prefix.split("/")[2:])
-    expected_prefix = browser_repo_path + "/actions/runs/"
-    if not parsed.path.startswith(expected_prefix):
-        return False
-    suffix = parsed.path[len(expected_prefix):]
-    run_id = suffix.split("/", 1)[0]
-    if not run_id.isdigit():
-        return False
-    try:
-        run = api.get(f"{prefix}/actions/runs/{run_id}")
-    except Exception:
-        # If provenance cannot be verified, retain the check as blocking.
-        return False
-    return isinstance(run, dict) and run.get("path") in _CONTROL_PLANE_RECONCILIATION_WORKFLOWS
-
-
 def _append_external_review_candidate(snapshot, task: Task) -> tuple[Any, bool]:
     """Append a new evidence generation without rewriting blocked history.
 
@@ -948,7 +910,7 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                     validation_checks = [
                         item for item in raw_checks
                         if isinstance(item, dict)
-                        and not _is_control_plane_reconciliation_check(api, prefix, item)
+                        and not is_control_plane_reconciliation_check(api, prefix, item)
                     ]
                     latest_checks = {}
                     for item in sorted(
