@@ -52,7 +52,7 @@ def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner, *, repair_o
     }
     selection_pool = tuple(
         task for task in snapshot.tasks
-        if not repair_only or task.repair_of is not None
+        if (task.repair_of is not None) == repair_only
     )
     ready = select_ready_tasks(
         selection_pool,

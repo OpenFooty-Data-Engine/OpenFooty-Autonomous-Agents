@@ -97,7 +97,7 @@ class AuditorRepairLoopTests(unittest.TestCase):
         self.assertEqual(len(result.repair_task_ids), 1)
         repair = next(item for item in store.snapshot.tasks if item.task_id == result.repair_task_ids[0])
         self.assertEqual(repair.repair_of, original.task_id)
-        self.assertEqual(repair.role, "engineering")
+        self.assertEqual(repair.role, "engineering2")
         self.assertEqual(repair.status, TaskStatus.QUEUED)
         self.assertEqual(repair.work_items[0].paths, ("src/feature.py",))
         self.assertTrue(any("98765" in item for item in repair.acceptance_criteria))

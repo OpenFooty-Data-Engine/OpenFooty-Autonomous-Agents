@@ -14,8 +14,8 @@ class AgentRosterConfigTests(unittest.TestCase):
 
     def test_seven_roles_have_primary_and_fallback(self):
         agents = self.data["agents"]
-        self.assertEqual(len(agents), 7)
-        self.assertEqual(len({agent["id"] for agent in agents}), 7)
+        self.assertEqual(len(agents), 8)
+        self.assertEqual(len({agent["id"] for agent in agents}), 8)
         for agent in agents:
             self.assertTrue(agent["primary"]["provider"])
             self.assertTrue(agent["primary"]["model_family"])

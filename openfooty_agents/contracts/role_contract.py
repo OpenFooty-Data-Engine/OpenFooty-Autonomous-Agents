@@ -14,6 +14,7 @@ from typing import Iterable
 class Role(str, Enum):
     COORDINATOR = "coordinator"
     ENGINEERING = "engineering"
+    ENGINEERING2 = "engineering2"
     EVIDENCE_REVIEW = "evidence_review"
     AUDITOR = "auditor"
     TESTING_RECOVERY = "testing_recovery"
@@ -46,6 +47,10 @@ ROLE_ACTIONS = {
         Action.PREPARE_DECISION_PACKET, Action.DISPATCH_TASK,
     }),
     Role.ENGINEERING: frozenset({
+        Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
+        Action.PROPOSE_PATCH, Action.PUBLISH_PR,
+    }),
+    Role.ENGINEERING2: frozenset({
         Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
         Action.PROPOSE_PATCH, Action.PUBLISH_PR,
     }),
