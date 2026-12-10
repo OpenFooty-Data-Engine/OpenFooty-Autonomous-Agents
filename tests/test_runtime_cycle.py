@@ -269,7 +269,7 @@ class RuntimeCycleTests(unittest.TestCase):
 
         class Reader:
             def read(self, **kwargs):
-                self.fail("No review checkpoint should need reconciliation")
+                raise AssertionError("No review checkpoint should need reconciliation")
 
         def scanner(selected):
             scanned.append(selected.task_id)
