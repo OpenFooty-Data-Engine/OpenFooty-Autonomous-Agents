@@ -115,3 +115,21 @@ The JavaScript port must not be considered ready until tests prove all of the fo
 - **Viable alternative:** let GitHub PR CI run the sandbox's trusted tests while Cloudflare orchestrates the lifecycle, after proving CI isolation and exact-head evidence. This still uses GitHub Actions for test execution, but removes GitHub Actions as the scheduler/coordinator.
 - **Not yet implemented:** JavaScript coordinator, Workflow binding, Live function-call adapter, Cloudflare deployment, secrets, and end-to-end acceptance.
 - **No production settings changed:** existing scheduled workflows and dispatch flags were not touched; the deferred scheduled run was not inspected.
+
+
+## Verified sandbox CI candidate
+
+Read-only inspection of `OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox` on 11 December 2026 confirmed:
+
+- The sandbox repository is public. GitHub-hosted standard runners are free for public repositories; therefore this particular test runner does not consume the private-repository monthly minutes allowance. [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage)
+- `.github/workflows/sandbox-tests.yml` runs on both pushes to `main` and pull requests targeting `main`.
+- The workflow grants only `contents: read`, checks out with `persist-credentials: false`, sets up Python 3.12, and runs `python -m unittest discover -s tests -v` with a five-minute job timeout.
+- The workflow declares no secrets and no publishing, issue-writing, or merge permissions.
+
+This is a strong fit for the proposed test-runner role. It is still a check result, not the full attestation currently produced by the Docker executor. The future coordinator must independently verify the exact current PR head SHA, inspect the complete changed-path set and Git tree, and read the required check conclusion for that same SHA before accepting the test gate. The model/publisher must never be able to alter the trusted workflow or its path policy.
+
+**Hardening before production reliance:** the sandbox workflow currently references `actions/checkout@v4` and `actions/setup-python@v5` by mutable version tags. Pin both to reviewed immutable commit SHAs, and review the pinned action source, before treating the workflow as a production trust boundary. This research did not modify the sandbox repository or its workflow.
+
+## Review finding disposition
+
+The first independent review reported an external signed “proof” URL at line 144 of this document. The checked-in file at the reviewed commit contains 117 lines and no such URL or proof footer; line 144 does not exist in the file. The external Codesmith tracker footer is injected into the GitHub PR conversation metadata, not part of this repository file. The finding is therefore not reproducible from the checked-in diff. It should be re-evaluated against the exact file diff rather than accepted as a source-code defect.
