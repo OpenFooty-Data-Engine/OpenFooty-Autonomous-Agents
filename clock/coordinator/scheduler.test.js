@@ -65,6 +65,24 @@ test("rejects tasks whose model-controlled paths exceed sandbox policy", () => {
   assert.throws(() => selectReadySandboxTasks([invalid]), /sandbox_path_allowlist_violation/);
 });
 
+test("rejects malformed reconnaissance fields even before a task becomes running", () => {
+  const invalid = task("bad-scan", 1, {
+    reconnaissance_sha: "not-a-sha",
+    reconnaissance_base_sha: "b".repeat(40),
+  });
+  assert.throws(() => selectReadySandboxTasks([invalid]), /sandbox_task_reconnaissance_invalid/);
+});
+
+test("rejects duplicate allowed paths across task work items", () => {
+  const invalid = task("duplicate-path", 1, {
+    work_items: [
+      { item_id: "one", title: "one", paths: [path], acceptance_criteria: ["one"] },
+      { item_id: "two", title: "two", paths: [path], acceptance_criteria: ["two"] },
+    ],
+  });
+  assert.throws(() => selectReadySandboxTasks([invalid]), /sandbox_path_allowlist_violation/);
+});
+
 test("cooldown defers without consuming task attempts", () => {
   const original = task("cooldown", 1, { status: "running", owner: "worker",
     reconnaissance_sha: "a".repeat(64), reconnaissance_base_sha: "b".repeat(40) });
