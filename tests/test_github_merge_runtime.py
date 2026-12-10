@@ -117,6 +117,20 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             api.verify_identity()
         self.assertFalse(api.fallback_used)
 
+    def test_publisher_api_does_not_treat_retry_after_alone_as_rate_limit(self):
+        import urllib.error
+        from email.message import Message
+        from io import BytesIO
+        headers = Message()
+        headers["Retry-After"] = "30"
+        error = urllib.error.HTTPError(
+            "https://api.github.com/user", 403, "Forbidden", headers,
+            BytesIO(b'{"message":"Forbidden"}'),
+        )
+        api = PublisherGitHubAPI("primary-token", "secondary-token", opener=lambda *a, **k: (_ for _ in ()).throw(error))
+        with self.assertRaisesRegex(RuntimeError, "github_api_http_403_forbidden"):
+            api.verify_identity()
+        self.assertFalse(api.fallback_used)
     def test_publisher_api_rejects_wrong_secondary_identity(self):
         import urllib.error
         from email.message import Message
