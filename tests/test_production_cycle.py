@@ -817,7 +817,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def __init__(self):
                 self.requests = []
             def pages(self, path):
-                if path.endswith("/pulls?state=open&base=main&per_page=100"):
+                if path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 if path.endswith("/pulls/155/files?per_page=100"):
                     return [{"filename": "src/fix.py", "status": "modified"}]
@@ -871,7 +871,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def __init__(self):
                 self.requests = []
             def pages(self, path):
-                if path.endswith("/pulls?state=open&base=main&per_page=100"):
+                if path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 if path.endswith("/pulls/155/files?per_page=100"):
                     return [{"filename": "src/fix.py", "status": "modified"}]
@@ -929,7 +929,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         class API:
             def pages(self, path):
-                if path.endswith("/pulls?state=all&base=main&per_page=100"):
+                if path.endswith("/pulls?state=all&per_page=100"):
                     return [{"number": 226}]
                 if path.endswith("/pulls/226/commits?per_page=100"):
                     return [
@@ -1024,7 +1024,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         class API:
             def pages(self, path):
-                if path.endswith("/pulls?state=open&base=main&per_page=100"):
+                if path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 if path.endswith("/pulls/155/files?per_page=100"):
                     return [{"filename": ".github/workflows/example.yml"}]
@@ -1084,7 +1084,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         class API:
             def pages(self, path):
-                if path.endswith("/pulls?state=open&base=main&per_page=100"):
+                if path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 return [{"filename": "src/example.py"}] if "/files?" in path else []
             def get(self, path):
@@ -1161,7 +1161,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def __init__(self):
                 self.requests = []
             def pages(self, path):
-                return [{"number": 155}] if path.endswith("/pulls?state=open&base=main&per_page=100") else []
+                return [{"number": 155}] if path.endswith("/pulls?state=open&per_page=100") else []
             def get(self, path):
                 if path.endswith("/branches/main"):
                     return {"commit": {"sha": current_base}}
@@ -1208,7 +1208,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def __init__(self):
                 self.requests = []
             def pages(self, path):
-                return [{"number": 155}] if path.endswith("/pulls?state=open&base=main&per_page=100") else []
+                return [{"number": 155}] if path.endswith("/pulls?state=open&per_page=100") else []
             def get(self, path):
                 if path.endswith("/pulls/155"):
                     return {
