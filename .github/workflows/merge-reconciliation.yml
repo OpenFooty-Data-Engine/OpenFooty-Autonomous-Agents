@@ -2,8 +2,13 @@ name: Automatic PR review and guarded merge reconciliation
 
 on:
   workflow_dispatch:
-  # Scheduled and successful-check recovery are the durable review dispatchers.
-  # PR lifecycle hooks were producing GitHub startup_failure runs with zero jobs.
+  # Re-run the guarded gate immediately after an independent/human review.
+  pull_request_review:
+    types: [submitted]
+  # GitHub repeatedly creates zero-job startup_failure runs for this workflow
+  # on pull_request events in this repository. The scheduled full inventory is
+  # therefore the reliable dispatcher; it discovers every open PR, not only
+  # the PR that caused a workflow event.
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_run:
@@ -25,7 +30,10 @@ jobs:
       github.event_name != 'workflow_run' ||
       (
         github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'pull_request'
+        (
+          github.event.workflow_run.event == 'pull_request' ||
+          github.event.workflow_run.head_branch == 'main'
+        )
       )
     runs-on: ubuntu-latest
     timeout-minutes: 15

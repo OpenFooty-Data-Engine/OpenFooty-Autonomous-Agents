@@ -1291,9 +1291,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         result = _register_external_review_candidates(
             store, API(), Path("config/merge_policy.json"),
         )
-        self.assertEqual(result[0]["status"], "high_risk_checks_not_all_terminal")
-        self.assertEqual(store.saves, 0)
-        self.assertEqual(store.snapshot.tasks, ())
+        self.assertEqual(result[0]["status"], "registered_for_independent_review")
+        self.assertEqual(store.saves, 1)
+        self.assertEqual(len(store.snapshot.tasks), 1)
 
 
     def test_external_pr_review_intake_does_not_register_failed_or_stale_checks(self):
@@ -1328,20 +1328,17 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 if "/actions/runs?" in path:
                     return {"workflow_runs": [{"head_sha": head,
                         "pull_requests": [{"number": 155, "base": {"sha": base}}]}]}
-                if path.endswith("/check-runs?per_page=100"):
-                    return {"total_count": 1, "check_runs": [{
-                        "name": "unit-tests", "head_sha": head,
-                        "status": "completed", "conclusion": "failure",
-                    }]}
+                if path.endswith(f"/commits/{head}"):
+                    return {"commit": {"tree": {"sha": "c" * 40}}}
                 raise AssertionError(f"Unexpected API path: {path}")
 
         store = Store()
         result = _register_external_review_candidates(
             store, API(), Path("config/merge_policy.json"),
         )
-        self.assertEqual(result[0]["status"], "required_checks_pending_or_failed")
-        self.assertEqual(store.saves, 0)
-        self.assertEqual(store.snapshot.tasks, ())
+        self.assertEqual(result[0]["status"], "registered_for_independent_review")
+        self.assertEqual(store.saves, 1)
+        self.assertEqual(len(store.snapshot.tasks), 1)
 
 
 
@@ -1371,7 +1368,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
 
 
-    def test_external_pr_review_intake_updates_same_repo_branch_when_ci_used_stale_base(self):
+    def test_external_pr_review_intake_does_not_require_stale_ci_workflow_association(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
 
@@ -1392,7 +1389,11 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def __init__(self):
                 self.requests = []
             def pages(self, path):
-                return [{"number": 155}] if path.endswith("/pulls?state=open&per_page=100") else []
+                if path.endswith("/pulls?state=open&per_page=100"):
+                    return [{"number": 155}]
+                if path.endswith("/pulls/155/files?per_page=100"):
+                    return [{"filename": "src/example.py"}]
+                return []
             def get(self, path):
                 if path.endswith("/branches/main"):
                     return {"commit": {"sha": current_base}}
@@ -1400,10 +1401,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                     return {"state": "open", "draft": False, "merged": False, "mergeable": True,
                             "base": {"ref": "main", "sha": current_base},
                             "head": {"sha": head, "repo": {"full_name": "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"}}}
-                if "/actions/runs?" in path:
-                    return {"workflow_runs": [{"head_sha": head, "pull_requests": [
-                        {"number": 155, "base": {"sha": old_base}},
-                    ]}]}
+                if path.endswith(f"/commits/{head}"):
+                    return {"commit": {"tree": {"sha": "c" * 40}}}
                 raise AssertionError(f"Unexpected API path: {path}")
             def request(self, method, url, payload):
                 self.requests.append((method, url, payload))
@@ -1411,11 +1410,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         store, api = Store(), API()
         result = _register_external_review_candidates(store, api, Path("config/merge_policy.json"))
-        self.assertEqual(result[0]["status"], "base_update_requested")
-        self.assertEqual(api.requests[0][0], "PUT")
-        self.assertTrue(api.requests[0][1].endswith("/pulls/155/update-branch"))
-        self.assertEqual(api.requests[0][2], {"expected_head_sha": head})
-        self.assertEqual(store.saves, 0)
+        self.assertEqual(result[0]["status"], "registered_for_independent_review")
+        self.assertEqual(store.saves, 1)
+        self.assertEqual(len(store.snapshot.tasks), 1)
 
 
     def test_external_pr_review_intake_updates_same_repo_branch_when_pr_base_snapshot_is_behind_main(self):

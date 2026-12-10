@@ -3,15 +3,18 @@ import unittest
 
 
 class ReconciliationTriggerPolicyTests(unittest.TestCase):
-    def test_review_dispatch_uses_successful_check_recovery_without_fragile_pr_hooks(self):
+    def test_review_dispatch_uses_full_scheduled_inventory_not_startup_failing_pr_hooks(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
         self.assertNotIn("pull_request:", workflow)
-        self.assertNotIn("pull_request_review:", workflow)
+        self.assertIn("pull_request_review:", workflow)
+        self.assertIn("types: [submitted]", workflow)
+        self.assertIn("scheduled full inventory is", workflow)
         self.assertIn('workflows: ["Network-Restricted Offline Runtime Acceptance"]', workflow)
         self.assertIn("ref: main", workflow)
         self.assertIn("persist-credentials: false", workflow)
         self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
         self.assertIn("github.event.workflow_run.event == 'pull_request'", workflow)
+        self.assertIn("github.event.workflow_run.head_branch == 'main'", workflow)
         self.assertIn("Verify independent auditor credential identity", workflow)
         self.assertIn("expected CyGhJa002", workflow)
         self.assertIn("--reconcile-merges-only", workflow)
