@@ -6,7 +6,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from openfooty_agents.coordinator.github_merge_runtime import (
-    GitHubAPI, execute_gate, load_policy, request_auditor_review, _safe_merge_failure,
+    GitHubAPI, PublisherGitHubAPI, execute_gate, load_policy, request_auditor_review, _safe_merge_failure,
 )
 from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
@@ -75,6 +75,34 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             r"github_api_http_403_resource_not_accessible;accepted_permissions=pull_requests=write;github_request_id=F123:ABCD:9876",
         ):
             api.request("POST", "https://api.github.com/repos/owner/repo/pulls/5/reviews", {"event": "APPROVE"})
+
+    def test_publisher_api_fails_over_only_after_rate_limit_and_verifies_secondary_identity(self):
+        import urllib.error
+        from email.message import Message
+        from io import BytesIO
+
+        class Response:
+            headers = {}
+            def __init__(self, payload): self.payload = payload
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(self.payload).encode()
+
+        calls = []
+        def opener(request, timeout=30):
+            auth = request.get_header("Authorization")
+            calls.append(auth)
+            if auth == "Bearer primary-token":
+                headers = Message()
+                headers["X-RateLimit-Remaining"] = "0"
+                raise urllib.error.HTTPError("https://api.github.com/user", 403, "Forbidden", headers, BytesIO(b'{"message":"API rate limit exceeded"}'))
+            return Response({"login": "Cyber-Ghorst"})
+
+        api = PublisherGitHubAPI("primary-token", "secondary-token", opener=opener)
+        self.assertEqual(api.verify_identity(), "Cyber-Ghorst")
+        self.assertTrue(api.fallback_used)
+        self.assertEqual(api.active_login, "Cyber-Ghorst")
+        self.assertEqual(calls, ["Bearer primary-token", "Bearer secondary-token", "Bearer secondary-token"])
 
     def test_safe_merge_failure_preserves_request_id_without_response_body(self):
         error = RuntimeError(
