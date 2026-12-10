@@ -89,6 +89,8 @@ class GitHubCooldownPersistenceTests(unittest.TestCase):
             {"version": 1},
             {"version": 1, "cooldowns": []},
             {"version": 1, "cooldowns": {"publisher-primary": "later"}},
+            {"version": True, "cooldowns": {}},
+            {"version": 1.0, "cooldowns": {}},
         ):
             with self.subTest(document=document):
                 store = _StateStore(document)
