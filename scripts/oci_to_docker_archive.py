@@ -7,6 +7,7 @@ import gzip
 import hashlib
 import json
 import pathlib
+import re
 import shutil
 import tarfile
 import tempfile
@@ -72,7 +73,10 @@ def _verify_all_oci_blobs(archive: tarfile.TarFile) -> None:
 
 
 def convert(oci_archive: pathlib.Path, docker_archive: pathlib.Path, repo_tag: str) -> dict[str, Any]:
-    if ":" not in repo_tag or "/" not in repo_tag.split(":", 1)[0]:
+    repository, separator, tag = repo_tag.rpartition(":")
+    repository_pattern = r"[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*"
+    tag_pattern = r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}"
+    if not separator or not re.fullmatch(repository_pattern, repository) or not re.fullmatch(tag_pattern, tag):
         raise ValueError("docker_repo_tag_invalid")
     with tarfile.open(oci_archive, "r:*") as source:
         _verify_all_oci_blobs(source)
