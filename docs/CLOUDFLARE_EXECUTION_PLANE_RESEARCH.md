@@ -129,3 +129,10 @@ Read-only inspection of `OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox` on 11 De
 This is a strong fit for the proposed test-runner role. It is still a check result, not the full attestation currently produced by the Docker executor. The future coordinator must independently verify the exact current PR head SHA, inspect the complete changed-path set and Git tree, and read the required check conclusion for that same SHA before accepting the test gate. The model/publisher must never be able to alter the trusted workflow or its path policy.
 
 **Hardening before production reliance:** the sandbox workflow currently references `actions/checkout@v4` and `actions/setup-python@v5` by mutable version tags. Pin both to reviewed immutable commit SHAs, and review the pinned action source, before treating the workflow as a production trust boundary. This research did not modify the sandbox repository or its workflow.
+
+## Follow-up hardening and prototype status
+
+- The sandbox CI action references were pinned to the resolved immutable upstream commit SHAs in a separate sandbox PR: [OpenFooty-Agent-Sandbox PR #4](https://github.com/OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox/pull/4). Its `sandbox-tests` job passed on head `b5f664432fc05caf8b1771341cfdd2aa845ecadc`; the PR remains open pending review/merge.
+- The control-plane prototype now contains pure JavaScript policy/evidence and sandbox scheduler modules under `clock/coordinator/`. Its tests are part of the control-plane PR CI. These functions do not yet call GitHub, Gemini, or the Durable Object.
+- The prototype deliberately hard-codes the sandbox repository and the one allowed test path. The scheduler port does not yet implement the durable ledger, claim persistence, repository reads, patch application, PR publication, review, merge, or provider quota governor.
+- This remains an isolated prototype on the PR branch. It is not deployed and has no production credentials or dispatch capability.
