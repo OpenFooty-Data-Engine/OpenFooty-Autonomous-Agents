@@ -20,13 +20,15 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
     def test_scheduled_recovery_and_manual_operator_trigger_remain(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
         self.assertIn("workflow_dispatch:", workflow)
-        self.assertIn('cron: "*/15 * * * *"', workflow)
+        self.assertIn('cron: "7,22,37,52 * * * *"', workflow)
         self.assertIn("cancel-in-progress: false", workflow)
 
     def test_reconciliation_keeps_identity_and_review_gate_steps(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
-        self.assertIn("Verify primary publisher or rate-limit-only secondary failover", workflow)
+        self.assertNotIn("Verify primary publisher or rate-limit-only secondary failover", workflow)
         self.assertIn("Request independent reviews and merge eligible PRs", workflow)
+        self.assertIn("TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}", workflow)
+        self.assertIn("CYBER_GHORST_PUBLISHER_TOKEN: ${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}", workflow)
         self.assertIn("OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}", workflow)
 
 
