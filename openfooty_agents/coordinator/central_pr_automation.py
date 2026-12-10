@@ -13,7 +13,7 @@ import re
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-
+\nfrom openfooty_agents.coordinator.github_merge_runtime import inspect_ruleset_merge_blockers\n
 API = "https://api.github.com"
 REQUIRED_CHECKS = (
     # GitHub exposes workflow job names as check runs, not workflow display names.
@@ -318,6 +318,12 @@ def merge_pr(api: GitHubAPI, repository: str, number: int, expected_head_sha: st
     ]
     if not approvals:
         raise AutomationBlocked("No trusted exact-head approval exists")
+    # Read-only ruleset preflight prevents repeated doomed merge attempts when
+    # an active update restriction has no bypass actor configured.
+    base_branch = ((evidence["pr"].get("base") or {}).get("ref") or "main")
+    preflight = inspect_ruleset_merge_blockers(api, repository, base_branch)
+    if preflight.get("blockers"):
+        raise AutomationBlocked("Active ruleset update restriction has no bypass actors")
     owner, name = _repo_parts(repository)
     try:
         result = api.request("PUT", f"/repos/{owner}/{name}/pulls/{number}/merge", {
