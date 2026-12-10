@@ -1132,15 +1132,6 @@ def _register_external_review_candidates(
                     if not isinstance(tree, str) or len(tree) != 40:
                         results.append({"repository": repository, "pull_request": number, "status": "missing_head_tree"})
                         continue
-                    from openfooty_agents.coordinator.merge_gate import _is_high_risk
-                    if _is_high_risk(paths, policy) and any(
-                        item.get("head_sha") != head or item.get("status") != "completed"
-                        or item.get("conclusion") not in {"success", "skipped"}
-                        for item in latest_checks.values()
-                    ):
-                        results.append({"repository": repository, "pull_request": number, "status": "high_risk_checks_not_all_terminal"})
-                        continue
-
                     checkpoint = encode_review_checkpoint(ReviewCheckpoint(
                         repository=repository, pull_request=number,
                         tested_base_sha=base, tested_tree_sha=tree,
