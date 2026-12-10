@@ -353,12 +353,15 @@ def generate_gemini_with_model_fallback(
     while True:
         remaining = tuple(model for model in candidates if model not in attempted)
         if not remaining:
+            if daily_quota_failures:
+                raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED, daily_quota_exhausted=True)
             if transient_cooldowns:
                 next_available = min(transient_cooldowns)
                 retry_after = max(0.0, (next_available - datetime.now(timezone.utc)).total_seconds())
-                raise ProviderError("gemini", FailureKind.COOLDOWN, retry_after_seconds=retry_after)
-            if daily_quota_failures:
-                raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED, daily_quota_exhausted=True)
+                raise ProviderError(
+                    "gemini", FailureKind.COOLDOWN,
+                    retry_after_seconds=retry_after, transient_cooldown=True,
+                )
             if model_not_found_failures:
                 raise ProviderError("gemini", FailureKind.CONFIGURATION, 404)
             raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)

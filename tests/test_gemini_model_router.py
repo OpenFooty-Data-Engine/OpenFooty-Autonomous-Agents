@@ -203,6 +203,7 @@ class GeminiModelRouterTests(unittest.TestCase):
                     )
             self.assertEqual(caught.exception.kind, FailureKind.COOLDOWN)
             self.assertGreater(caught.exception.retry_after_seconds, 0)
+            self.assertTrue(caught.exception.transient_cooldown)
 
     def test_router_skips_exhausted_best_model(self):
         with tempfile.TemporaryDirectory() as directory:

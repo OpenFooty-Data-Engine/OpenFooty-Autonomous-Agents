@@ -1,10 +1,10 @@
 import base64
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
-from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review, _parse_review
+from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review, _model_review, _parse_review
 from openfooty_agents.coordinator.merge_gate import MergePolicy
-from openfooty_agents.providers.http_adapters import ProviderError
+from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
 from openfooty_agents.providers.routing import FailureKind
 
 
@@ -255,6 +255,84 @@ class AutonomousAuditorTests(unittest.TestCase):
                 )
         self.assertEqual(model.call_count, 2)
         self.assertEqual(reviewer_api.calls, [])
+
+
+
+class GeminiLiveReviewFallbackTests(unittest.TestCase):
+    def test_transient_text_endpoint_failure_uses_allowlisted_live_review(self):
+        live_response = ModelResponse(
+            provider="gemini", model="gemini-4-live",
+            text='{"decision":"approve","summary":"No defects found","findings":[]}',
+        )
+        with patch.dict("os.environ", {
+            "GEMINI_FREE_MODELS": "gemini-4-live,gemini-3.8-live",
+            "GEMINI_ZERO_COST_CONFIRMED": "true",
+        }), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
+            side_effect=ProviderError("gemini", FailureKind.COOLDOWN, retry_after_seconds=60, transient_cooldown=True),
+        ), patch(
+            "openfooty_agents.providers.live_api.generate_live_text",
+            new_callable=AsyncMock, return_value=live_response,
+        ) as live:
+            model, review = _model_review("review this exact diff", "gemini")
+        self.assertEqual(model, "gemini-4-live")
+        self.assertEqual(review["decision"], "approve")
+        self.assertIn("Return only a JSON object", live.await_args.args[0])
+        self.assertEqual(live.await_args.kwargs["timeout_seconds"], 60)
+
+    def test_persisted_cooldown_does_not_bypass_to_live_endpoint(self):
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
+            side_effect=ProviderError("gemini", FailureKind.COOLDOWN, retry_after_seconds=3600),
+        ), patch(
+            "openfooty_agents.providers.live_api.generate_live_text",
+            new_callable=AsyncMock,
+        ) as live:
+            with self.assertRaises(ProviderError):
+                _model_review("review this exact diff", "gemini")
+        live.assert_not_awaited()
+
+    def test_quota_exhaustion_does_not_bypass_to_live_endpoint(self):
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
+            side_effect=ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED, 429),
+        ), patch(
+            "openfooty_agents.providers.live_api.generate_live_text",
+            new_callable=AsyncMock,
+        ) as live:
+            with self.assertRaises(ProviderError):
+                _model_review("review this exact diff", "gemini")
+        live.assert_not_awaited()
+
+    def test_cloudflare_lane_never_uses_gemini_live_fallback(self):
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
+            side_effect=ProviderError("cloudflare", FailureKind.TRANSIENT, 503),
+        ), patch(
+            "openfooty_agents.providers.live_api.generate_live_text",
+            new_callable=AsyncMock,
+        ) as live:
+            with self.assertRaises(ProviderError):
+                _model_review("review this exact diff", "cloudflare")
+        live.assert_not_awaited()
+
+    def test_invalid_live_review_json_fails_closed(self):
+        live_response = ModelResponse(
+            provider="gemini", model="gemini-4-live",
+            text='{"decision":"approve","summary":"Looks good","findings":[{"severity":"high"}]}',
+        )
+        with patch.dict("os.environ", {
+            "GEMINI_FREE_MODELS": "gemini-4-live,gemini-3.8-live",
+            "GEMINI_ZERO_COST_CONFIRMED": "true",
+        }), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
+            side_effect=ProviderError("gemini", FailureKind.TRANSIENT, 503),
+        ), patch(
+            "openfooty_agents.providers.live_api.generate_live_text",
+            new_callable=AsyncMock, return_value=live_response,
+        ):
+            with self.assertRaisesRegex(ValueError, "auditor_model_invalid_finding"):
+                _model_review("review this exact diff", "gemini")
 
 
 if __name__ == "__main__":

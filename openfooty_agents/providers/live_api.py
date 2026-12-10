@@ -11,6 +11,7 @@ import os
 from typing import Mapping
 
 from openfooty_agents.providers.gemini_model_router import (
+    GitHubQuotaLedger,
     LIVE_MODELS,
     TASK_MODEL_ORDER,
     choose_gemini_model,
@@ -39,6 +40,7 @@ async def generate_live_text(
     client=None,
     timeout_seconds: int = 45,
     environ: Mapping[str, str] | None = None,
+    ledger=None,
 ) -> ModelResponse:
     """Send text through a free-allowlisted Gemini Live model and collect text.
 
@@ -47,6 +49,8 @@ async def generate_live_text(
     recorded or played by this text-only adapter.
     """
     values = os.environ if environ is None else environ
+    if ledger is None and client is None:
+        ledger = GitHubQuotaLedger()
     if values.get("GEMINI_ZERO_COST_CONFIRMED", "").strip().lower() != "true":
         raise ProviderError("gemini", FailureKind.CONFIGURATION)
     if not isinstance(prompt, str) or not prompt.strip():
@@ -67,12 +71,14 @@ async def generate_live_text(
     if not live_allowed:
         raise ProviderError("gemini", FailureKind.CONFIGURATION)
     if model is None:
-        choice = choose_gemini_model("live_audio", live_allowed)
+        choice = choose_gemini_model("live_audio", live_allowed, ledger=ledger)
         selected_model = choice.model
     else:
         selected_model = model.strip() if isinstance(model, str) else ""
         if selected_model not in LIVE_MODELS or selected_model not in live_allowed:
             raise ProviderError("gemini", FailureKind.CONFIGURATION)
+    if ledger is not None and ledger.unavailable_until(selected_model) is not None:
+        raise ProviderError("gemini", FailureKind.COOLDOWN)
 
     if client is None:
         api_key = values.get("GEMINI_API_KEY", "").strip()
@@ -108,11 +114,26 @@ async def generate_live_text(
     try:
         result = await asyncio.wait_for(exchange(), timeout=timeout_seconds)
     except asyncio.TimeoutError:
+        if ledger is not None:
+            ledger.mark_temporarily_unavailable(selected_model, 60)
         raise ProviderError("gemini", FailureKind.TRANSIENT) from None
     except ProviderError:
         raise
     except Exception as exc:
         kind, status = _safe_error_kind(exc)
+        if ledger is not None:
+            if kind is FailureKind.QUOTA_EXHAUSTED:
+                retry_after = getattr(exc, "retry_after_seconds", None)
+                daily = bool(getattr(exc, "daily_quota_exhausted", False))
+                if daily or not isinstance(retry_after, (int, float)) or isinstance(retry_after, bool):
+                    ledger.mark_daily_exhausted(selected_model)
+                else:
+                    ledger.mark_temporarily_unavailable(selected_model, retry_after)
+            elif kind is FailureKind.TRANSIENT:
+                retry_after = getattr(exc, "retry_after_seconds", 60)
+                ledger.mark_temporarily_unavailable(selected_model, retry_after)
+            elif kind is FailureKind.CONFIGURATION and status == 404:
+                ledger.mark_temporarily_unavailable(selected_model, 3600)
         raise ProviderError("gemini", kind, status) from None
 
     if not result:

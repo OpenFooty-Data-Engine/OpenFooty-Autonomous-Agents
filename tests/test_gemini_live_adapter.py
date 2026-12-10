@@ -52,6 +52,21 @@ class FakeClient:
         self.aio = SimpleNamespace(live=FakeLive(session))
 
 
+class FakeLedger:
+    def __init__(self):
+        self.daily = []
+        self.temporary = []
+
+    def unavailable_until(self, model, now=None):
+        return None
+
+    def mark_daily_exhausted(self, model):
+        self.daily.append(model)
+
+    def mark_temporarily_unavailable(self, model, retry_after_seconds=60):
+        self.temporary.append((model, retry_after_seconds))
+
+
 class GeminiLiveAdapterTests(unittest.TestCase):
     def test_sends_text_and_collects_text_from_live_session(self):
         session = FakeSession([
@@ -119,6 +134,38 @@ class GeminiLiveAdapterTests(unittest.TestCase):
         with self.assertRaises(ProviderError) as caught:
             asyncio.run(generate_live_text("hello", client=client, environ=FREE_ENV))
         self.assertEqual(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
+
+    def test_persists_live_model_daily_quota_cooldown(self):
+        class RateLimitedSession(FakeSession):
+            async def receive(self):
+                error = RuntimeError("provider limit")
+                error.status_code = 429
+                raise error
+                yield
+        ledger = FakeLedger()
+        with self.assertRaises(ProviderError) as caught:
+            asyncio.run(generate_live_text(
+                "hello", client=FakeClient(RateLimitedSession([])),
+                environ=FREE_ENV, ledger=ledger,
+            ))
+        self.assertEqual(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
+        self.assertEqual(ledger.daily, ["gemini-4-live"])
+
+    def test_persists_live_model_transient_cooldown(self):
+        class UnavailableSession(FakeSession):
+            async def receive(self):
+                error = RuntimeError("temporary unavailable")
+                error.status_code = 503
+                raise error
+                yield
+        ledger = FakeLedger()
+        with self.assertRaises(ProviderError) as caught:
+            asyncio.run(generate_live_text(
+                "hello", client=FakeClient(UnavailableSession([])),
+                environ=FREE_ENV, ledger=ledger,
+            ))
+        self.assertEqual(caught.exception.kind, FailureKind.TRANSIENT)
+        self.assertEqual(ledger.temporary, [("gemini-4-live", 60)])
 
     def test_empty_response_is_rejected(self):
         session = FakeSession([
