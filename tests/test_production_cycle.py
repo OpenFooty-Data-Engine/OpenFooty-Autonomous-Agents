@@ -1491,7 +1491,7 @@ if __name__ == "__main__":
 
 
 class ReconciliationCooldownFailureTests(unittest.TestCase):
-    def test_intake_failure_is_reported_and_cooldowns_are_persisted(self):
+    def test_intake_failure_is_reported_as_blocked(self):
         from types import SimpleNamespace
         from unittest.mock import patch
 
