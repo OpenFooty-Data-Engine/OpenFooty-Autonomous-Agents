@@ -82,20 +82,45 @@ def _parse_review(raw: str) -> dict:
     return {"decision": decision, "summary": value["summary"].strip(), "findings": normalized}
 
 
-def _prompt(pr: dict, files: list[dict], head_sha: str, file_contexts: list[dict] | None = None) -> str:
-    changed = []
-    total = 0
-    if not files or len(files) > 40:
+def _partition_review_files(files: list[dict], max_bytes: int = 48_000) -> list[list[dict]]:
+    """Partition a complete PR diff into bounded batches without dropping files."""
+    if not isinstance(files, list) or not files or len(files) > 40:
         raise ValueError("auditor_diff_file_count_out_of_bounds")
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
+        raise ValueError("auditor_diff_budget_invalid")
+    batches = []
+    current = []
+    current_bytes = 0
     for item in files:
-        filename = item.get("filename")
-        patch = item.get("patch")
+        if not isinstance(item, dict):
+            raise ValueError("auditor_diff_incomplete_or_binary")
+        filename, patch = item.get("filename"), item.get("patch")
         if not isinstance(filename, str) or not filename or not isinstance(patch, str):
             raise ValueError("auditor_diff_incomplete_or_binary")
-        total += len(patch.encode("utf-8"))
-        if total > 48_000:
-            raise ValueError("auditor_diff_exceeds_review_budget")
-        changed.append({"path": filename, "patch": patch})
+        size = len(patch.encode("utf-8"))
+        if size > max_bytes:
+            raise ValueError("auditor_single_file_exceeds_review_budget")
+        if current and current_bytes + size > max_bytes:
+            batches.append(current)
+            current, current_bytes = [], 0
+        current.append(item)
+        current_bytes += size
+    if current:
+        batches.append(current)
+    return batches
+
+
+def _prompt(
+    pr: dict, files: list[dict], head_sha: str,
+    file_contexts: list[dict] | None = None,
+    review_scope: dict | None = None,
+) -> str:
+    # The caller supplies validated batches from _partition_review_files;
+    # keep this serializer focused on shaping the already-bounded payload.
+    changed = [
+        {"path": item["filename"], "patch": item["patch"]}
+        for item in files
+    ]
     payload = {
         "repository": pr.get("base", {}).get("repo", {}).get("full_name", ""),
         "pull_request": pr.get("number"),
@@ -105,6 +130,7 @@ def _prompt(pr: dict, files: list[dict], head_sha: str, file_contexts: list[dict
         "head_sha": head_sha,
         "changes": changed,
         "current_file_context": file_contexts or [],
+        "review_scope": review_scope or {"batch": 1, "batch_count": 1},
     }
     return (
         "You are the independent security and code-quality auditor for this pull request. "
@@ -387,34 +413,47 @@ def audit_and_submit_review(
         return {"status": "already_reviewed", "decision": latest["state"].lower(), "head_sha": head_sha}
     files = read_api.pages(f"/repos/{owner}/{name}/pulls/{number}/files?per_page=100")
     file_contexts = _fetch_current_file_context(read_api, repository, files, head_sha)
-    prompt = _prompt(pr, files, head_sha, file_contexts)
+    review_batches = _partition_review_files(files)
     providers = providers_for_role(Role.AUDITOR)
     high_risk = _is_high_risk(tuple(item["filename"] for item in files), policy)
-    if high_risk:
-        if not {"cloudflare", "gemini"}.issubset(set(providers)):
-            raise ValueError("high_risk_requires_two_approved_model_providers")
-        model_reviews = []
-        for provider in ("cloudflare", "gemini"):
-            try:
-                model, review = _model_review(prompt, provider)
-            except Exception as exc:  # noqa: BLE001 - expose only a fixed safe diagnostic
-                failure_code = _safe_provider_failure(provider, exc)
-                raise ValueError("auditor_provider_unavailable_" + failure_code) from None
-            model_reviews.append((provider, model, review))
-    else:
-        model, review, selected_provider = None, None, None
-        failures = []
-        for provider in providers:
-            try:
-                model, review = _model_review(prompt, provider)
-                selected_provider = provider
-                break
-            except Exception as exc:  # noqa: BLE001 - do not expose provider payloads
-                failures.append(_safe_provider_failure(provider, exc))
-        if review is None or selected_provider is None:
-            failure_code = "_".join(failures) if failures else "unknown"
-            raise ValueError("auditor_model_unavailable_" + failure_code)
-        model_reviews = [(selected_provider, model, review)]
+    if high_risk and not {"cloudflare", "gemini"}.issubset(set(providers)):
+        raise ValueError("high_risk_requires_two_approved_model_providers")
+    model_reviews = []
+    for batch_index, batch in enumerate(review_batches, start=1):
+        # Every changed line is reviewed exactly once. Each batch also receives
+        # the complete bounded current-file context and full PR file inventory,
+        # so reviewers can reason about cross-file behavior without exceeding
+        # the model's strict per-request diff budget.
+        prompt = _prompt(
+            pr, batch, head_sha, file_contexts,
+            review_scope={
+                "batch": batch_index,
+                "batch_count": len(review_batches),
+                "all_changed_paths": [item["filename"] for item in files],
+            },
+        )
+        if high_risk:
+            for provider in ("cloudflare", "gemini"):
+                try:
+                    model, review = _model_review(prompt, provider)
+                except Exception as exc:  # noqa: BLE001 - expose only a fixed safe diagnostic
+                    failure_code = _safe_provider_failure(provider, exc)
+                    raise ValueError("auditor_provider_unavailable_" + failure_code) from None
+                model_reviews.append((provider, model, review))
+        else:
+            selected = None
+            failures = []
+            for provider in providers:
+                try:
+                    model, review = _model_review(prompt, provider)
+                    selected = (provider, model, review)
+                    break
+                except Exception as exc:  # noqa: BLE001 - do not expose provider payloads
+                    failures.append(_safe_provider_failure(provider, exc))
+            if selected is None:
+                failure_code = "_".join(failures) if failures else "unknown"
+                raise ValueError("auditor_model_unavailable_" + failure_code)
+            model_reviews.append(selected)
     findings = []
     for provider, model, review in model_reviews:
         for finding in review["findings"]:
