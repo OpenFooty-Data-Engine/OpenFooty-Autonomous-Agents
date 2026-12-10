@@ -2,6 +2,10 @@ name: Automatic PR review and merge reconciliation
 
 on:
   workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted]
   schedule:
     - cron: "*/15 * * * *"
   workflow_run:
@@ -17,8 +21,8 @@ concurrency:
 
 jobs:
   reconcile:
-    # A single final acceptance workflow is the event-driven wake-up. Failed,
-    # manual, and main-push offline runs do not start reconciliation.
+    # PR lifecycle/review events provide immediate wake-ups. The final offline
+    # acceptance event and scheduled/manual runs remain recovery backstops.
     if: >-
       github.event_name != 'workflow_run' ||
       (
