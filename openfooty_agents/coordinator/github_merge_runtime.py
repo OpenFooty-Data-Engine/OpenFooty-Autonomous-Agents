@@ -1,6 +1,7 @@
 """Live GitHub evidence, durable PR audit, and guarded merge execution."""
 from __future__ import annotations
 import argparse
+import fnmatch
 from dataclasses import replace
 import json
 import os
@@ -302,6 +303,8 @@ def inspect_ruleset_merge_blockers(api: GitHubAPI, repository: str, base_branch:
     endpoint remains authoritative and its sanitized failure is recorded.
     """
     owner, name = repository.split("/", 1)
+    if not callable(getattr(api, "pages", None)) or not callable(getattr(api, "get", None)):
+        return {"inspection": "unavailable", "reason": "ruleset_api_not_supported"}
     try:
         rulesets = api.pages(f"/repos/{owner}/{name}/rulesets?includes_parents=true")
     except RuntimeError as exc:
