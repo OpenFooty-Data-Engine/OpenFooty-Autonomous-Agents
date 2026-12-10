@@ -37,11 +37,20 @@ missing credentials, missing zero-cost confirmation, invalid model selection,
 rate limits, timeouts, and empty responses. It does not fall back to
 `generateContent` or a paid provider.
 
-This adapter is intended for interactive coordinator/operator dialogue and
-real-time status conversations. Gemini 4 Live does not support code execution,
-so it is not the engineering agent's primary patch-generation model. The
-adapter is not yet wired into the production dispatcher; that integration
-requires the asynchronous orchestration stage and separate tool permissions.
+This adapter is intended for interactive coordinator/operator dialogue
+and real-time status conversations. Gemini 4 Live does not support code
+execution, so it is not the engineering agent's primary patch-generation model.
+It is also used as a bounded last-resort text-review route for the independent
+PR auditor after a fresh transient failure or model-specific 404 from the
+standard Gemini evidence-review route. Only Live IDs in the owner's free-model
+allowlist are considered. The auditor validates the same strict JSON review
+schema and keeps Gemini Live within the Gemini provider lane; it never replaces
+the independent Cloudflare pass required for high-risk PRs.
+
+Production Live review calls use the shared GitHub-backed Gemini quota ledger.
+Transient failures receive short per-model cooldowns; a 429 without a usable
+retry-after is conservatively cooled until the Pacific daily reset. Previously
+persisted cooldowns are not bypassed by the fallback.
 
 
 ## Quota handling
