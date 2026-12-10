@@ -99,7 +99,7 @@ class GitHubPullRequestPublisher:
             self._alternate_expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "jacksonader003-ship-it").strip()
         else:
             self._token = self._primary_token
-            expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "jacksonader003-ship-it").strip()
+            expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
             self._alternate_token = self._secondary_token
             self._alternate_expected_login = "Cyber-Ghorst"
         self._expected_login = expected_login
