@@ -47,7 +47,7 @@ from openfooty_agents.providers.code_patch_agent import (
 )
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
-from openfooty_agents.coordinator.github_merge_runtime import API, GitHubAPI, execute_gate, load_policy as load_merge_policy
+from openfooty_agents.coordinator.github_merge_runtime import API, GitHubAPI, PublisherGitHubAPI, execute_gate, load_policy as load_merge_policy
 from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review
 from openfooty_agents.recon.scanner import scan_repository
 
@@ -1253,15 +1253,27 @@ def _has_exact_head_auditor_approval(
     )
 
 
-def _configure_publisher_identity(publisher_token: str) -> str:
-    """Verify the publisher token and bind its identity to auditor independence checks."""
+def _configure_publisher_identity(publisher_token: str, secondary_publisher_token: str = "") -> str:
+    """Verify the active publisher identity, using backup only on rate limits."""
     if not isinstance(publisher_token, str) or not publisher_token.strip():
         raise RuntimeConfigurationError("A target-repository publisher credential is required")
-    profile = GitHubAPI(publisher_token).get("/user") or {}
-    login = profile.get("login", "")
+    if secondary_publisher_token.strip():
+        api = PublisherGitHubAPI(
+            publisher_token, secondary_publisher_token,
+            expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
+            expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
+        )
+        login = api.verify_identity()
+    else:
+        profile = GitHubAPI(publisher_token).get("/user") or {}
+        login = profile.get("login", "")
     if not isinstance(login, str) or not login.strip():
         raise RuntimeConfigurationError("Publisher credential identity is unavailable")
-    expected = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
+    expected = (
+        (os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst").strip()
+        if secondary_publisher_token.strip() and api.fallback_used
+        else os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
+    )
     if expected and expected.casefold() != login.casefold():
         raise RuntimeConfigurationError("Publisher credential does not match the verified workflow identity")
     os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = login
@@ -1276,6 +1288,8 @@ def _run_guarded_merge_reconciliation(
     auditor_token: str,
     policy_path: Path,
     review_token: str = "",
+    secondary_review_token: str = "",
+    publisher_api: GitHubAPI | None = None,
 ) -> list[dict[str, Any]]:
     """Audit PRs independently, then run the exact-head guarded merge gate."""
     if not target_token.strip():
@@ -1286,7 +1300,17 @@ def _run_guarded_merge_reconciliation(
         return [{"status": "blocked", "reason": f"ledger_read_{type(exc).__name__}"}]
     # Use the verified publisher credential for PR discovery and branch updates.
     # Keep the dedicated merge credential isolated to the guarded merge operation.
-    review_api = GitHubAPI(review_token) if review_token.strip() else GitHubAPI(target_token)
+    review_api = publisher_api or (
+        PublisherGitHubAPI(
+            review_token, secondary_review_token,
+            expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
+            expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
+        ) if review_token.strip() and secondary_review_token.strip()
+        else GitHubAPI(review_token) if review_token.strip()
+        else GitHubAPI(target_token)
+    )
+    if isinstance(review_api, PublisherGitHubAPI):
+        os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = review_api.verify_identity()
     intake = _register_external_review_candidates(store, review_api, policy_path)
     snapshot = store.load().snapshot
     candidates = [
@@ -1300,6 +1324,7 @@ def _run_guarded_merge_reconciliation(
     expected_auditor = os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
     publisher_logins = tuple(filter(None, (
         os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip(),
+        "jacksonader003-ship-it",
         "Cyber-Ghorst",
     )))
     for task in candidates:
@@ -1413,11 +1438,16 @@ def _run_guarded_merge_reconciliation(
             # codes. Preserve only that constrained form so credential/config
             # failures can be repaired without leaking provider or API content.
             detail = str(exc).strip()
-            safe_code = (
-                detail if 1 <= len(detail) <= 80
-                and all(char.islower() or char.isdigit() or char == "_" for char in detail)
-                else ""
-            )
+            if "rate_limited" in detail:
+                safe_code = "publisher_rate_limited"
+            elif detail == "publisher_rate_limit_fallback_unavailable":
+                safe_code = "publisher_rate_limit_fallback_unavailable"
+            else:
+                safe_code = (
+                    detail if 1 <= len(detail) <= 80
+                    and all(char.islower() or char.isdigit() or char == "_" for char in detail)
+                    else ""
+                )
             decisions.append({
                 "task_id": task.task_id,
                 "status": "blocked",
@@ -1437,30 +1467,48 @@ def main(argv: list[str] | None = None) -> int:
         merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
         auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
         publisher_token = os.environ.get("TARGET_REPOSITORY_PUBLISHER_TOKEN", "").strip()
+        secondary_publisher_token = os.environ.get("CYBER_GHORST_PUBLISHER_TOKEN", "").strip()
         if not ledger_token or not merge_token or not publisher_token:
             print(json.dumps({"ok": False, "error": "central_ledger_merge_and_publisher_credentials_required"}))
             return 2
         configured = [ledger_token, merge_token, publisher_token]
+        if secondary_publisher_token:
+            configured.append(secondary_publisher_token)
         if auditor_token:
             configured.append(auditor_token)
         if len(configured) != len(set(configured)):
             print(json.dumps({"ok": False, "error": "ledger_merge_publisher_and_optional_auditor_credentials_must_be_distinct"}))
             return 2
         try:
-            publisher_profile = GitHubAPI(publisher_token).get("/user")
-            publisher_login = (publisher_profile or {}).get("login", "").strip()
+            publisher_api = (
+                PublisherGitHubAPI(
+                    publisher_token, secondary_publisher_token,
+                    expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
+                    expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
+                ) if secondary_publisher_token else None
+            )
+            if publisher_api is not None:
+                publisher_login = publisher_api.verify_identity()
+            else:
+                publisher_profile = GitHubAPI(publisher_token).get("/user")
+                publisher_login = (publisher_profile or {}).get("login", "").strip()
             if not publisher_login:
                 print(json.dumps({"ok": False, "error": "publisher_credential_identity_unavailable"}))
                 return 2
             configured_login = os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip()
-            if configured_login and configured_login.casefold() != publisher_login.casefold():
-                print(json.dumps({"ok": False, "error": "configured_executor_login_does_not_match_publisher_credential"}))
+            allowed_publisher_logins = {
+                (os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it").casefold(),
+                (os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst").casefold(),
+            }
+            if configured_login and configured_login.casefold() not in allowed_publisher_logins:
+                print(json.dumps({"ok": False, "error": "configured_executor_login_is_not_an_allowlisted_publisher"}))
                 return 2
             os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = publisher_login
             store = GitHubContentsLedgerStore(token=ledger_token)
             decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=ledger_token, target_token=merge_token,
                 auditor_token=auditor_token, review_token=publisher_token,
+                secondary_review_token=secondary_publisher_token, publisher_api=publisher_api,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
             print(json.dumps({
@@ -1645,7 +1693,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # The publisher identity must be known before audit exclusions are
         # computed. Never let a merge token stand in for the executor identity.
-        _configure_publisher_identity(publisher_token)
+        _configure_publisher_identity(publisher_token, secondary_publisher_token)
         store = GitHubContentsLedgerStore(token=github_token)
         evidence_reader = GitHubCompletionEvidenceReader(read_token)
         reconnaissance_reports: dict[str, Any] = {}
@@ -1675,6 +1723,7 @@ def main(argv: list[str] | None = None) -> int:
             merge_decisions = [] if review_repairs_only else _run_guarded_merge_reconciliation(
                 store, ledger_token=github_token, target_token=merge_token,
                 auditor_token=auditor_token, review_token=publisher_token,
+                secondary_review_token=secondary_publisher_token,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
             cycles.append({

@@ -6,7 +6,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from openfooty_agents.coordinator.github_merge_runtime import (
-    GitHubAPI, execute_gate, load_policy, request_auditor_review, _safe_merge_failure,
+    GitHubAPI, PublisherGitHubAPI, execute_gate, load_policy, request_auditor_review, _safe_merge_failure,
 )
 from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
@@ -76,6 +76,78 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         ):
             api.request("POST", "https://api.github.com/repos/owner/repo/pulls/5/reviews", {"event": "APPROVE"})
 
+    def test_publisher_api_fails_over_only_after_rate_limit_and_verifies_secondary_identity(self):
+        import urllib.error
+        from email.message import Message
+        from io import BytesIO
+
+        class Response:
+            headers = {}
+            def __init__(self, payload): self.payload = payload
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(self.payload).encode()
+
+        calls = []
+        def opener(request, timeout=30):
+            auth = request.get_header("Authorization")
+            calls.append(auth)
+            if auth == "Bearer primary-token":
+                headers = Message()
+                headers["X-RateLimit-Remaining"] = "0"
+                raise urllib.error.HTTPError("https://api.github.com/user", 403, "Forbidden", headers, BytesIO(b'{"message":"API rate limit exceeded"}'))
+            return Response({"login": "Cyber-Ghorst"})
+
+        api = PublisherGitHubAPI("primary-token", "secondary-token", opener=opener)
+        self.assertEqual(api.verify_identity(), "Cyber-Ghorst")
+        self.assertTrue(api.fallback_used)
+        self.assertEqual(api.active_login, "Cyber-Ghorst")
+        self.assertEqual(calls, ["Bearer primary-token", "Bearer secondary-token", "Bearer secondary-token"])
+
+    def test_publisher_api_never_fails_over_for_permission_errors(self):
+        import urllib.error
+        from email.message import Message
+        from io import BytesIO
+        error = urllib.error.HTTPError(
+            "https://api.github.com/user", 403, "Forbidden", Message(),
+            BytesIO(b'{"message":"Resource not accessible by personal access token"}'),
+        )
+        api = PublisherGitHubAPI("primary-token", "secondary-token", opener=lambda *a, **k: (_ for _ in ()).throw(error))
+        with self.assertRaisesRegex(RuntimeError, "resource_not_accessible"):
+            api.verify_identity()
+        self.assertFalse(api.fallback_used)
+
+    def test_publisher_api_does_not_treat_retry_after_alone_as_rate_limit(self):
+        import urllib.error
+        from email.message import Message
+        from io import BytesIO
+        headers = Message()
+        headers["Retry-After"] = "30"
+        error = urllib.error.HTTPError(
+            "https://api.github.com/user", 403, "Forbidden", headers,
+            BytesIO(b'{"message":"Forbidden"}'),
+        )
+        api = PublisherGitHubAPI("primary-token", "secondary-token", opener=lambda *a, **k: (_ for _ in ()).throw(error))
+        with self.assertRaisesRegex(RuntimeError, "github_api_http_403_forbidden"):
+            api.verify_identity()
+        self.assertFalse(api.fallback_used)
+    def test_publisher_api_rejects_wrong_secondary_identity(self):
+        import urllib.error
+        from email.message import Message
+        from io import BytesIO
+        class Response:
+            headers = {}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return b'{"login":"someone-else"}'
+        def opener(request, timeout=30):
+            if request.get_header("Authorization") == "Bearer primary-token":
+                raise urllib.error.HTTPError("https://api.github.com/user", 403, "Forbidden", Message(), BytesIO(b'{"message":"API rate limit exceeded"}'))
+            return Response()
+        api = PublisherGitHubAPI("primary-token", "secondary-token", opener=opener)
+        with self.assertRaisesRegex(RuntimeError, "publisher_fallback_identity_mismatch"):
+            api.verify_identity()
+        self.assertFalse(api.fallback_used)
     def test_safe_merge_failure_preserves_request_id_without_response_body(self):
         error = RuntimeError(
             "github_api_http_403_forbidden;accepted_permissions=contents=write;"

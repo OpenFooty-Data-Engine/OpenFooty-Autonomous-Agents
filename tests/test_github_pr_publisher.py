@@ -73,14 +73,14 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         with self.assertRaises(PublishError):
             FakePublisher().verify_identity("not a valid login")
 
-    def test_selects_secondary_publisher_by_stable_task_id_and_checks_identity(self):
+    def test_prefers_primary_publisher_before_rate_limit_failover(self):
         from unittest.mock import patch
 
         class CredentialPublisher(FakePublisher):
             def _request(self, method, path, payload=None):
                 self.calls.append((method, path, payload))
                 if method == "GET" and path == "/user":
-                    return {"login": "Cyber-Ghorst" if self._token == "cyber-token" else "primary-publisher"}
+                    return {"login": "primary-publisher"}
                 raise AssertionError((method, path))
 
         with patch.dict("os.environ", {
@@ -90,10 +90,8 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         }, clear=False):
             publisher = CredentialPublisher()
             publisher._select_publisher_credential("task-1")
-            selected_login = "Cyber-Ghorst" if publisher._token == "cyber-token" else "primary-publisher"
-            expected_login = "Cyber-Ghorst" if hashlib.sha256(b"task-1").digest()[0] & 1 else "primary-publisher"
-            self.assertEqual(selected_login, expected_login)
-
+            self.assertEqual(publisher._token, "test-token")
+            self.assertEqual(publisher._alternate_token, "cyber-token")
     def test_rejects_duplicate_publisher_credentials(self):
         from unittest.mock import patch
 
@@ -119,6 +117,48 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         self.assertFalse(pr_call[2]["draft"])
         self.assertNotIn("merge", pr_call[2])
 
+    def test_publisher_retries_same_request_with_identity_verified_backup_after_rate_limit(self):
+        class FailoverPublisher(GitHubPullRequestPublisher):
+            def __init__(self):
+                super().__init__("primary-token")
+                self._alternate_token = "secondary-token"
+                self._expected_login = "jacksonader003-ship-it"
+                self._alternate_expected_login = "Cyber-Ghorst"
+                self.calls = []
+            def _request_with_token(self, token, method, path, payload=None):
+                self.calls.append((token, method, path, payload))
+                if token == "primary-token":
+                    raise PublishError("rate limited", kind=FailureKind.COOLDOWN, status_code=403)
+                if method == "GET" and path == "/user":
+                    return {"login": "Cyber-Ghorst"}
+                return {"accepted": True}
+
+        publisher = FailoverPublisher()
+        result = publisher._request("POST", "/repos/owner/repo/pulls", {"title": "safe"})
+        self.assertEqual(result, {"accepted": True})
+        self.assertTrue(publisher._fallback_used)
+        self.assertEqual(publisher._token, "secondary-token")
+        self.assertEqual(publisher.calls, [
+            ("primary-token", "POST", "/repos/owner/repo/pulls", {"title": "safe"}),
+            ("secondary-token", "GET", "/user", None),
+            ("secondary-token", "POST", "/repos/owner/repo/pulls", {"title": "safe"}),
+        ])
+
+    def test_publisher_does_not_fail_over_on_permission_error(self):
+        class NoFailoverPublisher(GitHubPullRequestPublisher):
+            def __init__(self):
+                super().__init__("primary-token")
+                self._alternate_token = "secondary-token"
+                self.calls = []
+            def _request_with_token(self, token, method, path, payload=None):
+                self.calls.append(token)
+                raise PublishError("permission denied", kind=FailureKind.UNKNOWN, status_code=403)
+
+        publisher = NoFailoverPublisher()
+        with self.assertRaises(PublishError):
+            publisher._request("POST", "/repos/owner/repo/pulls", {})
+        self.assertEqual(publisher.calls, ["primary-token"])
+        self.assertFalse(publisher._fallback_used)
     def test_github_429_is_a_deferred_cooldown_with_retry_after(self):
         headers = Message()
         headers["Retry-After"] = "75"
