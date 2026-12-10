@@ -86,6 +86,7 @@ class RulesetPreflightTests(unittest.TestCase):
                 return ({}, {})
 
         api = API()
+        publisher_api = API()
         evidence = SimpleNamespace(base_branch="main", head_sha="d" * 40)
         policy = MergePolicy(
             version="test", enabled=True, dry_run=False,
@@ -102,12 +103,15 @@ class RulesetPreflightTests(unittest.TestCase):
             patch("openfooty_agents.coordinator.github_merge_runtime.serialize_merge_audit", return_value=audit_json),
             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"),
         ):
-            result = execute_gate(api, REPO, 5, policy, True)
+            result = execute_gate(
+                api, REPO, 5, policy, True,
+                evidence_api=publisher_api, review_api=publisher_api,
+            )
 
         self.assertFalse(result["merged"])
         self.assertTrue(result["merge_blocked_by_ruleset"])
         self.assertFalse(any(call[0] == "PUT" for call in api.calls))
-        self.assertTrue(any(call[0] == "POST" for call in api.calls))
+        self.assertTrue(any(call[0] == "POST" for call in publisher_api.calls))
 
 if __name__ == "__main__":
     unittest.main()
