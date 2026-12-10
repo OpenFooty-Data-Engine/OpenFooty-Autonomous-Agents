@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Gemini Live SDK only when an owner-allowlisted Live model is configured
-        if: contains(vars.GEMINI_FREE_MODELS, 'gemini-4-live') || contains(vars.GEMINI_FREE_MODELS, 'gemini-3.8-live')
+        if: contains(vars.GEMINI_FREE_MODELS, 'gemini-4-live') || contains(vars.GEMINI_FREE_MODELS, 'gemini-3.8-live-extended-thinking') || contains(vars.GEMINI_FREE_MODELS, 'gemini-3.8-live')
         run: python -m pip install -r requirements-live.txt
       - name: Verify publisher identity and export expected login
         # Derive the executor identity from the authenticated publisher token.
