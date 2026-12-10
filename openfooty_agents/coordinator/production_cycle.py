@@ -1260,8 +1260,8 @@ def _configure_publisher_identity(publisher_token: str, secondary_publisher_toke
     if secondary_publisher_token.strip():
         api = PublisherGitHubAPI(
             publisher_token, secondary_publisher_token,
-            expected_primary_login=os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "jacksonader003-ship-it"),
-            expected_secondary_login=os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "Cyber-Ghorst"),
+            expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
+            expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
         )
         login = api.verify_identity()
     else:
@@ -1270,7 +1270,7 @@ def _configure_publisher_identity(publisher_token: str, secondary_publisher_toke
     if not isinstance(login, str) or not login.strip():
         raise RuntimeConfigurationError("Publisher credential identity is unavailable")
     expected = (
-        os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "Cyber-Ghorst").strip()
+        (os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst").strip()
         if secondary_publisher_token and api.fallback_used
         else os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
     )
@@ -1303,8 +1303,8 @@ def _run_guarded_merge_reconciliation(
     review_api = publisher_api or (
         PublisherGitHubAPI(
             review_token, secondary_review_token,
-            expected_primary_login=os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "jacksonader003-ship-it"),
-            expected_secondary_login=os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "Cyber-Ghorst"),
+            expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
+            expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
         ) if review_token.strip() and secondary_review_token.strip()
         else GitHubAPI(review_token) if review_token.strip()
         else GitHubAPI(target_token)
@@ -1478,8 +1478,8 @@ def main(argv: list[str] | None = None) -> int:
             publisher_api = (
                 PublisherGitHubAPI(
                     publisher_token, secondary_publisher_token,
-                    expected_primary_login=os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "jacksonader003-ship-it"),
-                    expected_secondary_login=os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "Cyber-Ghorst"),
+                    expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
+                    expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
                 ) if secondary_publisher_token else None
             )
             if publisher_api is not None:
@@ -1492,8 +1492,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             configured_login = os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip()
             allowed_publisher_logins = {
-                os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "jacksonader003-ship-it").casefold(),
-                os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "Cyber-Ghorst").casefold(),
+                (os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it").casefold(),
+                (os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst").casefold(),
             }
             if configured_login and configured_login.casefold() not in allowed_publisher_logins:
                 print(json.dumps({"ok": False, "error": "configured_executor_login_is_not_an_allowlisted_publisher"}))
