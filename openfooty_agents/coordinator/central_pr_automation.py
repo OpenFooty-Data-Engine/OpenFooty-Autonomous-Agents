@@ -16,8 +16,9 @@ from urllib.request import Request, urlopen
 
 API = "https://api.github.com"
 REQUIRED_CHECKS = (
-    "Agent Runtime Tests",
-    "Network-Restricted Offline Runtime Acceptance",
+    # GitHub exposes workflow job names as check runs, not workflow display names.
+    "unit-tests",
+    "offline-runtime-acceptance",
 )
 TRUSTED_AUDITORS = {
     "github-actions[bot]",
