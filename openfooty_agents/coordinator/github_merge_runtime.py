@@ -580,12 +580,16 @@ def main(argv: list[str] | None = None) -> int:
             token=ledger_token, path="state/github-api-cooldowns.json",
             governor=governor, identity_label="ledger",
         )
+        cooldown_state_load = "loaded"
         try:
             cooldown_document, _ = cooldown_store.load_json_document()
-            governor.load_cooldowns(cooldown_document.get("cooldowns", {}))
-        except Exception:
+            if cooldown_document and cooldown_document.get("version") not in (None, 1):
+                cooldown_state_load = "unsupported_state_version"
+            else:
+                governor.load_cooldowns(cooldown_document.get("cooldowns", {}))
+        except Exception as exc:
             # A later ledger read will fail closed if the ledger itself is unavailable.
-            pass
+            cooldown_state_load = f"failed_{type(exc).__name__}"
         evidence_api = PublisherGitHubAPI(
             publisher_token, secondary_publisher_token,
             expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
@@ -599,6 +603,7 @@ def main(argv: list[str] | None = None) -> int:
             ledger_token=ledger_token, evidence_api=evidence_api,
             review_api=evidence_api,
         )
+        result["github_cooldown_state_load"] = cooldown_state_load
         result["github_cooldown_state"] = persist_cooldown_state(cooldown_store, governor)
         result["github_request_governor"] = governor.snapshot()
         print(json.dumps(result, indent=2, sort_keys=True))
