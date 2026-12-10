@@ -13,7 +13,7 @@ class PublisherIdentityWorkflowTests(unittest.TestCase):
         self.assertIn("CYBER_GHORST_PUBLISHER_TOKEN: ${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}", workflow)
         self.assertIn("expected_primary_login", runtime)
         self.assertIn("expected_secondary_login", runtime)
-        self.assertIn("verified_login = review_api.active_login or review_api.verify_identity()", coordinator)
+        self.assertIn("verified_login = review_api.verify_identity()", coordinator)
         self.assertNotIn("Verify primary publisher or rate-limit-only secondary failover", workflow)
 
     def test_permission_restrictions_are_classified_before_rate_limit_fallback(self):
