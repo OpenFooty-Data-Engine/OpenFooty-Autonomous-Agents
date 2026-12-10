@@ -17,6 +17,14 @@ from typing import Any
 class GitHubRequestGovernor:
     """Bound requests and cache only successful GET responses for one cycle."""
 
+    _ROLE_IDENTITIES = {
+        "publisher_primary": {"jacksonader003-ship-it", "publisher", "primary"},
+        "publisher_secondary": {"cyber-ghorst", "secondary"},
+        "auditor": {"auditor"},
+        "merge": {"merge"},
+        "ledger": {"ledger"},
+    }
+
     def __init__(
         self,
         *,
@@ -93,6 +101,10 @@ class GitHubRequestGovernor:
             max(0, reserve - self._role_requests.get(other_role, 0))
             for other_role, reserve in self._identity_reserves.items()
             if other_role != role
+            and not any(
+                now < self._cooldowns.get(identity, 0.0)
+                for identity in self._ROLE_IDENTITIES.get(other_role, set())
+            )
         )
         if remaining <= protected_for_others:
             self._metrics["budget_exhaustions"] += 1
