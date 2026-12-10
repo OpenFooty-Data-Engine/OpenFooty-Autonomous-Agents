@@ -1526,7 +1526,7 @@ def _run_guarded_merge_reconciliation(
             # failures can be repaired without leaking provider or API content.
             detail = str(exc).strip()
             if "rate_limited" in detail:
-                safe_code = "publisher_rate_limited"
+                safe_code = "github_api_rate_limited"
             elif detail == "publisher_rate_limit_fallback_unavailable":
                 safe_code = "publisher_rate_limit_fallback_unavailable"
             else:
