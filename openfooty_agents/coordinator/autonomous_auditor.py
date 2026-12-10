@@ -115,19 +115,12 @@ def _prompt(
     file_contexts: list[dict] | None = None,
     review_scope: dict | None = None,
 ) -> str:
-    changed = []
-    total = 0
-    if not files or len(files) > 40:
-        raise ValueError("auditor_diff_file_count_out_of_bounds")
-    for item in files:
-        filename = item.get("filename")
-        patch = item.get("patch")
-        if not isinstance(filename, str) or not filename or not isinstance(patch, str):
-            raise ValueError("auditor_diff_incomplete_or_binary")
-        total += len(patch.encode("utf-8"))
-        if total > 48_000:
-            raise ValueError("auditor_diff_exceeds_review_budget")
-        changed.append({"path": filename, "patch": patch})
+    # The caller supplies validated batches from _partition_review_files;
+    # keep this serializer focused on shaping the already-bounded payload.
+    changed = [
+        {"path": item["filename"], "patch": item["patch"]}
+        for item in files
+    ]
     payload = {
         "repository": pr.get("base", {}).get("repo", {}).get("full_name", ""),
         "pull_request": pr.get("number"),
