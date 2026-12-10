@@ -52,7 +52,7 @@ jobs:
           verify_account() {
             local token="$1"
             local expected="$2"
-            local status message login remaining retry_after request_id reset
+            local status message login remaining retry_after request_id reset sso_present
             status="$(curl --silent --show-error --output "$response_file" \
               --dump-header "$headers_file" --write-out '%{http_code}' \
               -H "Authorization: Bearer ${token}" \
@@ -86,11 +86,12 @@ jobs:
             retry_after="$(awk 'BEGIN{IGNORECASE=1} /^retry-after:/ {gsub("\r","",$2); print $2}' "$headers_file" | tail -1)"
             request_id="$(grep -i '^x-github-request-id:' "$headers_file" | tail -1 | cut -d: -f2- | tr -d '\r' | xargs)"
             reset="$(awk 'BEGIN{IGNORECASE=1} /^x-ratelimit-reset:/ {gsub("\r","",$2); print $2}' "$headers_file" | tail -1)"
+            sso_present="$(grep -qi '^x-github-sso:' "$headers_file" && echo yes || echo no)"
             if [[ "$status" == "429" || "$remaining" == "0" || -n "$retry_after" || "$message" == *"rate limit"* ]]; then
               echo "::warning::Publisher '$expected' is rate limited (HTTP $status; remaining=${remaining:-unknown}; reset=${reset:-unknown}; retry_after=${retry_after:-none}; request_id=${request_id:-unknown})."
               return 10
             fi
-            echo "::error::Publisher '$expected' failed identity verification (HTTP $status); not treating this as a rate-limit event."
+            echo "::error::Publisher '$expected' failed identity verification (HTTP $status; request_id=${request_id:-unknown}; sso_header_present=$sso_present); not treating this as a rate-limit event."
             return 20
           }
 
