@@ -11,11 +11,12 @@ import base64
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
+import hashlib
 import logging
 import sys
 import os
+import re
 from pathlib import Path
-from urllib.parse import urlparse
 import subprocess
 import tempfile
 from typing import Any
@@ -25,6 +26,7 @@ from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
     resolve_scoped_path,
 )
+from openfooty_agents.coordinator.github_checks import is_control_plane_reconciliation_check
 from openfooty_agents.coordinator.review import (
     ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
     reconcile_review_once,
@@ -728,38 +730,91 @@ def _summarize_coordinator_outcome(snapshot, cycles: list[dict[str, Any]], attem
 
 
 
-_CONTROL_PLANE_RECONCILIATION_WORKFLOWS = {
-    ".github/workflows/auditor-review-reconciliation.yml",
-    ".github/workflows/merge-reconciliation.yml",
-}
+def _append_external_review_candidate(snapshot, task: Task) -> tuple[Any, bool]:
+    """Append a new evidence generation without rewriting blocked history.
 
-
-def _is_control_plane_reconciliation_check(api: GitHubAPI, prefix: str, check: dict[str, Any]) -> bool:
-    """Exclude only trusted control-plane reconcile jobs from high-risk CI inventory.
-
-    These workflows run in response to reviews and PR changes. Counting their own
-    in-progress job as a prerequisite for reconciliation creates a circular gate.
-    Unknown workflows named "reconcile" remain ordinary checks and still block
-    intake until they reach a terminal successful/skipped state.
+    Active review records may be refreshed when GitHub evidence changes. A
+    blocked/failed record is immutable: changed evidence gets a deterministic
+    generation-specific task ID, while identical evidence is never duplicated.
     """
-    if check.get("name") != "reconcile":
-        return False
-    details_url = check.get("details_url", "")
-    if not isinstance(details_url, str):
-        return False
-    parsed = urlparse(details_url)
-    if parsed.scheme != "https" or parsed.netloc != "github.com":
-        return False
-    browser_repo_path = "/" + "/".join(prefix.split("/")[2:])
-    expected_prefix = browser_repo_path + "/actions/runs/"
-    if not parsed.path.startswith(expected_prefix):
-        return False
-    suffix = parsed.path[len(expected_prefix):]
-    run_id = suffix.split("/", 1)[0]
-    if not run_id.isdigit():
-        return False
-    run = api.get(f"{prefix}/actions/runs/{run_id}")
-    return run.get("path") in _CONTROL_PLANE_RECONCILIATION_WORKFLOWS
+    from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+    checkpoint = decode_review_checkpoint(task.checkpoint)
+    same_pr = []
+    for prior in snapshot.tasks:
+        if not prior.checkpoint:
+            continue
+        try:
+            prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
+        except ValueError:
+            continue
+        if (
+            prior_checkpoint.repository == checkpoint.repository
+            and prior_checkpoint.pull_request == checkpoint.pull_request
+        ):
+            same_pr.append((prior, prior_checkpoint))
+
+    # An exact checkpoint already exists in any state. Do not duplicate or
+    # revive an exhausted/blocked historical record on every scheduled pass.
+    for prior, prior_checkpoint in same_pr:
+        if prior.checkpoint == task.checkpoint:
+            return snapshot, False
+
+    # A live review record can move to a newer exact evidence generation.
+    # Historical blocked/failed records are deliberately never rewritten.
+    active = [
+        prior for prior, _ in same_pr
+        if prior.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED)
+    ]
+    if len(active) > 1:
+        raise ValueError("Multiple active review records exist for the same pull request")
+    if active:
+        prior = active[0]
+        refreshed = replace(
+            prior,
+            checkpoint=task.checkpoint,
+            work_items=task.work_items,
+            title=task.title,
+            acceptance_criteria=task.acceptance_criteria,
+            status=TaskStatus.AWAITING_REVIEW,
+            owner=None,
+            last_error="",
+        )
+        tasks = tuple(
+            refreshed if item.task_id == prior.task_id else item
+            for item in snapshot.tasks
+        )
+        return LedgerSnapshot(tasks, snapshot.claims), True
+
+    task_id = task.task_id
+    existing_ids = {prior.task_id for prior in snapshot.tasks}
+    if task_id in existing_ids:
+        generation = hashlib.sha256(task.checkpoint.encode("utf-8")).hexdigest()[:16]
+        task_id = f"{task.task_id}-{generation}"
+    if task_id in existing_ids:
+        prior = next(item for item in snapshot.tasks if item.task_id == task_id)
+        if prior.checkpoint == task.checkpoint:
+            return snapshot, False
+        raise ValueError("Evidence-generation task ID collision")
+    candidate = replace(task, task_id=task_id)
+    return LedgerSnapshot(snapshot.tasks + (candidate,), snapshot.claims), True
+
+
+def _safe_reconciliation_exception_reason(exc: Exception) -> str:
+    """Retain fixed GitHub transport/HTTP reason codes without exposing payloads."""
+    if not isinstance(exc, RuntimeError):
+        return ""
+    code = str(exc).split(";", 1)[0]
+    if code in {
+        "github_api_transport_error",
+        "github_api_invalid_json",
+        "github_api_expected_list",
+        "github_graphql_error",
+    }:
+        return code
+    if re.fullmatch(r"github_api_http_[1-5][0-9]{2}_[a-z_]+", code):
+        return code
+    return ""
 
 
 def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Path) -> list[dict[str, Any]]:
@@ -879,7 +934,7 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                     validation_checks = [
                         item for item in raw_checks
                         if isinstance(item, dict)
-                        and not _is_control_plane_reconciliation_check(api, prefix, item)
+                        and not is_control_plane_reconciliation_check(api, prefix, item)
                     ]
                     latest_checks = {}
                     for item in sorted(
@@ -949,45 +1004,20 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                         role="evidence_review",
                         max_attempts=1,
                     )
-                    def add_candidate(snapshot):
-                        from openfooty_agents.coordinator.ledger import LedgerSnapshot
-                        for prior in snapshot.tasks:
-                            same_task_id = prior.task_id == task_id
-                            same_pr_checkpoint = False
-                            if prior.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) and prior.checkpoint:
-                                try:
-                                    prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
-                                    same_pr_checkpoint = (
-                                        prior_checkpoint.repository == repository
-                                        and prior_checkpoint.pull_request == number
-                                    )
-                                except ValueError:
-                                    pass
-                            if not (same_task_id or same_pr_checkpoint):
-                                continue
-                            if prior.checkpoint == checkpoint:
-                                return snapshot, False
-                            if not same_pr_checkpoint:
-                                raise ValueError("External review task ID already exists with different evidence")
-                            refreshed = replace(
-                                prior, checkpoint=checkpoint,
-                                status=TaskStatus.AWAITING_REVIEW,
-                                owner=None, last_error="",
-                            )
-                            tasks = tuple(refreshed if item.task_id == prior.task_id else item
-                                          for item in snapshot.tasks)
-                            return LedgerSnapshot(tasks, snapshot.claims), True
-                        return LedgerSnapshot(snapshot.tasks + (task,), snapshot.claims), True
-                    _, registered, _ = mutate_snapshot(store, add_candidate)
+                    _, registered, _ = mutate_snapshot(
+                        store, lambda snapshot: _append_external_review_candidate(snapshot, task),
+                    )
                     results.append({
                         "repository": repository, "pull_request": number,
                         "status": "registered_for_independent_review" if registered else "already_registered",
                         "task_id": task_id,
                     })
                 except Exception as exc:
+                    safe_reason = _safe_reconciliation_exception_reason(exc)
                     results.append({
                         "repository": repository, "pull_request": number,
-                        "status": "registration_blocked", "reason": type(exc).__name__,
+                        "status": "registration_blocked",
+                        "reason": safe_reason or type(exc).__name__,
                     })
         except Exception as exc:
             results.append({"repository": repository, "status": "repository_intake_blocked", "reason": type(exc).__name__})
