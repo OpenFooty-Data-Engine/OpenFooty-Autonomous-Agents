@@ -101,6 +101,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("--network none", workflow)
         self.assertIn("--read-only", workflow)
         self.assertIn("--cap-drop ALL", workflow)
+        self.assertIn("scripts/oci_to_docker_archive.py", workflow)
+        self.assertIn("docker load --input", workflow)
+        self.assertNotIn("\\${RUNNER_TEMP}", workflow)
         self.assertNotIn("secrets.", workflow)
         self.assertNotIn("GITHUB_TOKEN", workflow)
 
