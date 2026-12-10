@@ -95,12 +95,10 @@ class GitHubContentsLedgerStore:
         )
         if method == "GET":
             endpoint += f"?ref={quote(self.branch, safe='')}"
-        cacheable = method == "GET"
-        if cacheable:
-            found, cached = self.governor.lookup(self.identity_label, endpoint)
-            if found:
-                return cached[0]
-        else:
+        # The central ledger and cooldown document are mutable across
+        # concurrent workflow runs, so never serve them from the cycle-local
+        # evidence cache. Mutations still invalidate all shared cached reads.
+        if method != "GET":
             self.governor.invalidate()
         self.governor.reserve(self.identity_label)
         headers = {
@@ -118,8 +116,6 @@ class GitHubContentsLedgerStore:
             with urlopen(request, timeout=self.timeout_seconds) as response:
                 payload = json.loads(response.read().decode("utf-8"))
                 self.governor.observe_headers(self.identity_label, response.headers)
-                if cacheable:
-                    self.governor.store(self.identity_label, endpoint, payload, response.headers)
         except HTTPError as exc:
             if exc.code == 409:
                 raise LedgerConflictError(
