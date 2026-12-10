@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 import unittest
 import time
+from threading import Barrier, Lock, Thread
 
 from openfooty_agents.coordinator.completion import CheckEvidence, CompletionEvidence, IndependentReview
 from openfooty_agents.coordinator.ledger import LedgerConflictError, LedgerSnapshot, claim_task, decode_snapshot, encode_snapshot
@@ -194,6 +195,98 @@ class DispatchOnceTests(unittest.TestCase):
         self.assertTrue(store.conflicted)
         self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
         self.assertEqual(store.snapshot.tasks[1].last_error, "concurrent settlement")
+
+    def test_two_workers_execute_non_conflicting_tasks_concurrently(self):
+        first = queued_task()
+        second = Task(
+            task_id="task-2",
+            repository=first.repository,
+            title="Independent concurrent task",
+            priority=2,
+            work_items=(WorkItem("item-2", "Edit a separate module", ("other.py",), ("Tests pass",)),),
+            acceptance_criteria=("Verified result",),
+        )
+        second = attach_reconnaissance(second, SCAN, SCAN_BASE)
+
+        class ConcurrentMemoryStore(MemoryStore):
+            def __init__(self, snapshot):
+                super().__init__(snapshot)
+                self.lock = Lock()
+
+            def load(self):
+                with self.lock:
+                    return type("Version", (), {
+                        "snapshot": self.snapshot,
+                        "blob_sha": self.blob_sha,
+                    })()
+
+            def save(self, snapshot, expected_blob_sha):
+                with self.lock:
+                    if expected_blob_sha != self.blob_sha:
+                        raise LedgerConflictError("CAS conflict")
+                    self.snapshot = decode_snapshot(encode_snapshot(snapshot))
+                    self.saves += 1
+                    self.blob_sha = f"v{self.saves + 1}"
+                    return type("Version", (), {
+                        "snapshot": self.snapshot,
+                        "blob_sha": self.blob_sha,
+                    })()
+
+        store = ConcurrentMemoryStore(LedgerSnapshot((first, second)))
+        both_workers_started = Barrier(2)
+        active_lock = Lock()
+        active = 0
+        peak_active = 0
+        executed = []
+
+        def executor(task):
+            nonlocal active, peak_active
+            with active_lock:
+                active += 1
+                peak_active = max(peak_active, active)
+                executed.append(task.task_id)
+            try:
+                both_workers_started.wait(timeout=5)
+            finally:
+                with active_lock:
+                    active -= 1
+            checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+                repository=task.repository,
+                pull_request=42 if task.task_id == "task-1" else 43,
+                tested_base_sha="a" * 40,
+                tested_tree_sha="c" * 40,
+                required_checks=("unit-tests",),
+                auditor_logins=("trusted-auditor",),
+            ))
+            return ExecutionOutcome(False, awaiting_review=True, checkpoint=checkpoint)
+
+        results = []
+        failures = []
+
+        def run_worker(owner):
+            try:
+                results.append(dispatch_once(
+                    store, executor, owner=owner, now=NOW, clock=lambda: NOW,
+                ))
+            except Exception as exc:  # noqa: BLE001 - assert worker isolation in test
+                failures.append(type(exc).__name__)
+
+        workers = (
+            Thread(target=run_worker, args=("worker-a",)),
+            Thread(target=run_worker, args=("worker-b",)),
+        )
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=8)
+
+        self.assertTrue(all(not worker.is_alive() for worker in workers))
+        self.assertFalse(failures)
+        self.assertEqual(peak_active, 2)
+        self.assertCountEqual(executed, ["task-1", "task-2"])
+        self.assertCountEqual([result.status for result in results], ["awaiting_review", "awaiting_review"])
+        self.assertTrue(all(task.status is TaskStatus.AWAITING_REVIEW for task in store.snapshot.tasks))
+        self.assertFalse(store.snapshot.claims)
 
     def test_dispatches_and_persists_success(self):
         store = MemoryStore(LedgerSnapshot((queued_task(),)))
