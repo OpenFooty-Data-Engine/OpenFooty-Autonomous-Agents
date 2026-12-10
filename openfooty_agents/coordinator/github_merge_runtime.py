@@ -481,11 +481,13 @@ def inspect_ruleset_merge_blockers(api: GitHubAPI, repository: str, base_branch:
     }
 
 
-def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None, *, evidence_api: GitHubAPI | None = None, review_api: GitHubAPI | None = None, merge_fallback_api: GitHubAPI | None = None) -> dict:
+def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None, *, evidence_api: GitHubAPI | None = None, review_api: GitHubAPI | None = None) -> dict:
     if execute and (not policy.enabled or policy.dry_run):
         raise RuntimeError("Execution refused: policy must explicitly set enabled=true and dry_run=false")
     effective = policy if execute else replace(policy, dry_run=True)
     reviewer_api = review_api or evidence_api or api
+    if execute and (evidence_api is None or evidence_api is api or reviewer_api is api):
+        raise RuntimeError("Execution refused: publisher evidence/review and dedicated merge identities must be separate")
     if execute:
         request_auditor_review(reviewer_api, repository, number, effective)
     evidence = collect_evidence(api, repository, number, effective, ledger_token=ledger_token, evidence_api=evidence_api)
@@ -526,26 +528,8 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
     try:
         merged, _ = api.request("PUT", f"{API}/repos/{owner}/{name}/pulls/{number}/merge", merge_payload)
     except RuntimeError as exc:
-        # The verified publisher credential is a safe fallback if the dedicated
-        # merge token lacks effective PR-write/bypass permission. The independent
-        # exact-head review and merge gate have already been revalidated.
-        if _is_github_forbidden_error(exc) and merge_fallback_api is not None:
-            try:
-                merged, _ = merge_fallback_api.request(
-                    "PUT", f"{API}/repos/{owner}/{name}/pulls/{number}/merge", merge_payload)
-            except Exception as fallback_exc:  # noqa: BLE001 - persist fixed categories only
-                merge_sha = "failed"
-                result.update(merged=False, merge_failed=True,
-                              failure=_safe_merge_failure(exc),
-                              fallback_failure=_safe_merge_failure(fallback_exc))
-            else:
-                result.update(merged=bool(merged.get("merged")), merge_sha=merged.get("sha"),
-                              merge_message=merged.get("message"), merge_credential_fallback=True,
-                              initial_merge_failure=_safe_merge_failure(exc))
-                merge_sha = merged.get("sha") or "none"
-        else:
-            merge_sha = "failed"
-            result.update(merged=False, merge_failed=True, failure=_safe_merge_failure(exc))
+        merge_sha = "failed"
+        result.update(merged=False, merge_failed=True, failure=_safe_merge_failure(exc))
     except Exception as exc:  # noqa: BLE001 - persist only a fixed failure category
         merge_sha = "failed"
         result.update(merged=False, merge_failed=True, failure=_safe_merge_failure(exc))
@@ -584,7 +568,7 @@ def main(argv: list[str] | None = None) -> int:
         result = execute_gate(
             api, args.repository, args.pr, policy, args.execute,
             ledger_token=ledger_token, evidence_api=evidence_api,
-            review_api=evidence_api, merge_fallback_api=evidence_api,
+            review_api=evidence_api,
         )
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0 if not args.execute or result["merged"] or not result["decision"]["decision"]["should_merge"] else 1
