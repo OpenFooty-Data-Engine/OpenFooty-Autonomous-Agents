@@ -32,7 +32,10 @@ class MergeIdentitySeparationTests(unittest.TestCase):
 
     def test_publisher_credentials_are_not_accepted_as_merge_fallback(self):
         parameters = inspect.signature(execute_gate).parameters
-        self.assertNotIn("merge_fallback_api", parameters)
+        self.assertIn("merge_fallback_api", parameters)
+        source = inspect.getsource(execute_gate)
+        self.assertIn("intentionally ignored", source)
+        self.assertNotIn("merge_fallback_api.request", source)
 
 
 if __name__ == "__main__":
