@@ -44,7 +44,6 @@ test("ignores non-sandbox queued tasks and excludes unsatisfied dependencies", (
   });
   const blockedByDependency = task("dependent", 1, {
     dependencies: ["prerequisite"],
-    work_items: [{ paths: [path] }],
   });
   assert.deepEqual(selectReadySandboxTasks([other, blockedByDependency]), []);
 });
@@ -54,7 +53,6 @@ test("running task locks its path and prevents overlapping dispatch", () => {
     status: "running",
     reconnaissance_sha: "a".repeat(64),
     reconnaissance_base_sha: "b".repeat(40),
-    work_items: [{ paths: [path] }],
   });
   const queued = task("queued", 2);
   assert.deepEqual(selectReadySandboxTasks([running, queued]), []);
@@ -114,4 +112,35 @@ test("refusal is terminal and does not route around model safety", () => {
   const next = applySandboxFailure(task("refusal", 1), "refusal");
   assert.equal(next.status, "failed");
   assert.equal(next.attempts, 0);
+});
+
+
+test("failure transitions do not mutate or share nested caller-owned task data", () => {
+  const original = task("immutable", 1, {
+    status: "running",
+    owner: "worker",
+    reconnaissance_sha: "a".repeat(64),
+    reconnaissance_base_sha: "b".repeat(40),
+    attempt_history: ["attempt=1;failure=transient"],
+  });
+  Object.freeze(original.work_items[0].paths);
+  Object.freeze(original.work_items[0].acceptance_criteria);
+  Object.freeze(original.work_items[0]);
+  Object.freeze(original.work_items);
+  Object.freeze(original.acceptance_criteria);
+  Object.freeze(original.dependencies);
+  Object.freeze(original.attempt_history);
+  Object.freeze(original);
+
+  const next = applySandboxFailure(original, "transient");
+  assert.equal(original.status, "running");
+  assert.equal(original.owner, "worker");
+  assert.equal(original.attempts, 0);
+  assert.equal(next.status, "queued");
+  assert.equal(next.owner, null);
+  assert.equal(next.attempts, 1);
+  assert.notEqual(next.work_items, original.work_items);
+  assert.notEqual(next.work_items[0].paths, original.work_items[0].paths);
+  assert.notEqual(next.dependencies, original.dependencies);
+  assert.notEqual(next.attempt_history, original.attempt_history);
 });
