@@ -1296,7 +1296,7 @@ def _run_guarded_merge_reconciliation(
     policy_path: Path,
     review_token: str = "",
     secondary_review_token: str = "",
-    publisher_api: GitHubAPI | None = None,
+    publisher_api: PublisherGitHubAPI | None = None,
 ) -> list[dict[str, Any]]:
     """Audit PRs independently, then run the exact-head guarded merge gate."""
     if not target_token.strip():
@@ -1334,13 +1334,14 @@ def _run_guarded_merge_reconciliation(
         expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
         governor=governor,
     )
-    if isinstance(review_api, PublisherGitHubAPI):
-        try:
-            verified_login = review_api.verify_identity()
-            os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = verified_login
-        except Exception:
-            _persist_github_cooldown_state(cooldown_store, governor)
-            raise
+    if not isinstance(review_api, PublisherGitHubAPI):
+        raise RuntimeError("Publisher evidence client must enforce verified publisher identity and rate-limit-only failover")
+    try:
+        verified_login = review_api.active_login or review_api.verify_identity()
+        os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = verified_login
+    except Exception:
+        _persist_github_cooldown_state(cooldown_store, governor)
+        raise
     try:
         snapshot = store.load().snapshot
     except Exception as exc:  # noqa: BLE001 - report only fixed API failure class
