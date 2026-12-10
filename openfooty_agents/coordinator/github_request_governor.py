@@ -300,8 +300,6 @@ def restore_cooldowns(state_store, governor: GitHubRequestGovernor) -> str:
         return "loaded"
     except ValueError:
         return "unsupported_state_schema"
-    except ValueError:
-        return "unsupported_state_schema"
     except Exception as exc:  # noqa: BLE001 - expose only a fixed exception category
         return f"failed_{type(exc).__name__}"
 
@@ -343,5 +341,7 @@ def persist_cooldown_state(state_store, governor: GitHubRequestGovernor) -> str:
                 existing = _validated_cooldown_document(document)
                 merged = merge_deadlines(document)
         return "conflict_after_bounded_retries"
+    except ValueError:
+        return "unsupported_state_schema"
     except Exception as exc:  # noqa: BLE001 - expose only a fixed exception category
         return f"failed_{type(exc).__name__}"
