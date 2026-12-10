@@ -44,6 +44,41 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         governor.reserve("primary")
         self.assertEqual(governor.snapshot()["rate_limit_events"], 1)
 
+    def test_cooldowns_restore_across_new_workflow_cycles(self):
+        now = [1000.0]
+        first_cycle = GitHubRequestGovernor(clock=lambda: now[0])
+        first_cycle.record_rate_limit("jacksonader003-ship-it", {
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": "1300",
+        })
+        persisted = first_cycle.cooldown_snapshot()
+
+        next_cycle = GitHubRequestGovernor(clock=lambda: now[0])
+        next_cycle.load_cooldowns(persisted)
+        with self.assertRaisesRegex(RuntimeError, "cooldown_active"):
+            next_cycle.reserve("jacksonader003-ship-it")
+        next_cycle.reserve("Cyber-Ghorst")
+
+        now[0] = 1301.0
+        recovered_cycle = GitHubRequestGovernor(clock=lambda: now[0])
+        recovered_cycle.load_cooldowns(persisted)
+        recovered_cycle.reserve("jacksonader003-ship-it")
+
+    def test_expired_and_malformed_persisted_cooldowns_are_ignored(self):
+        now = [1000.0]
+        governor = GitHubRequestGovernor(clock=lambda: now[0])
+        governor.load_cooldowns({
+            "expired": 999.0,
+            "valid": 1100.0,
+            "bad": "later",
+            "": 1200.0,
+            "bool": True,
+        })
+        self.assertEqual(governor.cooldown_snapshot(), {"valid": 1100.0})
+        governor.reserve("expired")
+        with self.assertRaisesRegex(RuntimeError, "cooldown_active"):
+            governor.reserve("valid")
+
     def test_retry_after_is_honoured_and_bounded(self):
         now = [1000.0]
         governor = GitHubRequestGovernor(clock=lambda: now[0])
