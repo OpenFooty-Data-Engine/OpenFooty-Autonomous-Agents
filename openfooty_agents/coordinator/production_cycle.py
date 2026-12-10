@@ -138,13 +138,7 @@ def load_review_queue_with_retry(store, eligible_open_prs, *, max_attempts: int 
     candidates = ()
     for attempt in range(max_attempts):
         snapshot = store.load().snapshot
-        try:
-        snapshot, candidates = load_review_queue_with_retry(store, eligible_open_prs)
-    except Exception as exc:  # noqa: BLE001 - keep ledger failures fail-closed
-        decisions = [{"review_intake": item} for item in intake]
-        decisions.append({"status": "blocked", "reason": f"review_queue_read_{type(exc).__name__}"})
-        _persist_github_cooldown_state(cooldown_store, governor)
-        return decisions
+        candidates = select_merge_reconciliation_candidates(snapshot.tasks, eligible_open_prs)
         if candidates or not eligible_open_prs or attempt + 1 >= max_attempts:
             break
         time.sleep(delay_seconds * (attempt + 1))
@@ -1387,7 +1381,13 @@ def _run_guarded_merge_reconciliation(
         and isinstance(item.get("pull_request"), int)
         and not isinstance(item.get("pull_request"), bool)
     }
-    candidates = select_merge_reconciliation_candidates(snapshot.tasks, eligible_open_prs)
+    try:
+        snapshot, candidates = load_review_queue_with_retry(store, eligible_open_prs)
+    except Exception as exc:  # noqa: BLE001 - keep ledger failures fail-closed
+        decisions = [{"review_intake": item} for item in intake]
+        decisions.append({"status": "blocked", "reason": f"review_queue_read_{type(exc).__name__}"})
+        _persist_github_cooldown_state(cooldown_store, governor)
+        return decisions
     decisions: list[dict[str, Any]] = [{"review_intake": item} for item in intake]
     decisions.append({
         "status": "review_queue_scan",
