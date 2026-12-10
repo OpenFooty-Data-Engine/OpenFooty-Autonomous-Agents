@@ -1458,18 +1458,31 @@ def main(argv: list[str] | None = None) -> int:
         merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
         auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
         publisher_token = os.environ.get("TARGET_REPOSITORY_PUBLISHER_TOKEN", "").strip()
+        secondary_publisher_token = os.environ.get("CYBER_GHORST_PUBLISHER_TOKEN", "").strip()
         if not ledger_token or not merge_token or not publisher_token:
             print(json.dumps({"ok": False, "error": "central_ledger_merge_and_publisher_credentials_required"}))
             return 2
         configured = [ledger_token, merge_token, publisher_token]
+        if secondary_publisher_token:
+            configured.append(secondary_publisher_token)
         if auditor_token:
             configured.append(auditor_token)
         if len(configured) != len(set(configured)):
             print(json.dumps({"ok": False, "error": "ledger_merge_publisher_and_optional_auditor_credentials_must_be_distinct"}))
             return 2
         try:
-            publisher_profile = GitHubAPI(publisher_token).get("/user")
-            publisher_login = (publisher_profile or {}).get("login", "").strip()
+            publisher_api = (
+                PublisherGitHubAPI(
+                    publisher_token, secondary_publisher_token,
+                    expected_primary_login=os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "jacksonader003-ship-it"),
+                    expected_secondary_login=os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "Cyber-Ghorst"),
+                ) if secondary_publisher_token else None
+            )
+            if publisher_api is not None:
+                publisher_login = publisher_api.verify_identity()
+            else:
+                publisher_profile = GitHubAPI(publisher_token).get("/user")
+                publisher_login = (publisher_profile or {}).get("login", "").strip()
             if not publisher_login:
                 print(json.dumps({"ok": False, "error": "publisher_credential_identity_unavailable"}))
                 return 2
@@ -1482,6 +1495,7 @@ def main(argv: list[str] | None = None) -> int:
             decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=ledger_token, target_token=merge_token,
                 auditor_token=auditor_token, review_token=publisher_token,
+                secondary_review_token=secondary_publisher_token, publisher_api=publisher_api,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
             print(json.dumps({
