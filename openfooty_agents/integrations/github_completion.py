@@ -156,12 +156,24 @@ class GitHubCompletionEvidenceReader:
 
         commit = self._request(f"{prefix}/git/commits/{head}")
         tree_sha = ((commit.get("tree") or {}).get("sha"))
-        parents = commit.get("parents") or []
-        parent_shas = [parent.get("sha") for parent in parents if isinstance(parent, dict)]
         if not isinstance(tree_sha, str) or not _SHA.fullmatch(tree_sha):
             raise CompletionReadError("GitHub PR commit omitted its tree SHA")
-        if parent_shas != [tested_base_sha]:
-            raise StaleReviewCheckpointError("PR commit parent does not match the tested base commit")
+
+        # A PR may contain multiple commits, so the final head's immediate
+        # parent is not necessarily the tested base. GitHub's compare endpoint
+        # proves that the checkpoint base is the exact merge-base ancestor of
+        # the immutable head, without assuming a one-commit PR.
+        comparison = self._request(
+            f"{prefix}/compare/{tested_base_sha}...{head}",
+        )
+        merge_base_sha = (
+            (comparison.get("merge_base_commit") or {}).get("sha")
+            if isinstance(comparison, dict) else None
+        )
+        if merge_base_sha != tested_base_sha or comparison.get("status") != "ahead":
+            raise StaleReviewCheckpointError(
+                "PR head is not ahead of the exact tested base commit",
+            )
 
         checks_payload = self._request(f"{prefix}/commits/{head}/check-runs?per_page=100")
         if not isinstance(checks_payload, dict) or not isinstance(checks_payload.get("check_runs"), list):

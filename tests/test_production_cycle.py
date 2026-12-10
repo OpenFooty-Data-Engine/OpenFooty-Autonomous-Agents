@@ -654,6 +654,105 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(repeated[0]["status"], "already_registered")
         self.assertEqual(store.saves, 1)
 
+    def test_review_only_intake_registers_merged_pr_from_immutable_head_parent(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+        from openfooty_agents.coordinator.review import (
+            ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
+        )
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        head, tested_base, live_base, tree = "d" * 40, "b" * 40, "e" * 40, "c" * 40
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot(())
+                self.saves = 0
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.saves += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha="new-ledger-blob")
+
+        class API:
+            def pages(self, path):
+                if path.endswith("/pulls?state=all&base=main&per_page=100"):
+                    return [{"number": 226}]
+                if path.endswith("/pulls/226/commits?per_page=100"):
+                    return [
+                        {"sha": "a" * 40, "parents": [{"sha": tested_base}]},
+                        {"sha": head, "parents": [{"sha": "a" * 40}]},
+                    ]
+                if path.endswith("/pulls/226/files?per_page=100"):
+                    return [{"filename": ".github/workflows/example.yml"}]
+                return []
+            def get(self, path):
+                if path.endswith("/pulls/226"):
+                    return {
+                        "state": "closed", "draft": False, "merged": True, "mergeable": None,
+                        "base": {"ref": "main", "sha": live_base},
+                        "head": {"sha": head, "repo": {"full_name": repository}},
+                    }
+                if path.endswith(f"/commits/{head}"):
+                    return {"commit": {"tree": {"sha": tree}}}
+                if "/actions/runs?" in path:
+                    return {"workflow_runs": [{
+                        "head_sha": head, "event": "pull_request",
+                        # GitHub omits pull_requests metadata for this already-merged PR.
+                        "pull_requests": [],
+                    }]}
+                if path.endswith("/check-runs?per_page=100"):
+                    return {"total_count": 2, "check_runs": [
+                        {"name": "unit-tests", "head_sha": head,
+                         "status": "completed", "conclusion": "success"},
+                        {"name": "offline-runtime-acceptance", "head_sha": head,
+                         "status": "completed", "conclusion": "success"},
+                    ]}
+                raise AssertionError(f"Unexpected API path: {path}")
+            def request(self, *args, **kwargs):
+                raise AssertionError("Review-only intake must never update a PR branch")
+
+        old_checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=repository, pull_request=226,
+            tested_base_sha=tested_base, tested_tree_sha=tree,
+            required_checks=("unit-tests", "offline-runtime-acceptance"),
+            auditor_logins=("CyGhJa002",),
+        ))
+        blocked = Task(
+            task_id="external-pr-review-openfooty-autonomous-agents-226",
+            repository=repository, title="Historical review record for PR #226",
+            priority=1,
+            work_items=(WorkItem(
+                item_id="review-pr-226", title="Review PR #226",
+                paths=(".github/workflows/example.yml",),
+                acceptance_criteria=("Review exact evidence",),
+            ),),
+            acceptance_criteria=("Review-only ledger record",),
+            status=TaskStatus.BLOCKED, checkpoint=old_checkpoint,
+            role="evidence_review", max_attempts=1,
+        )
+        store = Store()
+        store.snapshot = LedgerSnapshot((blocked,))
+        results = _register_external_review_candidates(
+            store, API(), Path("config/merge_policy.json"),
+            include_merged=True, allow_branch_update=False,
+        )
+        self.assertEqual(results[0]["status"], "registered_for_independent_review")
+        self.assertEqual(store.saves, 1)
+        self.assertEqual(len(store.snapshot.tasks), 2)
+        self.assertEqual(store.snapshot.tasks[0], blocked)
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
+        task = store.snapshot.tasks[1]
+        self.assertEqual(task.status, TaskStatus.AWAITING_REVIEW)
+        self.assertNotEqual(task.task_id, blocked.task_id)
+        checkpoint = decode_review_checkpoint(task.checkpoint)
+        self.assertEqual(checkpoint.pull_request, 226)
+        self.assertEqual(checkpoint.tested_base_sha, tested_base)
+        self.assertNotEqual(checkpoint.tested_base_sha, live_base)
+        self.assertEqual(checkpoint.tested_tree_sha, tree)
+
     def test_external_pr_review_intake_keeps_untrusted_reconcile_checks_blocking(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
@@ -914,10 +1013,13 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
                 "OPENFOOTY_RUNTIME_POLICY_JSON": raw_policy,
             }, clear=True),
             patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore") as store,
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as review_api,
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates") as intake,
             patch("openfooty_agents.coordinator.production_cycle.GitHubCompletionEvidenceReader") as reader,
             patch("openfooty_agents.coordinator.production_cycle.reconcile_review_once") as reconcile,
             redirect_stdout(output),
         ):
+            intake.return_value = [{"pull_request": 226, "status": "registered_for_independent_review"}]
             reconcile.return_value.completed_task_ids = ()
             reconcile.return_value.pending_task_ids = ()
             reconcile.return_value.blocked_task_ids = ()
@@ -926,6 +1028,10 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         store.assert_called_once_with(token="ledger-token")
+        review_api.assert_called_once_with("read-token")
+        intake.assert_called_once()
+        self.assertTrue(intake.call_args.kwargs["include_merged"])
+        self.assertFalse(intake.call_args.kwargs["allow_branch_update"])
         reader.assert_called_once_with("read-token")
         kwargs = reconcile.call_args.kwargs
         control_plane = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
@@ -933,6 +1039,7 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
         self.assertEqual(kwargs["repositories"], expected_scope)
         result = json.loads(output.getvalue())
         self.assertEqual(result["repositories_scanned"], list(expected_scope))
+        self.assertEqual(result["intake"], intake.return_value)
         self.assertEqual(result["repair_tasks_queued"], ["repair-123"])
         self.assertFalse(result["provider_calls_made"])
         self.assertFalse(result["task_execution_started"])
@@ -1133,6 +1240,26 @@ class ExternalReviewLedgerGenerationTests(unittest.TestCase):
         self.assertFalse(changed_again)
         self.assertEqual(first.tasks, (blocked,))
         self.assertEqual(second.tasks, (blocked,))
+
+    def test_same_checkpoint_after_blocked_history_gets_one_fresh_generation(self):
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        blocked = self._task(self._checkpoint("a" * 40, "b" * 40), status=TaskStatus.BLOCKED)
+        candidate = self._task(blocked.checkpoint)
+        first, changed = _append_external_review_candidate(
+            LedgerSnapshot((blocked,)), candidate,
+        )
+        second, changed_again = _append_external_review_candidate(first, candidate)
+
+        self.assertTrue(changed)
+        self.assertFalse(changed_again)
+        self.assertEqual(len(second.tasks), 2)
+        self.assertEqual(second.tasks[0], blocked)
+        self.assertEqual(second.tasks[0].status, TaskStatus.BLOCKED)
+        self.assertNotEqual(second.tasks[1].task_id, blocked.task_id)
+        self.assertEqual(second.tasks[1].checkpoint, blocked.checkpoint)
+        self.assertEqual(second.tasks[1].status, TaskStatus.AWAITING_REVIEW)
 
 
 if __name__ == "__main__":
