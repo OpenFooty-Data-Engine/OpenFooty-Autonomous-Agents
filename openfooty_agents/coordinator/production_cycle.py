@@ -189,6 +189,16 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
     return payload
 
 
+def require_sandbox_only_policy(policy: dict[str, Any]) -> dict[str, Any]:
+    """Fail closed unless production execution is explicitly sandbox-only."""
+    repositories = policy.get("repositories") if isinstance(policy, dict) else None
+    if not isinstance(repositories, dict) or set(repositories) != {SANDBOX_PROFILE.repository}:
+        raise RuntimeConfigurationError(
+            "Production execution is restricted to the sandbox repository",
+        )
+    return policy
+
+
 def _git_checkout(repository: str, token: str, destination: Path) -> str:
     if repository not in ALLOWED_REPOSITORIES:
         raise RepositoryCheckoutError("Target repository is outside the approved allowlist")
@@ -1699,9 +1709,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"ok": False, "error": "ledger_read_and_runtime_policy_required"}))
             return 2
         try:
-            policy = load_runtime_policy(policy_raw)
-            if SANDBOX_PROFILE.repository not in policy["repositories"]:
-                raise RuntimeConfigurationError("Sandbox repository is not enabled by runtime policy")
+            policy = require_sandbox_only_policy(load_runtime_policy(policy_raw))
             store = GitHubContentsLedgerStore(token=ledger_token)
             evidence_reader = GitHubCompletionEvidenceReader(read_token)
             result = reconcile_review_once(
@@ -1819,6 +1827,7 @@ def main(argv: list[str] | None = None) -> int:
         # The publisher identity must be known before audit exclusions are
         # computed. Never let a merge token stand in for the executor identity.
         _configure_publisher_identity(publisher_token, secondary_publisher_token)
+        runtime_policy = require_sandbox_only_policy(load_runtime_policy(policy_raw))
         store = GitHubContentsLedgerStore(token=github_token)
         evidence_reader = GitHubCompletionEvidenceReader(read_token)
         reconnaissance_reports: dict[str, Any] = {}
@@ -1841,7 +1850,7 @@ def main(argv: list[str] | None = None) -> int:
                 owner=owner, now=datetime.now(timezone.utc),
                 lease_seconds=1800, heartbeat_interval_seconds=300,
                 repair_only=review_repairs_only,
-                review_repositories=(tuple(sorted(load_runtime_policy(policy_raw)["repositories"])) if review_repairs_only else None),
+                review_repositories=(tuple(sorted(runtime_policy["repositories"])) if review_repairs_only else None),
             )
             # Repair-only cycles must not intake, audit, or merge unrelated PRs.
             # Normal merge reconciliation remains in the standard coordinator cycle.
