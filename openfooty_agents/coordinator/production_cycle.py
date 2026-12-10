@@ -1468,9 +1468,18 @@ def _run_guarded_merge_reconciliation(
                 publisher_logins=publisher_logins,
             ):
                 audit_result = {"status": "existing_exact_head_approval_only", "decision": "approved"}
+            elif allow_merge:
+                # Merge reconciliation is deliberately read-only with respect to
+                # independent reviews. It must never launch a second model review:
+                # the review-only dispatcher owns that operation. Without a fresh
+                # exact-head approval, leave the PR pending for that dispatcher.
+                audit_result = {
+                    "status": "waiting_for_exact_head_auditor_approval",
+                    "decision": "pending",
+                }
             elif auditor_api is not None:
-                # Independent review is a separate responsibility from unattended
-                # merging. It must run even when merge execution is disabled/dry-run.
+                # Review-only dispatch owns new independent reviews. It must run
+                # regardless of merge policy because this mode never merges.
                 audit_result = audit_and_submit_review(
                     review_api, auditor_api, checkpoint.repository, checkpoint.pull_request,
                     policy, expected_auditor_login=expected_auditor,
@@ -1484,6 +1493,15 @@ def _run_guarded_merge_reconciliation(
                     "task_id": task.task_id, "repository": checkpoint.repository,
                     "pull_request": checkpoint.pull_request, "status": "blocked",
                     "reason": "auditor_credential_unavailable", "merged": False,
+                    "autonomous_review": audit_result,
+                })
+                continue
+            if audit_result.get("decision") == "pending":
+                decisions.append({
+                    "task_id": task.task_id, "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "waiting_for_exact_head_auditor_approval",
+                    "merged": False, "merge_attempted": False,
                     "autonomous_review": audit_result,
                 })
                 continue
