@@ -1489,6 +1489,37 @@ if __name__ == "__main__":
 
 
 
+
+class ReconciliationCooldownFailureTests(unittest.TestCase):
+    def test_intake_failure_is_reported_and_cooldowns_are_persisted(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class Store:
+            def load(self):
+                return SimpleNamespace(snapshot=SimpleNamespace(tasks=()))
+
+        publisher = make_verified_publisher_api()
+        with patch(
+            "openfooty_agents.coordinator.production_cycle._register_external_review_candidates",
+            side_effect=RuntimeError("github_api_http_429_rate_limited"),
+        ):
+            result = _run_guarded_merge_reconciliation(
+                Store(),
+                ledger_token="ledger-token",
+                target_token="merge-token",
+                auditor_token="auditor-token",
+                review_token="publisher-token",
+                secondary_review_token="secondary-publisher-token",
+                policy_path=Path("config/merge_policy.json"),
+                publisher_api=publisher,
+            )
+
+        self.assertEqual(result[0]["status"], "blocked")
+        self.assertEqual(result[0]["reason"], "reconciliation_intake_RuntimeError")
+        self.assertEqual(result[0]["cooldown_state"], "skipped_no_state_store")
+
+
 class SafePatchAgentValueErrorTests(unittest.TestCase):
     def test_known_role_provider_configuration_error_has_specific_safe_category(self):
         from openfooty_agents.coordinator.production_cycle import _safe_patch_agent_value_error
