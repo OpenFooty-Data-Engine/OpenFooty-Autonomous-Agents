@@ -1613,6 +1613,7 @@ def main(argv: list[str] | None = None) -> int:
                 item.get("status") == "blocked"
                 or item.get("status") in {
                     "registration_blocked", "repository_intake_blocked",
+                    "changes_requested_waiting_for_repair",
                 }
                 or (
                     isinstance(item.get("review_intake"), dict)
