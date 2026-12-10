@@ -185,14 +185,14 @@ class PublisherGitHubAPI(GitHubAPI):
         os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = login
         self.fallback_used = True
 
-    def request(self, method: str, url: str, payload: dict | None = None):
+    def request(self, method: str, url: str, payload: dict | None = None, *, fresh: bool = False):
         try:
-            return super().request(method, url, payload)
+            return super().request(method, url, payload, fresh=fresh)
         except RuntimeError as exc:
             if not self._is_rate_limit_error(exc) or self.fallback_used or not self.secondary_token:
                 raise
             self._activate_secondary()
-            return super().request(method, url, payload)
+            return super().request(method, url, payload, fresh=fresh)
 
     def verify_identity(self) -> str:
         profile = self.get("/user", fresh=True)
@@ -229,7 +229,7 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     # A fresh pass is used immediately before merging. Clear any same-cycle
     # reads before collecting the complete evidence set again.
     reader = evidence_api or api
-    if fresh and isinstance(reader, GitHubAPI):
+    if fresh and getattr(reader, "governor", None) is not None:
         reader.governor.invalidate()
     # Read PR/check/review evidence with the publisher credential; reserve the
     # dedicated merge credential for the final merge request only.
