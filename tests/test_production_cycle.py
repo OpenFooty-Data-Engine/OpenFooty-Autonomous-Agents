@@ -394,8 +394,6 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
              patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate, \
              patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}):
             publisher_api = make_verified_publisher_api()
-            patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}),
-        ):
             api.return_value.get.return_value = {"state": "open", "merged": False, "draft": False, "base": {"ref": "main"}}
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
