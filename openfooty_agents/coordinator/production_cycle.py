@@ -863,7 +863,7 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                         head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
                         if head_repository == repository and pr.get("mergeable") is True:
                             api.request(
-                                "POST", f"{API}{prefix}/pulls/{number}/update-branch",
+                                "PUT", f"{API}{prefix}/pulls/{number}/update-branch",
                                 {"expected_head_sha": head},
                             )
                             results.append({
@@ -914,7 +914,7 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                         head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
                         if stale_base_run and head_repository == repository and pr.get("mergeable") is True:
                             api.request(
-                                "POST", f"{API}{prefix}/pulls/{number}/update-branch",
+                                "PUT", f"{API}{prefix}/pulls/{number}/update-branch",
                                 {"expected_head_sha": head},
                             )
                             results.append({
