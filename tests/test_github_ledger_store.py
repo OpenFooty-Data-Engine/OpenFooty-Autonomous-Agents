@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import time
 import unittest
 from email.message import Message
@@ -93,7 +94,7 @@ class GitHubContentsLedgerStoreTests(unittest.TestCase):
     def test_load_json_document_decodes_auxiliary_state_and_blob_sha(self):
         document = {"version": 1, "cooldowns": {"publisher": 1234.0}}
         encoded = base64.b64encode(
-            __import__("json").dumps(document).encode()
+            json.dumps(document).encode()
         ).decode()
         store = GitHubContentsLedgerStore(token="test-token", path="state/github-api-cooldowns.json")
         with patch.object(store, "_request", return_value={
