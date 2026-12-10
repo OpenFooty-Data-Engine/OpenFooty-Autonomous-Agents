@@ -667,7 +667,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         class API:
             def pages(self, path):
-                if path.endswith("/pulls?state=open&base=main&per_page=100"):
+                if path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 if path.endswith("/pulls/155/files?per_page=100"):
                     return [{"filename": ".github/workflows/example.yml"}]
@@ -720,6 +720,49 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         )
         self.assertEqual(repeated[0]["status"], "already_registered")
         self.assertEqual(store.saves, 1)
+
+    def test_external_pr_intake_reports_drafts_and_non_main_dependencies(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+
+        class Store:
+            def load(self):
+                return SimpleNamespace(snapshot=LedgerSnapshot(()), blob_sha="ledger-blob")
+
+        class API:
+            def pages(self, path):
+                if path.endswith("/pulls?state=open&per_page=100"):
+                    return [{"number": 338}, {"number": 371}]
+                return []
+
+            def get(self, path):
+                if path.endswith("/pulls/338"):
+                    return {
+                        "state": "open", "draft": True, "merged": False,
+                        "base": {"ref": "main", "sha": "a" * 40},
+                        "head": {"sha": "b" * 40},
+                    }
+                if path.endswith("/pulls/371"):
+                    return {
+                        "state": "open", "draft": False, "merged": False,
+                        "base": {"ref": "feat/dependency", "sha": "a" * 40},
+                        "head": {"sha": "c" * 40},
+                    }
+                raise AssertionError(path)
+
+        results = _register_external_review_candidates(
+            Store(), API(), Path("config/merge_policy.json"),
+        )
+        self.assertEqual(
+            [(item["pull_request"], item["status"]) for item in results],
+            [
+                (338, "draft_not_reviewable"),
+                (371, "waiting_for_allowed_base_branch"),
+            ],
+        )
+        self.assertEqual(results[1]["base_branch"], "feat/dependency")
 
     def test_external_pr_intake_closes_pr_only_when_all_changed_blobs_match_current_main(self):
         from types import SimpleNamespace
