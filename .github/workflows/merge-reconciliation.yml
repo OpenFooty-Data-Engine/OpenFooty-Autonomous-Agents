@@ -1,4 +1,4 @@
-name: Automatic PR review and merge reconciliation
+name: Automatic PR review and guarded merge reconciliation
 
 on:
   workflow_dispatch:
@@ -74,9 +74,9 @@ jobs:
               raise SystemExit("Independent auditor credential identity mismatch; expected CyGhJa002")
           print("Independent auditor identity verified: " + login)
           PY
-      # Review submission is deliberately separate from unattended merging.
-      # The owner performs the final manual review and merge after CI passes.
-      - name: Submit independent reviews for eligible open PRs (never merge)
+      # Submit independent reviews, then run the guarded exact-evidence merge gate.
+      # The merge engine remains fail-closed and re-fetches all evidence before merging.
+      - name: Reconcile independent reviews and execute eligible guarded merges)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENFOOTY_MERGE_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN }}
@@ -94,4 +94,4 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
           CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
-        run: python -m openfooty_agents.coordinator.production_cycle --review-open-prs-only
+        run: python -m openfooty_agents.coordinator.production_cycle --reconcile-merges-only
