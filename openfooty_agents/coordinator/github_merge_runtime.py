@@ -18,7 +18,7 @@ from openfooty_agents.coordinator.merge_gate import (
 )
 from openfooty_agents.coordinator.review import decode_review_checkpoint
 from openfooty_agents.coordinator.scheduler import TaskStatus
-from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, persist_cooldown_state
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, persist_cooldown_state, restore_cooldowns
 from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
 API = "https://api.github.com"
 GRAPHQL = "https://api.github.com/graphql"
@@ -582,16 +582,12 @@ def main(argv: list[str] | None = None) -> int:
             token=ledger_token, path="state/github-api-cooldowns.json",
             governor=governor, identity_label="ledger",
         )
-        cooldown_state_load = "loaded"
-        try:
-            cooldown_document, _ = cooldown_store.load_json_document()
-            if cooldown_document and cooldown_document.get("version") not in (None, 1):
-                cooldown_state_load = "unsupported_state_version"
-            else:
-                governor.load_cooldowns(cooldown_document.get("cooldowns", {}))
-        except Exception as exc:
-            # A later ledger read will fail closed if the ledger itself is unavailable.
-            cooldown_state_load = f"failed_{type(exc).__name__}"
+        cooldown_state_load = restore_cooldowns(cooldown_store, governor)
+        if cooldown_state_load != "loaded":
+            # Do not probe publisher, auditor, or merge identities without the
+            # persisted cooldown state that prevents repeated exhausted-account calls.
+            cooldown_store = None
+            raise RuntimeError("github_cooldown_state_unavailable")
         evidence_api = PublisherGitHubAPI(
             publisher_token, secondary_publisher_token,
             expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
