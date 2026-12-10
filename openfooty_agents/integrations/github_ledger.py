@@ -134,7 +134,7 @@ class GitHubContentsLedgerStore:
                     body = exc.read(2048).decode("utf-8", errors="replace").lower()
                 except (OSError, AttributeError):
                     pass
-                rate_limited = exc.code == 429 or bool(retry_header) or remaining == "0" or (
+                rate_limited = exc.code == 429 or remaining == "0" or (
                     "secondary rate limit" in body or "rate limit exceeded" in body
                 )
                 if rate_limited:
