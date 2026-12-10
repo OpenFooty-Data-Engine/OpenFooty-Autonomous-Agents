@@ -48,7 +48,7 @@ from openfooty_agents.providers.code_patch_agent import (
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.coordinator.github_merge_runtime import API, GitHubAPI, PublisherGitHubAPI, execute_gate, load_policy as load_merge_policy
-from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, persist_cooldown_state
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, persist_cooldown_state, restore_cooldowns
 from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review
 from openfooty_agents.recon.scanner import scan_repository
 
@@ -1281,20 +1281,6 @@ def _configure_publisher_identity(publisher_token: str, secondary_publisher_toke
     return login
 
 
-def _load_github_cooldown_state(state_store, governor) -> str:
-    """Restore cooldowns or return a fixed fail-closed diagnostic."""
-    if state_store is None:
-        return "skipped_no_state_store"
-    try:
-        document, _ = state_store.load_json_document()
-        if document and document.get("version") not in (None, 1):
-            return "unsupported_state_version"
-        governor.load_cooldowns(document.get("cooldowns", {}))
-        return "loaded"
-    except Exception as exc:  # noqa: BLE001 - expose only a fixed exception category
-        return f"failed_{type(exc).__name__}"
-
-
 def _persist_github_cooldown_state(state_store, governor) -> str:
     """Compatibility wrapper for the shared cooldown persistence helper."""
     return persist_cooldown_state(state_store, governor)
@@ -1329,7 +1315,7 @@ def _run_guarded_merge_reconciliation(
         ) if isinstance(store, GitHubContentsLedgerStore) else None
     )
     cooldown_state_load = (
-        _load_github_cooldown_state(cooldown_store, governor)
+        restore_cooldowns(cooldown_store, governor)
         if cooldown_store is not None else "skipped_non_github_ledger_store"
     )
     if cooldown_state_load not in ("loaded", "skipped_non_github_ledger_store"):
