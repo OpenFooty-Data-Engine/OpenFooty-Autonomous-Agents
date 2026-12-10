@@ -70,7 +70,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
 
     def test_mock_rejects_out_of_order_and_excess_requests(self):
         state = MockState()
-        status, result, phase = state.response(self.payload(1), self.headers())
+        status, result, phase = state.response(self.payload(2), self.headers())
         self.assertEqual(status, 400)
         self.assertEqual(phase, "rejected")
         self.assertEqual(result["error"]["message"], "mock_request_sequence_invalid")
@@ -79,7 +79,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         for count in range(3):
             status, _, phase = state.response(self.payload(count), self.headers())
             self.assertEqual(status, 200)
-        status, result, phase = state.response(self.payload(3), self.headers())
+        status, result, phase = state.response(self.payload(0), self.headers())
         self.assertEqual(status, 400)
         self.assertEqual(phase, "rejected")
         self.assertEqual(result["error"]["message"], "mock_request_sequence_invalid")
