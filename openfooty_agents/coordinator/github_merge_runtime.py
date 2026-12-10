@@ -9,7 +9,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
     evaluate_merge, serialize_merge_audit,
@@ -116,6 +116,38 @@ def load_policy(path: str, repository: str) -> MergePolicy:
         high_risk_prefixes=tuple(raw.get("high_risk_prefixes", [])),
         merge_method=raw.get("merge_method", "squash"))
 
+_CONTROL_PLANE_RECONCILIATION_WORKFLOWS = {
+    ".github/workflows/auditor-review-reconciliation.yml",
+    ".github/workflows/merge-reconciliation.yml",
+}
+
+
+def _is_control_plane_reconciliation_check(reader, prefix: str, check: dict) -> bool:
+    """Exclude only trusted self-reconciliation checks from merge prerequisites.
+
+    The complete raw check inventory is still retained for completeness checks.
+    Unknown checks named "reconcile" remain blocking; only a GitHub run whose
+    repository path and workflow file match this explicit allowlist is excluded.
+    """
+    if check.get("name") != "reconcile":
+        return False
+    details_url = check.get("details_url", "")
+    if not isinstance(details_url, str):
+        return False
+    parsed = urlparse(details_url)
+    if parsed.scheme != "https" or parsed.netloc != "github.com":
+        return False
+    browser_repo_path = "/" + "/".join(prefix.split("/")[2:])
+    expected_prefix = browser_repo_path + "/actions/runs/"
+    if not parsed.path.startswith(expected_prefix):
+        return False
+    run_id = parsed.path[len(expected_prefix):].split("/", 1)[0]
+    if not run_id.isdigit():
+        return False
+    run = reader.get(f"{prefix}/actions/runs/{run_id}")
+    return run.get("path") in _CONTROL_PLANE_RECONCILIATION_WORKFLOWS
+
+
 def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, ledger_token: str | None = None, evidence_api: GitHubAPI | None = None) -> MergeEvidence:
     # Read PR/check/review evidence with the publisher credential; reserve the
     # dedicated merge credential for the final merge request only.
@@ -146,7 +178,11 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     raw_checks = check_data.get("check_runs", [])
     latest_checks = {}
     for item in sorted(
-        (item for item in raw_checks if isinstance(item, dict)),
+        (
+            item for item in raw_checks
+            if isinstance(item, dict)
+            and not _is_control_plane_reconciliation_check(reader, prefix, item)
+        ),
         key=lambda item: item.get("completed_at") or item.get("started_at") or item.get("created_at") or "",
         reverse=True,
     ):
