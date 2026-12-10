@@ -7,7 +7,7 @@ and dedicated merge client.
 ## Controls
 
 - A cycle-wide hard budget of 180 actual HTTP requests. Each identity also
-  has its own request cap (primary publisher 50%, secondary publisher 35%,
+  has its own request cap (primary publisher 50%, secondary publisher 60%,
   auditor 30%, merger 25%, ledger 20%, and other identities 15% of the cycle
   budget); the shared global ceiling still applies across all identities.
   The governor also protects minimum reserves for the primary publisher (20%),
