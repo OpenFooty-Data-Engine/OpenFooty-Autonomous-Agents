@@ -97,6 +97,25 @@ def select_sandbox_settled_tasks(tasks, sandbox_repository: str):
     return tuple(task for task in tasks if task.repository == sandbox_repository)
 
 
+def select_merge_reconciliation_candidates(tasks):
+    """Select only live review work; completed ledger history is terminal.
+
+    Rechecking completed PRs on every cycle wastes the publisher request budget
+    and can starve open PRs appended later. Newer/high-priority active work is
+    considered first so a permanently blocked historical item cannot monopolize
+    every reconciliation cycle.
+    """
+    candidates = [
+        task for task in tasks
+        if task.status is TaskStatus.AWAITING_REVIEW and task.checkpoint
+    ]
+    return tuple(sorted(
+        candidates,
+        key=lambda task: (getattr(task, "priority", 0), task.task_id),
+        reverse=True,
+    ))
+
+
 def load_runtime_policy(raw: str) -> dict[str, Any]:
     """Parse owner-maintained policy; no task or model text can set test commands."""
     try:
@@ -1313,11 +1332,7 @@ def _run_guarded_merge_reconciliation(
         os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = review_api.verify_identity()
     intake = _register_external_review_candidates(store, review_api, policy_path)
     snapshot = store.load().snapshot
-    candidates = [
-        task for task in snapshot.tasks
-        if task.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED)
-        and task.checkpoint
-    ]
+    candidates = select_merge_reconciliation_candidates(snapshot.tasks)
     decisions: list[dict[str, Any]] = [{"review_intake": item} for item in intake]
     api = GitHubAPI(target_token)
     auditor_api = GitHubAPI(auditor_token) if auditor_token.strip() else None
@@ -1454,6 +1469,14 @@ def _run_guarded_merge_reconciliation(
                 "reason": f"merge_gate_{type(exc).__name__}",
                 **({"reason_code": safe_code} if safe_code else {}),
             })
+            # Once the shared request governor defers work, stop this cycle.
+            # Repeated attempts cannot succeed until the next cycle and only
+            # produce misleading per-PR failures.
+            if detail.startswith((
+                "github_api_request_budget_",
+                "github_api_identity_request_budget_",
+            )):
+                break
     return decisions
 
 
@@ -1511,12 +1534,19 @@ def main(argv: list[str] | None = None) -> int:
                 secondary_review_token=secondary_publisher_token, publisher_api=publisher_api,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
+            reconciliation_failed = any(
+                item.get("status") in {
+                    "blocked", "registration_blocked", "repository_intake_blocked",
+                }
+                for item in decisions
+            )
             print(json.dumps({
-                "ok": True, "mode": "merge_reconciliation_only",
+                "ok": not reconciliation_failed,
+                "mode": "merge_reconciliation_only",
                 "executor_identity_verified": True,
                 "merge_decisions": decisions,
             }, sort_keys=True))
-            return 0
+            return 1 if reconciliation_failed else 0
         except Exception as exc:  # noqa: BLE001 - emit only safe exception class
             print(json.dumps({"ok": False, "error": f"merge_reconciliation_failed_{type(exc).__name__}"}))
             return 1
