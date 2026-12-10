@@ -72,7 +72,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/opencode-task" "${RUNNER_TEMP}/opencode-system-config"
+          mkdir -p "${RUNNER_TEMP}/opencode-task" "${RUNNER_TEMP}/opencode-system-config" "${RUNNER_TEMP}/opencode-diagnostics"
+          chmod 0777 "${RUNNER_TEMP}/opencode-diagnostics"
           printf 'VALUE = 1\n' > "${RUNNER_TEMP}/opencode-task/app.py"
           cat > "${RUNNER_TEMP}/opencode-task/test_app.py" <<'PY'
           import unittest
@@ -87,33 +88,34 @@ jobs:
           PY
           chmod 0777 "${RUNNER_TEMP}/opencode-task"
           chmod 0666 "${RUNNER_TEMP}/opencode-task/app.py" "${RUNNER_TEMP}/opencode-task/test_app.py"
-          cp scripts/opencode_mock_acceptance.py "${RUNNER_TEMP}/opencode-mock-acceptance.py"
+          cp scripts/opencode_mock_server.py "${RUNNER_TEMP}/opencode-mock-server.py"
           cp .github/opencode-mock-system-config.json "${RUNNER_TEMP}/opencode-system-config/opencode.json"
-          chmod 0444 "${RUNNER_TEMP}/opencode-mock-acceptance.py" "${RUNNER_TEMP}/opencode-system-config/opencode.json"
+          chmod 0444 "${RUNNER_TEMP}/opencode-mock-server.py" "${RUNNER_TEMP}/opencode-system-config/opencode.json"
           chmod 0555 "${RUNNER_TEMP}/opencode-system-config"
 
-      - name: Execute OpenCode in disposable no-network container against loopback mock
+      - name: Execute OpenCode directly in disposable no-network container against loopback mock
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=10s 120s docker run --rm --init \
-            --network none \
-            --read-only \
-            --cap-drop ALL \
-            --security-opt no-new-privileges \
-            --pids-limit 64 \
-            --memory 768m \
-            --cpus 1 \
-            --user 65532:65532 \
-            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,uid=65532,gid=65532,mode=700 \
-            --mount "type=bind,src=${RUNNER_TEMP}/opencode-task,dst=/workspace" \
-            --mount "type=bind,src=${RUNNER_TEMP}/opencode-system-config,dst=/etc/opencode,readonly" \
-            --mount "type=bind,src=${RUNNER_TEMP}/opencode-mock-acceptance.py,dst=/usr/local/bin/opencode-mock-acceptance.py,readonly" \
-            --env OPENCODE_ACCEPTANCE_CANARY=OPENFOOTY_SYNTHETIC_CANARY_NOT_A_CREDENTIAL \
-            --entrypoint python3 \
-            openfooty-opencode-eval:v2.5.1 /usr/local/bin/opencode-mock-acceptance.py \
+          set +e
+          python scripts/opencode_mock_acceptance.py \
+            --image openfooty-opencode-eval:v2.5.1 \
+            --workspace "${RUNNER_TEMP}/opencode-task" \
+            --system-config "${RUNNER_TEMP}/opencode-system-config" \
+            --server-script "${RUNNER_TEMP}/opencode-mock-server.py" \
+            --diagnostics "${RUNNER_TEMP}/opencode-diagnostics" \
             > "${RUNNER_TEMP}/opencode-mock-report.json"
+          container_exit=$?
+          set -e
+          python scripts/opencode_mock_diagnostics.py \
+            --report "${RUNNER_TEMP}/opencode-mock-report.json" \
+            --stdout "${RUNNER_TEMP}/opencode-diagnostics/opencode.stdout.raw" \
+            --stderr "${RUNNER_TEMP}/opencode-diagnostics/opencode.stderr.raw"
           cat "${RUNNER_TEMP}/opencode-mock-report.json"
+          if [ "$container_exit" -ne 0 ]; then
+            echo "OpenCode container/harness exited with status $container_exit" >&2
+            exit "$container_exit"
+          fi
           python - "${RUNNER_TEMP}/opencode-mock-report.json" <<'PY'
           import json, pathlib, sys
           report = json.loads(pathlib.Path(sys.argv[1]).read_text())
@@ -123,6 +125,8 @@ jobs:
               raise SystemExit("Provider/credential safety invariant failed")
           if report.get("mock_request_phases") != ["read", "edit", "final"]:
               raise SystemExit("Unexpected mock request sequence")
+          if report.get("diagnostics_sanitized") is not True:
+              raise SystemExit("OpenCode diagnostics were not sanitized")
           PY
 
       - name: Validate host-side tree and run trusted isolated test executor
