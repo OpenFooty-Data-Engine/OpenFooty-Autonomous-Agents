@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { SANDBOX_REPOSITORY } from "./policy.js";
+import {
+  applySandboxFailure,
+  selectReadySandboxTasks,
+} from "./scheduler.js";
+
+const path = "tests/test_agent_sandbox.py";
+function task(id, priority, overrides = {}) {
+  return {
+    task_id: id,
+    repository: SANDBOX_REPOSITORY,
+    title: id,
+    priority,
+    work_items: [{ item_id: `${id}-work`, title: id, paths: [path], acceptance_criteria: ["tests pass"] }],
+    acceptance_criteria: ["tests pass"],
+    dependencies: [],
+    status: "queued",
+    owner: null,
+    attempts: 0,
+    max_attempts: 3,
+    reconnaissance_sha: "",
+    reconnaissance_base_sha: "",
+    attempt_history: [],
+    ...overrides,
+  };
+}
+
+test("selects ready sandbox tasks by ascending priority then task id", () => {
+  const selected = selectReadySandboxTasks([
+    task("z", 2, { work_items: [{ paths: [path] }] }),
+    task("b", 1, { work_items: [{ paths: [path] }] }),
+    task("a", 1, { work_items: [{ paths: [path] }] }),
+  ], { maxConcurrent: 2 });
+  assert.deepEqual(selected.map((item) => item.task_id), ["a", "b"]);
+});
+
+test("ignores non-sandbox queued tasks and excludes unsatisfied dependencies", () => {
+  const other = task("other", 1, {
+    repository: "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
+    work_items: [{ paths: [path] }],
+  });
+  const blockedByDependency = task("dependent", 1, {
+    dependencies: ["prerequisite"],
+    work_items: [{ paths: [path] }],
+  });
+  assert.deepEqual(selectReadySandboxTasks([other, blockedByDependency]), []);
+});
+
+test("running task locks its path and prevents overlapping dispatch", () => {
+  const running = task("running", 1, {
+    status: "running",
+    reconnaissance_sha: "a".repeat(64),
+    reconnaissance_base_sha: "b".repeat(40),
+    work_items: [{ paths: [path] }],
+  });
+  const queued = task("queued", 2, { work_items: [{ paths: [path] }] });
+  assert.deepEqual(selectReadySandboxTasks([running, queued]), []);
+});
+
+test("rejects tasks whose model-controlled paths exceed sandbox policy", () => {
+  const invalid = task("invalid", 1, { work_items: [{ paths: ["README.md"] }] });
+  assert.throws(() => selectReadySandboxTasks([invalid]), /sandbox_path_allowlist_violation/);
+});
+
+test("cooldown defers without consuming task attempts", () => {
+  const original = task("cooldown", 1, { status: "running", owner: "worker",
+    reconnaissance_sha: "a".repeat(64), reconnaissance_base_sha: "b".repeat(40) });
+  const next = applySandboxFailure(original, "cooldown");
+  assert.equal(next.status, "queued");
+  assert.equal(next.attempts, 0);
+  assert.equal(next.owner, null);
+});
+
+test("transient failures consume bounded attempts and eventually fail", () => {
+  let current = task("retry", 1, { attempts: 1 });
+  current = applySandboxFailure(current, "transient");
+  assert.equal(current.status, "queued");
+  assert.equal(current.attempts, 2);
+  current = applySandboxFailure(current, "transient");
+  assert.equal(current.status, "failed");
+  assert.equal(current.attempts, 3);
+});
+
+test("quota/configuration/permission failures block instead of burning attempts", () => {
+  for (const kind of ["quota_exhausted", "configuration", "permission", "unknown"]) {
+    const next = applySandboxFailure(task(kind, 1), kind);
+    assert.equal(next.status, "blocked");
+    assert.equal(next.attempts, 0);
+  }
+});
+
+test("refusal is terminal and does not route around model safety", () => {
+  const next = applySandboxFailure(task("refusal", 1), "refusal");
+  assert.equal(next.status, "failed");
+  assert.equal(next.attempts, 0);
+});
