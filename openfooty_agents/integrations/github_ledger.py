@@ -201,3 +201,43 @@ class GitHubContentsLedgerStore:
         if not isinstance(blob_sha, str) or not blob_sha or not isinstance(commit_sha, str) or not commit_sha:
             raise LedgerTransportError("GitHub save response omitted new ledger version identifiers")
         return LedgerVersion(snapshot, blob_sha, commit_sha, self.branch, self.path)
+
+
+    def load_json_document(self) -> tuple[dict, str | None]:
+        """Read a small auxiliary JSON document from this private ledger branch."""
+        try:
+            payload = self._request("GET")
+        except LedgerAccessError as exc:
+            if "HTTP 404" in str(exc):
+                return {}, None
+            raise
+        if payload.get("type") != "file" or not isinstance(payload.get("content"), str):
+            raise LedgerTransportError("Auxiliary state path is not a regular file")
+        try:
+            raw = base64.b64decode(payload["content"], validate=False).decode("utf-8")
+            document = json.loads(raw)
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+            raise LedgerStoreError("Auxiliary state document failed structural validation") from None
+        blob_sha = payload.get("sha")
+        if not isinstance(document, dict) or not isinstance(blob_sha, str) or not blob_sha:
+            raise LedgerTransportError("Auxiliary state response omitted a valid document or blob SHA")
+        return document, blob_sha
+
+    def save_json_document(self, document: dict, expected_blob_sha: str | None) -> str:
+        """CAS-write an auxiliary JSON document on the existing private ledger branch."""
+        if not isinstance(document, dict):
+            raise ValueError("Auxiliary state must be a JSON object")
+        raw = json.dumps(document, sort_keys=True, separators=(",", ":"))
+        encoded = base64.b64encode(raw.encode("utf-8")).decode("ascii")
+        body = {
+            "message": "Update OpenFooty GitHub API cooldown state",
+            "content": encoded,
+            "branch": self.branch,
+        }
+        if expected_blob_sha:
+            body["sha"] = expected_blob_sha
+        payload = self._request("PUT", body)
+        blob_sha = (payload.get("content") or {}).get("sha")
+        if not isinstance(blob_sha, str) or not blob_sha:
+            raise LedgerTransportError("Auxiliary state save omitted the new blob SHA")
+        return blob_sha
