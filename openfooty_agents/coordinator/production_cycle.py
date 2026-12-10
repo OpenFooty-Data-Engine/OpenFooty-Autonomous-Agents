@@ -1562,9 +1562,16 @@ def main(argv: list[str] | None = None) -> int:
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
             reconciliation_failed = any(
-                item.get("status") in {
-                    "blocked", "registration_blocked", "repository_intake_blocked",
+                item.get("status") == "blocked"
+                or item.get("status") in {
+                    "registration_blocked", "repository_intake_blocked",
                 }
+                or (
+                    isinstance(item.get("review_intake"), dict)
+                    and item["review_intake"].get("status") in {
+                        "registration_blocked", "repository_intake_blocked",
+                    }
+                )
                 for item in decisions
             )
             print(json.dumps({
