@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import time
 import unittest
 from email.message import Message
@@ -15,6 +16,7 @@ from openfooty_agents.integrations.github_ledger import (
     GitHubContentsLedgerStore,
     LedgerConflictError,
     LedgerRateLimitError,
+    LedgerAccessError,
     LedgerStoreError,
 )
 
@@ -73,6 +75,14 @@ class GitHubContentsLedgerStoreTests(unittest.TestCase):
                 self.store.load()
         self.assertGreater(caught.exception.retry_after_seconds, 0)
 
+    def test_retry_after_alone_does_not_turn_permission_403_into_rate_limit(self):
+        headers = Message()
+        headers["Retry-After"] = "30"
+        error = HTTPError("https://api.github.com", 403, "forbidden", headers, None)
+        with patch("openfooty_agents.integrations.github_ledger.urlopen", side_effect=error):
+            with self.assertRaises(LedgerAccessError):
+                self.store.load()
+
     def test_422_validation_failure_is_not_retried_as_a_cas_conflict(self):
         headers = Message()
         error = HTTPError("https://api.github.com", 422, "validation failed", headers, None)
@@ -80,6 +90,41 @@ class GitHubContentsLedgerStoreTests(unittest.TestCase):
             with self.assertRaises(LedgerStoreError) as caught:
                 self.store.save(self.snapshot, "old-blob-sha")
         self.assertNotIsInstance(caught.exception, LedgerConflictError)
+
+    def test_load_json_document_decodes_auxiliary_state_and_blob_sha(self):
+        document = {"version": 1, "cooldowns": {"publisher": 1234.0}}
+        encoded = base64.b64encode(
+            json.dumps(document).encode()
+        ).decode()
+        store = GitHubContentsLedgerStore(token="test-token", path="state/github-api-cooldowns.json")
+        with patch.object(store, "_request", return_value={
+            "type": "file", "content": encoded, "sha": "state-blob-sha"
+        }) as request:
+            loaded, blob_sha = store.load_json_document()
+        self.assertEqual(loaded, document)
+        self.assertEqual(blob_sha, "state-blob-sha")
+        request.assert_called_once_with("GET")
+
+    def test_load_json_document_treats_only_missing_file_as_empty(self):
+        store = GitHubContentsLedgerStore(token="test-token", path="state/github-api-cooldowns.json")
+        with patch.object(store, "_request", side_effect=LedgerAccessError("GitHub denied ledger access (HTTP 404)")):
+            self.assertEqual(store.load_json_document(), ({}, None))
+        with patch.object(store, "_request", side_effect=LedgerAccessError("GitHub denied ledger access (HTTP 403)")):
+            with self.assertRaises(LedgerAccessError):
+                store.load_json_document()
+
+    def test_save_json_document_uses_expected_blob_sha_for_compare_and_swap(self):
+        store = GitHubContentsLedgerStore(token="test-token", path="state/github-api-cooldowns.json")
+        with patch.object(store, "_request", return_value={"content": {"sha": "new-state-sha"}}) as request:
+            blob_sha = store.save_json_document({"version": 1, "cooldowns": {}}, "old-state-sha")
+        self.assertEqual(blob_sha, "new-state-sha")
+        body = request.call_args.args[1]
+        self.assertEqual(body["sha"], "old-state-sha")
+        self.assertEqual(body["branch"], DEFAULT_BRANCH)
+        self.assertEqual(
+            base64.b64decode(body["content"]).decode(),
+            __import__("json").dumps({"version": 1, "cooldowns": {}}, sort_keys=True, separators=(",", ":")),
+        )
 
     def test_restricts_storage_to_private_central_repository(self):
         with self.assertRaises(ValueError):
