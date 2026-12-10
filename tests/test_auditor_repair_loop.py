@@ -97,7 +97,7 @@ class AuditorRepairLoopTests(unittest.TestCase):
         self.assertEqual(len(result.repair_task_ids), 1)
         repair = next(item for item in store.snapshot.tasks if item.task_id == result.repair_task_ids[0])
         self.assertEqual(repair.repair_of, original.task_id)
-        self.assertEqual(repair.role, "engineering")
+        self.assertEqual(repair.role, "engineering2")
         self.assertEqual(repair.status, TaskStatus.QUEUED)
         self.assertEqual(repair.work_items[0].paths, ("src/feature.py",))
         self.assertTrue(any("98765" in item for item in repair.acceptance_criteria))
@@ -313,10 +313,11 @@ class AuditorRepairLoopTests(unittest.TestCase):
         first = run_cycle(
             store, executor, Reader(), scan_report,
             owner="worker-repair", now=now, clock=lambda: now,
+            repair_only=True,
         )
         self.assertEqual(first.review.repair_task_ids, (calls[0].task_id,))
         self.assertEqual(first.dispatch.status, "awaiting_review")
-        self.assertEqual(calls[0].role, "engineering")
+        self.assertEqual(calls[0].role, "engineering2")
         self.assertTrue(calls[0].reconnaissance_sha)
 
         second = run_cycle(

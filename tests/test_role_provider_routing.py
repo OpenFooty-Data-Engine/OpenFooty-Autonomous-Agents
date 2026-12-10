@@ -27,6 +27,7 @@ class RoleProviderRoutingTests(unittest.TestCase):
         expected = {
             Role.COORDINATOR: ("gemini", "cloudflare"),
             Role.ENGINEERING: ("gemini", "cloudflare"),
+            Role.ENGINEERING2: ("gemini", "cloudflare"),
             Role.EVIDENCE_REVIEW: ("gemini", "cloudflare"),
             Role.AUDITOR: ("cloudflare", "gemini"),
             Role.TESTING_RECOVERY: ("cloudflare", "gemini"),

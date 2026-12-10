@@ -103,6 +103,8 @@ def validate_task(task: Task) -> None:
         raise ValueError("Task owner must be non-empty when assigned")
     if task.repair_of is not None and (not isinstance(task.repair_of, str) or not task.repair_of.strip() or task.repair_of == task.task_id):
         raise ValueError("Repair task must reference a different, non-empty original task ID")
+    if task_role is Role.ENGINEERING2 and task.repair_of is None:
+        raise ValueError("Engineering 2 accepts reviewer-repair tasks only")
     if (
         not isinstance(task.attempt_history, tuple)
         or len(task.attempt_history) > 20

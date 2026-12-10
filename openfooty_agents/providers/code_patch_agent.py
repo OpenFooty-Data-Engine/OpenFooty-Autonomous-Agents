@@ -292,6 +292,7 @@ def generate_code_patch_proposal_for_role(
         raise ValueError("This agent seat is not authorized to propose code patches")
     task_by_role = {
         Role.ENGINEERING: "code_patch",
+        Role.ENGINEERING2: "code_patch",
         Role.TESTING_RECOVERY: "code_patch",
         Role.DATA_VALIDATION: "classification",
         Role.RESEARCH_DOCS: "research",
