@@ -73,6 +73,11 @@ class GitHubAPI:
                 detail += ";github_sso_header_present"
             if headers.get("Retry-After"):
                 detail += ";retry_after_present"
+            if remaining:
+                detail += f";rate_limit_remaining={remaining[:16]}"
+            reset = str(headers.get("X-RateLimit-Reset", "")).strip()
+            if reset.isdigit():
+                detail += f";rate_limit_reset={reset}"
             raise RuntimeError(detail) from None
         except (urllib.error.URLError, TimeoutError):
             raise RuntimeError("github_api_transport_error") from None
