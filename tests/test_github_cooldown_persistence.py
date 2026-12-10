@@ -71,6 +71,8 @@ class GitHubCooldownPersistenceTests(unittest.TestCase):
             {"version": 1, "cooldowns": {"publisher-primary": "later"}},
             {"version": 1, "cooldowns": {"": time.time() + 120}},
             {"version": 1, "cooldowns": {"publisher-primary": True}},
+            {"version": True, "cooldowns": {}},
+            {"version": 1.0, "cooldowns": {}},
         ]
         for document in malformed_documents:
             with self.subTest(document=document):
