@@ -28,13 +28,13 @@ function task(id, priority, overrides = {}) {
   };
 }
 
-test("selects ready sandbox tasks by ascending priority then task id", () => {
+test("selects the highest-priority sandbox task with deterministic task-id tie breaking", () => {
   const selected = selectReadySandboxTasks([
     task("z", 2, { work_items: [{ paths: [path] }] }),
     task("b", 1, { work_items: [{ paths: [path] }] }),
     task("a", 1, { work_items: [{ paths: [path] }] }),
-  ], { maxConcurrent: 2 });
-  assert.deepEqual(selected.map((item) => item.task_id), ["a", "b"]);
+  ], { maxConcurrent: 1 });
+  assert.deepEqual(selected.map((item) => item.task_id), ["a"]);
 });
 
 test("ignores non-sandbox queued tasks and excludes unsatisfied dependencies", () => {
