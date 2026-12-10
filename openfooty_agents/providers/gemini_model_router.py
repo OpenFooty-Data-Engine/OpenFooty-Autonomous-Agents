@@ -52,7 +52,8 @@ TASK_MODEL_ORDER: dict[str, tuple[str, ...]] = {
     # failure must not block the remaining allowlisted Gemini text models.
     "evidence_review": (
         "gemini-3.8-flash", "gemini-3.6-flash",
-        "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+        "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+        "gemini-2.5-flash-lite",
     ),
     "research": (
         "gemini-3.8-flash", "gemini-3.6-flash",
@@ -348,6 +349,7 @@ def generate_gemini_with_model_fallback(
     attempted: set[str] = set()
     transient_cooldowns: list[datetime] = []
     daily_quota_failures = 0
+    model_not_found_failures = 0
     while True:
         remaining = tuple(model for model in candidates if model not in attempted)
         if not remaining:
@@ -357,6 +359,8 @@ def generate_gemini_with_model_fallback(
                 raise ProviderError("gemini", FailureKind.COOLDOWN, retry_after_seconds=retry_after)
             if daily_quota_failures:
                 raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED, daily_quota_exhausted=True)
+            if model_not_found_failures:
+                raise ProviderError("gemini", FailureKind.CONFIGURATION, 404)
             raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
         choice = choose_gemini_model(
             task, remaining, ledger, preferred_model=preferred_model,
@@ -391,6 +395,13 @@ def generate_gemini_with_model_fallback(
                 "OPENFOOTY_GEMINI_MODEL_DIAGNOSTIC %s",
                 json.dumps(failure_event, sort_keys=True),
             )
+            # A 404 from the native Gemini generateContent model route means
+            # this exact model is unavailable or does not support that method.
+            # Skip only this candidate; never add models or change the free allowlist.
+            # If all candidates return 404, report configuration failure (not quota).
+            if exc.kind is FailureKind.CONFIGURATION and exc.status_code == 404:
+                model_not_found_failures += 1
+                continue
             if exc.kind in (FailureKind.QUOTA_EXHAUSTED, FailureKind.TRANSIENT):
                 if exc.kind is FailureKind.QUOTA_EXHAUSTED and exc.daily_quota_exhausted:
                     ledger.mark_daily_exhausted(choice.model)
