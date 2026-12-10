@@ -654,6 +654,113 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(repeated[0]["status"], "already_registered")
         self.assertEqual(store.saves, 1)
 
+    def test_external_pr_intake_closes_pr_only_when_all_changed_blobs_match_current_main(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        head, base, live_main = "d" * 40, "b" * 40, "c" * 40
+        head_tree, main_tree = "e" * 40, "f" * 40
+        blob = "a" * 40
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot(())
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+
+        class API:
+            def __init__(self):
+                self.requests = []
+            def pages(self, path):
+                if path.endswith("/pulls?state=open&base=main&per_page=100"):
+                    return [{"number": 155}]
+                if path.endswith("/pulls/155/files?per_page=100"):
+                    return [{"filename": "src/fix.py", "status": "modified"}]
+                return []
+            def get(self, path):
+                if path.endswith("/pulls/155"):
+                    return {"state": "open", "draft": False, "merged": False,
+                            "mergeable": False, "base": {"ref": "main", "sha": base},
+                            "head": {"sha": head}}
+                if path.endswith("/branches/main"):
+                    return {"commit": {"sha": live_main}}
+                if path.endswith(f"/compare/{base}...{live_main}"):
+                    return {"status": "ahead", "merge_base_commit": {"sha": base}}
+                if path.endswith(f"/commits/{head}"):
+                    return {"commit": {"tree": {"sha": head_tree}}}
+                if path.endswith(f"/commits/{live_main}"):
+                    return {"commit": {"tree": {"sha": main_tree}}}
+                if path.endswith(f"/git/trees/{head_tree}?recursive=1"):
+                    return {"truncated": False, "tree": [{"path": "src/fix.py", "type": "blob", "sha": blob}]}
+                if path.endswith(f"/git/trees/{main_tree}?recursive=1"):
+                    return {"truncated": False, "tree": [{"path": "src/fix.py", "type": "blob", "sha": blob}]}
+                raise AssertionError(f"Unexpected API path: {path}")
+            def request(self, method, url, payload):
+                self.requests.append((method, url, payload))
+                if method == "PATCH":
+                    return ({"state": "closed"}, {})
+                return ({}, {})
+
+        api, store = API(), Store()
+        result = _register_external_review_candidates(store, api, Path("config/merge_policy.json"))
+        self.assertEqual(result[0]["status"], "closed_as_already_present_on_main")
+        self.assertEqual(result[0]["main_sha"], live_main)
+        self.assertEqual(store.snapshot.tasks, ())
+        self.assertEqual([item[0] for item in api.requests], ["PATCH", "POST"])
+        self.assertTrue(api.requests[0][1].endswith("/pulls/155"))
+
+    def test_external_pr_intake_keeps_pr_open_when_any_changed_blob_differs_from_main(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+        head, base, live_main = "d" * 40, "b" * 40, "c" * 40
+        head_tree, main_tree = "e" * 40, "f" * 40
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot(())
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+
+        class API:
+            def __init__(self):
+                self.requests = []
+            def pages(self, path):
+                if path.endswith("/pulls?state=open&base=main&per_page=100"):
+                    return [{"number": 155}]
+                if path.endswith("/pulls/155/files?per_page=100"):
+                    return [{"filename": "src/fix.py", "status": "modified"}]
+                return []
+            def get(self, path):
+                if path.endswith("/pulls/155"):
+                    return {"state": "open", "draft": False, "merged": False,
+                            "mergeable": True, "base": {"ref": "main", "sha": base},
+                            "head": {"sha": head, "repo": {"full_name": "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"}}}
+                if path.endswith("/branches/main"):
+                    return {"commit": {"sha": live_main}}
+                if path.endswith(f"/compare/{base}...{live_main}"):
+                    return {"status": "ahead", "merge_base_commit": {"sha": base}}
+                if path.endswith(f"/commits/{head}"):
+                    return {"commit": {"tree": {"sha": head_tree}}}
+                if path.endswith(f"/commits/{live_main}"):
+                    return {"commit": {"tree": {"sha": main_tree}}}
+                if path.endswith(f"/git/trees/{head_tree}?recursive=1"):
+                    return {"truncated": False, "tree": [{"path": "src/fix.py", "type": "blob", "sha": "a" * 40}]}
+                if path.endswith(f"/git/trees/{main_tree}?recursive=1"):
+                    return {"truncated": False, "tree": [{"path": "src/fix.py", "type": "blob", "sha": "9" * 40}]}
+                raise AssertionError(f"Unexpected API path: {path}")
+            def request(self, method, url, payload):
+                self.requests.append((method, url, payload))
+                return ({}, {})
+
+        api = API()
+        result = _register_external_review_candidates(Store(), api, Path("config/merge_policy.json"))
+        self.assertNotEqual(result[0]["status"], "closed_as_already_present_on_main")
+        self.assertFalse(any(method == "PATCH" for method, _, _ in api.requests))
+        self.assertTrue(any(method == "PUT" for method, _, _ in api.requests))
+
+
     def test_review_only_intake_registers_merged_pr_from_immutable_head_parent(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
