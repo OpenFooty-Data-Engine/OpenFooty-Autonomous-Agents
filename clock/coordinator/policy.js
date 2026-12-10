@@ -138,20 +138,21 @@ export function validateSandboxPatchEnvelope(envelope) {
 export function assertExactHeadEvidence(evidence) {
   if (!isRecord(evidence)) throw new TypeError("head_evidence_invalid");
   const {
-    repository, pullRequest, testedHeadSha, currentHeadSha,
+    repository, pullRequest, testedHeadSha, currentHeadSha, checksHeadSha,
     testedBaseSha, currentBaseSha, checkConclusions,
-    requiredChecks, reviewerLogin, approvedHeadSha, expectedAuditorLogins,
+    requiredChecks, reviewerLogin, reviewState, approvedHeadSha, expectedAuditorLogins,
   } = evidence;
   if (repository !== SANDBOX_REPOSITORY ||
       !Number.isSafeInteger(pullRequest) || pullRequest < 1) {
     throw new TypeError("head_evidence_target_invalid");
   }
-  for (const sha of [testedHeadSha, currentHeadSha, testedBaseSha, currentBaseSha]) {
+  for (const sha of [testedHeadSha, currentHeadSha, checksHeadSha, testedBaseSha, currentBaseSha]) {
     if (typeof sha !== "string" || !SHA40.test(sha)) {
       throw new TypeError("head_evidence_sha_invalid");
     }
   }
-  if (testedHeadSha !== currentHeadSha || testedBaseSha !== currentBaseSha) {
+  if (testedHeadSha !== currentHeadSha || checksHeadSha !== currentHeadSha ||
+      testedBaseSha !== currentBaseSha) {
     throw new TypeError("head_evidence_stale");
   }
   if (!validUniqueStrings(requiredChecks) || !isRecord(checkConclusions)) {
@@ -165,6 +166,7 @@ export function assertExactHeadEvidence(evidence) {
   if (!validUniqueStrings(expectedAuditorLogins) ||
       typeof reviewerLogin !== "string" ||
       !expectedAuditorLogins.includes(reviewerLogin) ||
+      reviewState !== "APPROVED" ||
       approvedHeadSha !== currentHeadSha) {
     throw new TypeError("independent_review_not_bound_to_current_head");
   }
