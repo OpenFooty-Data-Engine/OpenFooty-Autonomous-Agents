@@ -13,7 +13,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: openfooty-central-task-ledger
+  group: openfooty-engineering2-review-repair-lane
   cancel-in-progress: false
 
 jobs:
@@ -86,7 +86,7 @@ jobs:
           OPENFOOTY_MERGE_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN }}
           OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}
           OPENFOOTY_EXPECTED_AUDITOR_LOGIN: CyGhJa002
-          OPENFOOTY_WORKER_ID: "engineering-2-review-repair"
+          OPENFOOTY_WORKER_ID: "review-repair-1"
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON || secrets.OPENFOOTY_RUNTIME_POLICY_JSON }}
           OPENFOOTY_EXECUTOR_IMAGE: openfooty-agent-executor:runtime
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
