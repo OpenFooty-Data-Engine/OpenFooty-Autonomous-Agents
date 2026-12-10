@@ -143,9 +143,8 @@ class GitHubPullRequestPublisher:
             permission_block = (
                 "resource not accessible" in body
                 or "saml" in body
-                or bool(headers.get("X-GitHub-SSO")) if headers is not None else False
-            ) or (
-                "ip address" in body and ("allow" in body or "block" in body)
+                or (headers is not None and bool(headers.get("X-GitHub-SSO")))
+                or ("ip address" in body and ("allow" in body or "block" in body))
             )
             rate_limited = exc.code == 429 or (
                 exc.code == 403 and not permission_block and (
