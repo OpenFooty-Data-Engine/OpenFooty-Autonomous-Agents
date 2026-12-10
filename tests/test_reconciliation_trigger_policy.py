@@ -14,8 +14,8 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
         self.assertIn("github.event.workflow_run.event == 'pull_request'", workflow)
         self.assertIn("Verify independent auditor credential identity", workflow)
         self.assertIn("expected CyGhJa002", workflow)
-        self.assertIn("--review-open-prs-only", workflow)
-        self.assertNotIn("--reconcile-merges-only", workflow)
+        self.assertIn("--reconcile-merges-only", workflow)
+        self.assertNotIn("--review-open-prs-only", workflow)
 
     def test_scheduled_recovery_and_manual_operator_trigger_remain(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
@@ -26,7 +26,9 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
     def test_reconciliation_keeps_identity_and_review_gate_steps(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
         self.assertNotIn("Verify primary publisher or rate-limit-only secondary failover", workflow)
-        self.assertIn("Submit independent reviews for eligible open PRs (never merge)", workflow)
+        self.assertIn("Reconcile independent reviews and execute eligible guarded merges", workflow)
+        self.assertIn("--reconcile-merges-only", workflow)
+        self.assertIn("The merge engine remains fail-closed", workflow)
         self.assertIn("TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}", workflow)
         self.assertIn("CYBER_GHORST_PUBLISHER_TOKEN: ${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}", workflow)
         self.assertIn("OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}", workflow)
