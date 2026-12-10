@@ -140,7 +140,7 @@ export function assertExactHeadEvidence(evidence) {
   const {
     repository, pullRequest, testedHeadSha, currentHeadSha,
     testedBaseSha, currentBaseSha, checkConclusions,
-    requiredChecks, reviewerLogin, approvedHeadSha,
+    requiredChecks, reviewerLogin, approvedHeadSha, expectedAuditorLogins,
   } = evidence;
   if (repository !== SANDBOX_REPOSITORY ||
       !Number.isSafeInteger(pullRequest) || pullRequest < 1) {
@@ -162,7 +162,9 @@ export function assertExactHeadEvidence(evidence) {
       throw new TypeError("required_check_not_successful");
     }
   }
-  if (typeof reviewerLogin !== "string" || !reviewerLogin.trim() ||
+  if (!validUniqueStrings(expectedAuditorLogins) ||
+      typeof reviewerLogin !== "string" ||
+      !expectedAuditorLogins.includes(reviewerLogin) ||
       approvedHeadSha !== currentHeadSha) {
     throw new TypeError("independent_review_not_bound_to_current_head");
   }
