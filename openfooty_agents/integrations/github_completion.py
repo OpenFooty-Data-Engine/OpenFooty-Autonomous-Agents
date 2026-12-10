@@ -137,8 +137,22 @@ class GitHubCompletionEvidenceReader:
         if not isinstance(author, str) or not author.strip():
             raise CompletionReadError("GitHub PR response omitted its author identity")
         live_base = ((pr.get("base") or {}).get("sha"))
-        if not isinstance(live_base, str) or not _SHA.fullmatch(live_base) or live_base != tested_base_sha:
-            raise StaleReviewCheckpointError("PR base branch does not match the tested review checkpoint")
+        pr_state = pr.get("state")
+        merged = pr.get("merged") is True
+        # For an open PR, GitHub's base.sha must still match the tested base:
+        # a branch update invalidates the checkpoint. Once merged, base.sha
+        # tracks the moving target branch and is no longer historical evidence.
+        # In both lifecycle states, the immutable PR head commit parent below
+        # must equal tested_base_sha.
+        if pr_state == "open" and not merged:
+            if not isinstance(live_base, str) or not _SHA.fullmatch(live_base) or live_base != tested_base_sha:
+                raise StaleReviewCheckpointError("PR base branch does not match the tested review checkpoint")
+        elif pr_state == "closed" and merged:
+            if not isinstance(live_base, str) or not _SHA.fullmatch(live_base):
+                raise CompletionReadError("GitHub merged PR response omitted a valid base SHA")
+        else:
+            if not isinstance(live_base, str) or not _SHA.fullmatch(live_base):
+                raise CompletionReadError("GitHub PR response omitted a valid base SHA")
 
         commit = self._request(f"{prefix}/git/commits/{head}")
         tree_sha = ((commit.get("tree") or {}).get("sha"))

@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from openfooty_agents.integrations.github_completion import GitHubCompletionEvidenceReader
+from openfooty_agents.coordinator.completion import StaleReviewCheckpointError
 
 
 REPOSITORY = "OpenFooty-Data-Engine/football-prediction-app"
@@ -10,12 +11,12 @@ BASE = "b" * 40
 TREE = "c" * 40
 
 
-def response_payloads(*, reviewer="trusted-auditor", review_head=HEAD, review_body="", inline_comments=None):
+def response_payloads(*, reviewer="trusted-auditor", review_head=HEAD, review_body="", inline_comments=None, pr_state="open", merged=False, live_base_sha=BASE, review_state="CHANGES_REQUESTED"):
     return [
         {
-            "head": {"sha": HEAD}, "base": {"sha": BASE},
+            "head": {"sha": HEAD}, "base": {"sha": live_base_sha},
             "user": {"login": "engineering-agent"},
-            "state": "open", "draft": False, "merged": False,
+            "state": pr_state, "draft": False, "merged": merged,
         },
         {"tree": {"sha": TREE}, "parents": [{"sha": BASE}]},
         {
@@ -27,7 +28,7 @@ def response_payloads(*, reviewer="trusted-auditor", review_head=HEAD, review_bo
         },
         [{
             "id": 99, "user": {"login": reviewer},
-            "state": "CHANGES_REQUESTED", "commit_id": review_head,
+            "state": review_state, "commit_id": review_head,
             "submitted_at": "2026-12-07T10:00:00Z", "body": review_body,
         }],
         inline_comments if inline_comments is not None else [
@@ -63,6 +64,44 @@ class GitHubCompletionEvidenceRepairTests(unittest.TestCase):
         self.assertEqual(len(evidence.review_findings), 1)
         self.assertEqual(evidence.review_findings[0].finding_id, "123")
         self.assertEqual(evidence.review_findings[0].path, "src/feature.py")
+
+    def test_merged_pr_uses_immutable_tested_parent_not_moving_base_branch_sha(self):
+        reader = GitHubCompletionEvidenceReader("read-only-token")
+        advanced_base = "f" * 40
+        with patch.object(
+            reader, "_request",
+            side_effect=response_payloads(
+                pr_state="closed", merged=True, live_base_sha=advanced_base,
+                review_state="APPROVED",
+            ),
+        ):
+            evidence = reader.read(
+                repository=REPOSITORY, pull_request=42,
+                tested_base_sha=BASE, tested_tree_sha=TREE,
+                required_checks=("unit-tests",),
+                auditor_logins=("trusted-auditor",),
+            )
+        self.assertEqual(evidence.pr_state, "closed")
+        self.assertTrue(evidence.merged)
+        self.assertEqual(evidence.tested_base_sha, BASE)
+        self.assertEqual(evidence.pr_head_sha, HEAD)
+        self.assertEqual(evidence.published_tree_sha, TREE)
+        self.assertEqual(evidence.independent_review.reviewed_sha, HEAD)
+
+    def test_open_pr_still_rejects_a_moved_base_branch(self):
+        reader = GitHubCompletionEvidenceReader("read-only-token")
+        advanced_base = "f" * 40
+        with patch.object(
+            reader, "_request",
+            side_effect=response_payloads(live_base_sha=advanced_base),
+        ):
+            with self.assertRaises(StaleReviewCheckpointError):
+                reader.read(
+                    repository=REPOSITORY, pull_request=42,
+                    tested_base_sha=BASE, tested_tree_sha=TREE,
+                    required_checks=("unit-tests",),
+                    auditor_logins=("trusted-auditor",),
+                )
 
     def test_untrusted_reviewer_cannot_supply_repair_findings(self):
         reader = GitHubCompletionEvidenceReader("read-only-token")
