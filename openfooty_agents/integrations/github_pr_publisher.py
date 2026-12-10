@@ -140,8 +140,15 @@ class GitHubPullRequestPublisher:
                 body = exc.read(2048).decode("utf-8", errors="replace").lower()
             except (OSError, AttributeError):
                 pass
+            permission_block = (
+                "resource not accessible" in body
+                or "saml" in body
+                or bool(headers.get("X-GitHub-SSO")) if headers is not None else False
+            ) or (
+                "ip address" in body and ("allow" in body or "block" in body)
+            )
             rate_limited = exc.code == 429 or (
-                exc.code == 403 and (
+                exc.code == 403 and not permission_block and (
                     remaining == "0" or "secondary rate limit" in body
                     or "rate limit exceeded" in body
                 )
