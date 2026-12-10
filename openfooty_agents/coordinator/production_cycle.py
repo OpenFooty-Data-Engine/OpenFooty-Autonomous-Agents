@@ -1508,7 +1508,6 @@ def _run_guarded_merge_reconciliation(
                 api, checkpoint.repository, checkpoint.pull_request, policy,
                 execute=execute, ledger_token=ledger_token,
                 evidence_api=review_api, review_api=review_api,
-                merge_fallback_api=review_api,
             )
             decision = result["decision"]["decision"]
             decisions.append({
