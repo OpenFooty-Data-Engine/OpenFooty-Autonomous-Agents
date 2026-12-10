@@ -48,7 +48,7 @@ class GitHubCooldownPersistenceTests(unittest.TestCase):
 
     def test_non_github_store_is_reported_without_attempting_persistence(self):
         governor = GitHubRequestGovernor()
-        self.assertEqual(_persist_github_cooldown_state(None, governor), "skipped_non_github_ledger_store")
+        self.assertEqual(_persist_github_cooldown_state(None, governor), "skipped_no_state_store")
 
 
 if __name__ == "__main__":
