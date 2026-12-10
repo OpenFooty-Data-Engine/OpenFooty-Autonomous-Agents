@@ -1391,6 +1391,26 @@ def _run_guarded_merge_reconciliation(
                 continue
 
             live_base_info = live_pr.get("base") or {}
+            if live_pr.get("draft") is True:
+                decisions.append({
+                    "task_id": task.task_id,
+                    "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "draft_not_reviewable",
+                    "merged": False,
+                })
+                continue
+            allowed_base_branches = getattr(policy, "allowed_base_branches", ("main",))
+            if live_base_info.get("ref") not in allowed_base_branches:
+                decisions.append({
+                    "task_id": task.task_id,
+                    "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "waiting_for_allowed_base_branch",
+                    "base_branch": str(live_base_info.get("ref", ""))[:120],
+                    "merged": False,
+                })
+                continue
             if live_base_info.get("ref") == "main":
                 live_main_sha = (
                     review_api.get(
