@@ -11,14 +11,18 @@ BASE = "b" * 40
 TREE = "c" * 40
 
 
-def response_payloads(*, reviewer="trusted-auditor", review_head=HEAD, review_body="", inline_comments=None, pr_state="open", merged=False, live_base_sha=BASE, review_state="CHANGES_REQUESTED"):
+def response_payloads(*, reviewer="trusted-auditor", review_head=HEAD, review_body="", inline_comments=None, pr_state="open", merged=False, live_base_sha=BASE, review_state="CHANGES_REQUESTED", head_parent_sha=BASE, merge_base_sha=BASE, comparison_status="ahead"):
     return [
         {
             "head": {"sha": HEAD}, "base": {"sha": live_base_sha},
             "user": {"login": "engineering-agent"},
             "state": pr_state, "draft": False, "merged": merged,
         },
-        {"tree": {"sha": TREE}, "parents": [{"sha": BASE}]},
+        {"tree": {"sha": TREE}, "parents": [{"sha": head_parent_sha}]},
+        {
+            "status": comparison_status,
+            "merge_base_commit": {"sha": merge_base_sha},
+        },
         {
             "total_count": 1,
             "check_runs": [{
@@ -72,7 +76,8 @@ class GitHubCompletionEvidenceRepairTests(unittest.TestCase):
             reader, "_request",
             side_effect=response_payloads(
                 pr_state="closed", merged=True, live_base_sha=advanced_base,
-                review_state="APPROVED",
+                review_state="APPROVED", head_parent_sha="a" * 40,
+                merge_base_sha=BASE, comparison_status="ahead",
             ),
         ):
             evidence = reader.read(
@@ -87,6 +92,24 @@ class GitHubCompletionEvidenceRepairTests(unittest.TestCase):
         self.assertEqual(evidence.pr_head_sha, HEAD)
         self.assertEqual(evidence.published_tree_sha, TREE)
         self.assertEqual(evidence.independent_review.reviewed_sha, HEAD)
+
+    def test_merged_multi_commit_pr_rejects_a_different_merge_base(self):
+        reader = GitHubCompletionEvidenceReader("read-only-token")
+        with patch.object(
+            reader, "_request",
+            side_effect=response_payloads(
+                pr_state="closed", merged=True, live_base_sha="f" * 40,
+                review_state="APPROVED", head_parent_sha="a" * 40,
+                merge_base_sha="e" * 40, comparison_status="diverged",
+            ),
+        ):
+            with self.assertRaises(StaleReviewCheckpointError):
+                reader.read(
+                    repository=REPOSITORY, pull_request=42,
+                    tested_base_sha=BASE, tested_tree_sha=TREE,
+                    required_checks=("unit-tests",),
+                    auditor_logins=("trusted-auditor",),
+                )
 
     def test_open_pr_still_rejects_a_moved_base_branch(self):
         reader = GitHubCompletionEvidenceReader("read-only-token")
