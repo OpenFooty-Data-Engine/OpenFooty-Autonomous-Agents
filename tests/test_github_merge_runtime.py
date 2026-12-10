@@ -276,7 +276,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertIs(collect.call_args.kwargs["evidence_api"], evidence_api)
         persist.assert_called_once_with(evidence_api, "owner/repo", 5, audit_json)
 
-    def test_verified_publisher_fallback_handles_merge_token_forbidden(self):
+    def test_merge_token_failure_never_falls_back_to_publisher_identity(self):
         class FakeAPI:
             def __init__(self, fail=False):
                 self.calls = []
