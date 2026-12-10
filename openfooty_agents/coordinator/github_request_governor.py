@@ -192,3 +192,52 @@ class GitHubRequestGovernor:
             "identities": identities,
             "publisher_failovers": list(self._publisher_failovers),
         }
+
+
+def persist_cooldown_state(state_store, governor: GitHubRequestGovernor) -> str:
+    """CAS-persist active identity cooldowns for the next coordinator cycle."""
+    if state_store is None:
+        return "skipped_no_state_store"
+
+    def merge_deadlines(document):
+        current = document.get("cooldowns", {}) if isinstance(document, dict) else {}
+        merged = {}
+        now = time.time()
+        if isinstance(current, dict):
+            for identity, deadline in current.items():
+                if (
+                    isinstance(identity, str) and identity.strip()
+                    and isinstance(deadline, (int, float)) and not isinstance(deadline, bool)
+                    and deadline > now
+                ):
+                    merged[identity.strip()] = min(float(deadline), now + 604800.0)
+        for identity, deadline in governor.cooldown_snapshot().items():
+            merged[identity] = max(merged.get(identity, 0.0), float(deadline))
+        return merged
+
+    try:
+        document, blob_sha = state_store.load_json_document()
+        if document and document.get("version") not in (None, 1):
+            return "unsupported_state_version"
+        merged = merge_deadlines(document)
+        existing = document.get("cooldowns", {}) if isinstance(document, dict) else {}
+        if document.get("version") == 1 and existing == merged:
+            return "unchanged"
+        for _ in range(3):
+            try:
+                state_store.save_json_document({
+                    "version": 1,
+                    "cooldowns": merged,
+                    "updated_at": int(time.time()),
+                }, blob_sha)
+                return "saved"
+            except Exception as exc:  # noqa: BLE001 - bounded CAS conflict recovery
+                if type(exc).__name__ != "LedgerConflictError" and "HTTP 422" not in str(exc):
+                    return f"failed_{type(exc).__name__}"
+                document, blob_sha = state_store.load_json_document()
+                if document and document.get("version") not in (None, 1):
+                    return "unsupported_state_version"
+                merged = merge_deadlines(document)
+        return "conflict_after_bounded_retries"
+    except Exception as exc:  # noqa: BLE001 - expose only a fixed exception category
+        return f"failed_{type(exc).__name__}"
