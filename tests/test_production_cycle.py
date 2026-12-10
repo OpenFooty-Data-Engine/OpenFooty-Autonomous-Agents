@@ -991,7 +991,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             api.return_value.get.return_value = {"login": "actual-publisher"}
             code = main(["--reconcile-merges-only"])
         self.assertEqual(code, 2)
-        self.assertIn("configured_executor_login_does_not_match_publisher_credential", output.getvalue())
+        self.assertIn("configured_executor_login_is_not_an_allowlisted_publisher", output.getvalue())
         reconcile.assert_not_called()
 
 
