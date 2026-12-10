@@ -91,17 +91,10 @@ class GitHubPullRequestPublisher:
         """Select a stable per-task publisher identity and verify it before use."""
         if self._secondary_token and self._secondary_token == self._primary_token:
             raise PublishError("Publisher credentials must be distinct")
-        use_secondary = bool(self._secondary_token) and bool(hashlib.sha256(task_id.encode("utf-8")).digest()[0] & 1)
-        if use_secondary:
-            self._token = self._secondary_token
-            expected_login = "Cyber-Ghorst"
-            self._alternate_token = self._primary_token
-            self._alternate_expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "jacksonader003-ship-it").strip()
-        else:
-            self._token = self._primary_token
-            expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
-            self._alternate_token = self._secondary_token
-            self._alternate_expected_login = "Cyber-Ghorst"
+        self._token = self._primary_token
+        expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
+        self._alternate_token = self._secondary_token
+        self._alternate_expected_login = "Cyber-Ghorst"
         self._expected_login = expected_login
         require_identity = os.environ.get("OPENFOOTY_REQUIRE_PUBLISHER_IDENTITY", "").casefold() == "true"
         if expected_login:
