@@ -33,7 +33,7 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         governor = GitHubRequestGovernor(max_requests=10)
         for _ in range(5):
             governor.reserve("jacksonader003-ship-it")
-        with self.assertRaisesRegex(RuntimeError, "reserved_for_other_identities"):
+        with self.assertRaisesRegex(RuntimeError, "identity_request_budget_exhausted"):
             governor.reserve("jacksonader003-ship-it")
 
         # Each other identity can still use its protected minimum.
@@ -56,6 +56,17 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "reserved_for_other_identities"):
             governor.reserve("Cyber-Ghorst")
         self.assertEqual(governor.snapshot()["identity_role_requests"]["publisher_secondary"], 6)
+
+    def test_merge_identity_has_its_own_hard_cap(self):
+        governor = GitHubRequestGovernor(max_requests=10)
+        governor.reserve("merge")
+        governor.reserve("merge")
+        with self.assertRaisesRegex(RuntimeError, "identity_request_budget_exhausted"):
+            governor.reserve("merge")
+        governor.reserve("auditor")
+        governor.reserve("ledger")
+        self.assertEqual(governor.snapshot()["identity_requests"]["merge"], 2)
+        self.assertEqual(governor.snapshot()["identity_budget_deferrals"], 1)
 
     def test_rate_limit_cooldown_is_scoped_to_identity_and_reset_aware(self):
         now = [1000.0]
