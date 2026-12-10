@@ -32,7 +32,7 @@ from openfooty_agents.coordinator.review import (
     reconcile_review_once,
 )
 from openfooty_agents.coordinator.runtime import run_cycle
-from openfooty_agents.coordinator.ledger import LedgerConflictError, LedgerStoreError, mutate_snapshot, recover_expired_claims
+from openfooty_agents.coordinator.ledger import mutate_snapshot, recover_expired_claims
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, select_ready_tasks
 from openfooty_agents.coordinator.worker import ExecutionOutcome
 from openfooty_agents.execution.isolated_worker import run_isolated_patch
@@ -48,7 +48,7 @@ from openfooty_agents.providers.code_patch_agent import (
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.coordinator.github_merge_runtime import API, GitHubAPI, PublisherGitHubAPI, execute_gate, load_policy as load_merge_policy
-from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, persist_cooldown_state
 from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review
 from openfooty_agents.recon.scanner import scan_repository
 
@@ -1282,58 +1282,9 @@ def _configure_publisher_identity(publisher_token: str, secondary_publisher_toke
 
 
 def _persist_github_cooldown_state(state_store, governor) -> str:
-    """CAS-persist active identity cooldowns so scheduled runs do not re-probe early."""
-    import time
-    if state_store is None:
-        return "skipped_non_github_ledger_store"
+    """Compatibility wrapper for the shared cooldown persistence helper."""
+    return persist_cooldown_state(state_store, governor)
 
-    def merge_deadlines(document):
-        current = document.get("cooldowns", {}) if isinstance(document, dict) else {}
-        merged = {}
-        now = time.time()
-        if isinstance(current, dict):
-            for identity, deadline in current.items():
-                if (
-                    isinstance(identity, str) and identity.strip()
-                    and isinstance(deadline, (int, float)) and not isinstance(deadline, bool)
-                    and deadline > now
-                ):
-                    merged[identity.strip()] = min(float(deadline), now + 604800.0)
-        for identity, deadline in governor.cooldown_snapshot().items():
-            merged[identity] = max(merged.get(identity, 0.0), float(deadline))
-        return merged
-
-    try:
-        document, blob_sha = state_store.load_json_document()
-        if document and document.get("version") not in (None, 1):
-            return "unsupported_state_version"
-        merged = merge_deadlines(document)
-        existing = document.get("cooldowns", {}) if isinstance(document, dict) else {}
-        if document.get("version") == 1 and existing == merged:
-            return "unchanged"
-        for _ in range(3):
-            try:
-                state_store.save_json_document({
-                    "version": 1,
-                    "cooldowns": merged,
-                    "updated_at": int(time.time()),
-                }, blob_sha)
-                return "saved"
-            except LedgerConflictError:
-                document, blob_sha = state_store.load_json_document()
-                if document and document.get("version") not in (None, 1):
-                    return "unsupported_state_version"
-                merged = merge_deadlines(document)
-            except LedgerStoreError as exc:
-                if "HTTP 422" not in str(exc):
-                    raise
-                document, blob_sha = state_store.load_json_document()
-                if document and document.get("version") not in (None, 1):
-                    return "unsupported_state_version"
-                merged = merge_deadlines(document)
-        return "conflict_after_bounded_retries"
-    except Exception as exc:  # noqa: BLE001 - only fixed type is exposed
-        return f"failed_{type(exc).__name__}"
 
 
 def _run_guarded_merge_reconciliation(
