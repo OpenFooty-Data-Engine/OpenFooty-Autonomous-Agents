@@ -4,6 +4,7 @@ import unittest
 from openfooty_agents.coordinator.autonomous_auditor import (
     _MAX_AUDITOR_CONTEXT_BYTES,
     _fetch_current_file_context,
+    _partition_review_files,
 )
 
 
@@ -66,6 +67,32 @@ class AuditorContextBudgetTests(unittest.TestCase):
         self.assertLessEqual(total, _MAX_AUDITOR_CONTEXT_BYTES)
         self.assertTrue(all(item["status"] == "excerpted" for item in contexts))
         self.assertTrue(all(item["complete"] is False for item in contexts))
+
+
+    def test_large_pull_request_diff_is_partitioned_without_dropping_files(self):
+        files = [
+            {"filename": f"src/module_{index}.py", "patch": "+" + ("x" * 17_000)}
+            for index in range(5)
+        ]
+        batches = _partition_review_files(files)
+        self.assertEqual([len(batch) for batch in batches], [2, 2, 1])
+        self.assertEqual(
+            [item["filename"] for batch in batches for item in batch],
+            [item["filename"] for item in files],
+        )
+        self.assertTrue(all(
+            sum(len(item["patch"].encode("utf-8")) for item in batch) <= 48_000
+            for batch in batches
+        ))
+
+    def test_single_oversized_file_fails_closed_instead_of_truncating(self):
+        files = [{"filename": "src/huge.py", "patch": "+" + ("x" * 48_000)}]
+        with self.assertRaisesRegex(ValueError, "auditor_single_file_exceeds_review_budget"):
+            _partition_review_files(files)
+
+    def test_missing_or_binary_patch_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "auditor_diff_incomplete_or_binary"):
+            _partition_review_files([{"filename": "image.png", "patch": None}])
 
     def test_small_file_keeps_complete_exact_head_context(self):
         source = "def changed():\n    return True\n"
