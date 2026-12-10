@@ -104,7 +104,7 @@ class RulesetPreflightTests(unittest.TestCase):
             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"),
         ):
             result = execute_gate(
-                api, REPO, 5, policy, True,
+                api, REPO, 5, policy, True, ledger_token="ledger-token",
                 evidence_api=publisher_api, review_api=publisher_api,
             )
 
