@@ -57,7 +57,7 @@ class FakeLedger:
         self.daily = []
         self.temporary = []
 
-    def unavailable_until(self, model):
+    def unavailable_until(self, model, now=None):
         return None
 
     def mark_daily_exhausted(self, model):
