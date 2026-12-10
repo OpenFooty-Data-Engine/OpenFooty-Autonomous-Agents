@@ -87,6 +87,10 @@ jobs:
             request_id="$(grep -i '^x-github-request-id:' "$headers_file" | tail -1 | cut -d: -f2- | tr -d '\r' | xargs)"
             reset="$(awk 'BEGIN{IGNORECASE=1} /^x-ratelimit-reset:/ {gsub("\r","",$2); print $2}' "$headers_file" | tail -1)"
             sso_present="$(grep -qi '^x-github-sso:' "$headers_file" && echo yes || echo no)"
+            if [[ "$message" == *"resource not accessible"* || "$message" == *"saml"* || "$sso_present" == "yes" || "$message" == *"ip address"* ]]; then
+              echo "::error::Publisher permission, SSO, or IP restriction detected; failover is not allowed."
+              return 20
+            fi
             if [[ "$status" == "429" || "$remaining" == "0" || "$message" == *"rate limit"* ]]; then
               echo "::warning::Publisher '$expected' is rate limited (HTTP $status; remaining=${remaining:-unknown}; reset=${reset:-unknown}; retry_after=${retry_after:-none}; request_id=${request_id:-unknown})."
               return 10
