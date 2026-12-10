@@ -309,8 +309,9 @@ def inspect_ruleset_merge_blockers(api: GitHubAPI, repository: str, base_branch:
         rulesets = api.pages(f"/repos/{owner}/{name}/rulesets?includes_parents=true")
     except RuntimeError as exc:
         detail = str(exc).split(";", 1)[0]
-        if detail.startswith("github_api_http_403_") or detail.startswith("github_api_http_404_"):
-            return {"inspection": "unavailable", "reason": detail}
+        status_code = getattr(exc, "status_code", None)
+        if status_code in {403, 404} or detail.startswith("github_api_http_403_") or detail.startswith("github_api_http_404_"):
+            return {"inspection": "unavailable", "reason": detail if detail.startswith("github_api_http_") else f"github_api_http_{status_code}_ruleset_inspection_unavailable"}
         raise
 
     repo_data = api.get(f"/repos/{owner}/{name}")
