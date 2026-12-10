@@ -303,7 +303,7 @@ def inspect_ruleset_merge_blockers(api: GitHubAPI, repository: str, base_branch:
     endpoint remains authoritative and its sanitized failure is recorded.
     """
     owner, name = repository.split("/", 1)
-    if not callable(getattr(api, "pages", None)) or not callable(getattr(api, "get", None)):
+    if not callable(getattr(api, "pages", None)):
         return {"inspection": "unavailable", "reason": "ruleset_api_not_supported"}
     try:
         rulesets = api.pages(f"/repos/{owner}/{name}/rulesets?includes_parents=true")
@@ -314,6 +314,8 @@ def inspect_ruleset_merge_blockers(api: GitHubAPI, repository: str, base_branch:
             return {"inspection": "unavailable", "reason": detail if detail.startswith("github_api_http_") else f"github_api_http_{status_code}_ruleset_inspection_unavailable"}
         raise
 
+    if not callable(getattr(api, "get", None)):
+        return {"inspection": "unavailable", "reason": "ruleset_api_not_supported"}
     repo_data = api.get(f"/repos/{owner}/{name}")
     default_branch = str(repo_data.get("default_branch", ""))
     branch_ref = f"refs/heads/{base_branch}"
