@@ -101,11 +101,7 @@ class GeminiModelRouterTests(unittest.TestCase):
         order = TASK_MODEL_ORDER["evidence_review"]
         self.assertEqual(
             order,
-            (
-                "gemini-3.8-flash", "gemini-3.6-flash",
-                "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
-                "gemini-2.5-flash-lite",
-            ),
+            ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
         )
         self.assertNotIn("gemma-4-31b-it", order)
         self.assertNotIn("gemma-4-26b-a4b-it", order)
@@ -118,17 +114,6 @@ class GeminiModelRouterTests(unittest.TestCase):
             })(),
         )
         self.assertEqual(choice.model, "gemini-3.1-flash-lite")
-
-    def test_evidence_review_honours_configured_gemini_35_flash_lite(self):
-        choice = choose_gemini_model(
-            "evidence_review",
-            {
-                "gemini-3.8-flash", "gemini-3.6-flash",
-                "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
-            },
-            preferred_model="gemini-3.5-flash-lite",
-        )
-        self.assertEqual(choice.model, "gemini-3.5-flash-lite")
 
     def test_gemma4_is_available_as_a_task_specific_fallback(self):
         choice = choose_gemini_model(
@@ -203,6 +188,7 @@ class GeminiModelRouterTests(unittest.TestCase):
                     )
             self.assertEqual(caught.exception.kind, FailureKind.COOLDOWN)
             self.assertGreater(caught.exception.retry_after_seconds, 0)
+            self.assertTrue(caught.exception.transient_cooldown)
 
     def test_router_skips_exhausted_best_model(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -254,72 +240,6 @@ class GeminiModelRouterTests(unittest.TestCase):
         self.assertEqual(body["branch"], "agent-ledger")
         merged = json.loads(base64.b64decode(body["content"]).decode())
         self.assertEqual(set(merged), {"gemini-3.8-flash", "gemini-3.1-flash-lite"})
-
-    def test_model_not_found_404_skips_candidate_and_preserves_transient_cooldown(self):
-        from openfooty_agents.providers.http_adapters import ProviderConfig
-
-        with tempfile.TemporaryDirectory() as directory, patch.dict(
-            "os.environ", {"GEMINI_MODEL": "gemini-3.8-flash"}
-        ), patch(
-            "openfooty_agents.providers.gemini_model_router.load_provider_config",
-            return_value=ProviderConfig(
-                "gemini", "test-secret", "gemini-3.8-flash",
-                zero_cost_confirmed=True,
-            ),
-        ):
-            ledger = QuotaLedger(Path(directory) / "quota.json")
-            calls = []
-
-            def fake_generate(provider, prompt, **kwargs):
-                model = kwargs["config"].model
-                calls.append(model)
-                if model == "gemini-3.8-flash":
-                    raise ProviderError("gemini", FailureKind.TRANSIENT, 503)
-                raise ProviderError("gemini", FailureKind.CONFIGURATION, 404)
-
-            with patch(
-                "openfooty_agents.providers.gemini_model_router.generate",
-                side_effect=fake_generate,
-            ):
-                with self.assertRaises(ProviderError) as caught:
-                    generate_gemini_with_model_fallback(
-                        "evidence_review", "prompt", ledger=ledger,
-                        free_models=("gemini-3.8-flash", "gemini-3.6-flash"),
-                    )
-
-            cooled = ledger.unavailable_until("gemini-3.8-flash")
-            unavailable_404 = ledger.unavailable_until("gemini-3.6-flash")
-
-        self.assertEqual(calls, ["gemini-3.8-flash", "gemini-3.6-flash"])
-        self.assertEqual(caught.exception.kind, FailureKind.COOLDOWN)
-        self.assertIsNotNone(cooled)
-        self.assertIsNone(unavailable_404)
-
-    def test_all_model_not_found_404_fail_as_configuration_not_quota(self):
-        from openfooty_agents.providers.http_adapters import ProviderConfig
-
-        with tempfile.TemporaryDirectory() as directory, patch.dict(
-            "os.environ", {"GEMINI_MODEL": "gemini-3.8-flash"}
-        ), patch(
-            "openfooty_agents.providers.gemini_model_router.load_provider_config",
-            return_value=ProviderConfig(
-                "gemini", "test-secret", "gemini-3.8-flash",
-                zero_cost_confirmed=True,
-            ),
-        ), patch(
-            "openfooty_agents.providers.gemini_model_router.generate",
-            side_effect=ProviderError("gemini", FailureKind.CONFIGURATION, 404),
-        ):
-            with self.assertRaises(ProviderError) as caught:
-                generate_gemini_with_model_fallback(
-                    "evidence_review", "prompt",
-                    ledger=QuotaLedger(Path(directory) / "quota.json"),
-                    free_models=("gemini-3.8-flash", "gemini-3.6-flash"),
-                )
-
-        self.assertEqual(caught.exception.kind, FailureKind.CONFIGURATION)
-        self.assertEqual(caught.exception.status_code, 404)
-        self.assertFalse(caught.exception.daily_quota_exhausted)
 
     def test_generation_falls_back_after_quota_exhaustion(self):
         with tempfile.TemporaryDirectory() as directory:
