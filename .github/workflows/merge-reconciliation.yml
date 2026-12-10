@@ -2,12 +2,10 @@ name: Automatic PR review and merge reconciliation
 
 on:
   workflow_dispatch:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, edited]
   schedule:
     - cron: "*/15 * * * *"
   workflow_run:
-    workflows: ["Agent Runtime Tests", "Network-Restricted Offline Runtime Acceptance"]
+    workflows: ["Network-Restricted Offline Runtime Acceptance"]
     types: [completed]
 
 permissions:
@@ -19,6 +17,14 @@ concurrency:
 
 jobs:
   reconcile:
+    # A single final acceptance workflow is the event-driven wake-up. Failed,
+    # manual, and main-push offline runs do not start reconciliation.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'pull_request'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
