@@ -1351,8 +1351,16 @@ def _run_guarded_merge_reconciliation(
             "reason": f"ledger_read_{type(exc).__name__}",
             "cooldown_state": state_status,
         }]
-    intake = _register_external_review_candidates(store, review_api, policy_path)
-    snapshot = store.load().snapshot
+    try:
+        intake = _register_external_review_candidates(store, review_api, policy_path)
+        snapshot = store.load().snapshot
+    except Exception as exc:  # noqa: BLE001 - persist cooldowns after intake/read failures
+        state_status = _persist_github_cooldown_state(cooldown_store, governor)
+        return [{
+            "status": "blocked",
+            "reason": f"reconciliation_intake_{type(exc).__name__}",
+            "cooldown_state": state_status,
+        }]
     candidates = [
         task for task in snapshot.tasks
         if task.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED)
