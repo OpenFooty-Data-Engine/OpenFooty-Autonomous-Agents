@@ -43,7 +43,7 @@ class GitHubCooldownPersistenceTests(unittest.TestCase):
     def test_does_not_overwrite_unsupported_state_schema(self):
         governor = GitHubRequestGovernor()
         store = _StateStore({"version": 99, "cooldowns": {}})
-        self.assertEqual(_persist_github_cooldown_state(store, governor), "unsupported_state_version")
+        self.assertEqual(_persist_github_cooldown_state(store, governor), "unsupported_state_schema")
         self.assertEqual(store.writes, [])
 
 
@@ -61,7 +61,7 @@ class GitHubCooldownPersistenceTests(unittest.TestCase):
     def test_restore_fails_closed_on_unsupported_schema(self):
         store = _StateStore({"version": 99, "cooldowns": {"publisher-primary": time.time() + 120}})
         governor = GitHubRequestGovernor()
-        self.assertEqual(restore_cooldowns(store, governor), "unsupported_state_version")
+        self.assertEqual(restore_cooldowns(store, governor), "unsupported_state_schema")
         self.assertEqual(governor.cooldown_snapshot(), {})
 
     def test_restore_fails_closed_on_malformed_cooldown_payload(self):
