@@ -16,6 +16,7 @@ from urllib.parse import quote
 from openfooty_agents.coordinator.merge_gate import MergePolicy, _is_high_risk
 from openfooty_agents.providers.gemini_model_router import TASK_MODEL_ORDER
 from openfooty_agents.providers.http_adapters import ProviderError, generate_with_fallback
+from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.providers.role_routing import providers_for_role
 from openfooty_agents.contracts.role_contract import Role
 
