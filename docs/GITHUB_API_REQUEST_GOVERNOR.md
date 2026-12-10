@@ -27,7 +27,9 @@ and dedicated merge client.
   `Cyber-Ghorst` secondary only on an explicit rate-limit response. A
   secondary request is not blocked by the primary account's cooldown.
 - The merge credential remains a distinct identity and is never used for
-  read-side evidence, publisher operations, or independent review.
+  read-side evidence, publisher operations, or independent review. Publisher
+  credentials are never used as a merge fallback; a failed dedicated merge
+  request blocks safely and leaves the PR open.
 - Safe metrics are emitted with reconciliation results: request count,
   remaining budget, cache hits/entries/invalidations, cooldown deferrals,
   rate-limit events, and budget exhaustion.
