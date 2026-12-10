@@ -960,7 +960,9 @@ def _register_external_review_candidates(
             owner, name = repository.split("/", 1)
             prefix = f"/repos/{owner}/{name}"
             pull_state = "all" if include_merged else "open"
-            pull_requests = api.pages(f"{prefix}/pulls?state={pull_state}&base=main&per_page=100")
+            # Include non-main and draft PRs in the inventory so they receive an
+            # explicit waiting reason instead of disappearing from automation.
+            pull_requests = api.pages(f"{prefix}/pulls?state={pull_state}&per_page=100")
             for listed in pull_requests:
                 number = listed.get("number")
                 if isinstance(number, bool) or not isinstance(number, int) or number < 1:
@@ -969,15 +971,28 @@ def _register_external_review_candidates(
                     pr = api.get(f"{prefix}/pulls/{number}")
                     is_merged = pr.get("state") == "closed" and pr.get("merged") is True
                     is_open = pr.get("state") == "open" and pr.get("merged") is not True
-                    if pr.get("draft") is True or (pr.get("base") or {}).get("ref") != "main":
-                        continue
+                    base_branch = (pr.get("base") or {}).get("ref", "")
                     if include_merged:
                         # The review-only reconciler repairs only already-recorded
                         # merged-PR history; it must not become a broad PR intake job.
-                        if not is_merged:
+                        if not is_merged or base_branch != "main":
                             continue
-                    elif not is_open:
-                        continue
+                    else:
+                        if not is_open:
+                            continue
+                        if pr.get("draft") is True:
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "draft_not_reviewable",
+                            })
+                            continue
+                        if base_branch != "main":
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "waiting_for_allowed_base_branch",
+                                "base_branch": str(base_branch)[:120],
+                            })
+                            continue
                     head = (pr.get("head") or {}).get("sha", "")
                     base = (pr.get("base") or {}).get("sha", "")
                     if not isinstance(head, str) or len(head) != 40:
@@ -1431,6 +1446,18 @@ def _run_guarded_merge_reconciliation(
                 )
             elif execute:
                 audit_result = {"status": "auditor_credential_unavailable"}
+            if audit_result and audit_result.get("decision") in {
+                "changes_requested", "request_changes",
+            }:
+                decisions.append({
+                    "task_id": task.task_id,
+                    "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "changes_requested_waiting_for_repair",
+                    "merged": False,
+                    "autonomous_review": audit_result,
+                })
+                continue
             result = execute_gate(
                 api, checkpoint.repository, checkpoint.pull_request, policy,
                 execute=execute, ledger_token=ledger_token,
