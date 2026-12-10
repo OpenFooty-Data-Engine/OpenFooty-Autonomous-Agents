@@ -63,6 +63,8 @@ The existing `live_api.py` uses a Live session in text-only mode and collects te
 Files:
 - `clock/coordinator/policy.js`
 - `clock/coordinator/policy.test.js`
+- `clock/coordinator/scheduler.js`
+- `clock/coordinator/scheduler.test.js`
 
 Implemented pure functions:
 - `assertSandboxOnlyPolicy`: rejects additional repositories, malformed trusted identity lists, unknown policy keys, invalid commands/checks/timeouts and malformed owner-signoff policy.
@@ -70,7 +72,7 @@ Implemented pure functions:
 - `validateSandboxPatchEnvelope`: checks base SHA, patch digest, result-tree SHA and exact path metadata. It does **not** apply or execute the patch.
 - `assertExactHeadEvidence`: requires test and review evidence to match the current PR head and base, all configured required checks to succeed, and the reviewer to be in the trusted auditor allowlist.
 
-The contract tests are wired into the control-plane repository's existing test workflow using `node --test clock/coordinator/policy.test.js`. They do not dispatch work or access credentials.
+The contract tests are wired into the control-plane repository's existing test workflow using `node --test clock/coordinator/policy.test.js` and `node --test clock/coordinator/scheduler.test.js`. The scheduler slice ports deterministic priority/dependency/path-conflict selection and bounded failure transitions: cooldowns defer without consuming attempts; transient/invalid output consumes bounded attempts; quota/configuration/permission/unknown failures block; refusals terminate. They do not dispatch work or access credentials.
 
 ## Acceptance gates before any production integration
 
