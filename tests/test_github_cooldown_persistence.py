@@ -1,4 +1,5 @@
 import unittest
+import time
 
 from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
 from openfooty_agents.coordinator.production_cycle import _persist_github_cooldown_state
@@ -20,13 +21,13 @@ class _StateStore:
 
 class GitHubCooldownPersistenceTests(unittest.TestCase):
     def test_persists_only_active_deadlines_and_preserves_other_identity_deadlines(self):
-        now = [1000.0]
-        governor = GitHubRequestGovernor(clock=lambda: now[0])
-        governor.load_cooldowns({"publisher-primary": 1100.0, "expired": 999.0})
+        now = time.time()
+        governor = GitHubRequestGovernor()
+        governor.load_cooldowns({"publisher-primary": now + 100, "expired": now - 1})
         governor.record_rate_limit("publisher-secondary", {"Retry-After": "90"})
         store = _StateStore({
             "version": 1,
-            "cooldowns": {"auditor": 1200.0, "expired-old": 900.0},
+            "cooldowns": {"auditor": now + 200, "expired-old": now - 100},
         })
 
         status = _persist_github_cooldown_state(store, governor)
@@ -36,9 +37,9 @@ class GitHubCooldownPersistenceTests(unittest.TestCase):
         self.assertEqual(
             store.document["cooldowns"],
             {
-                "auditor": 1200.0,
-                "publisher-primary": 1100.0,
-                "publisher-secondary": 1090.0,
+                "auditor": now + 200,
+                "publisher-primary": now + 100,
+                "publisher-secondary": now + 90,
             },
         )
 
