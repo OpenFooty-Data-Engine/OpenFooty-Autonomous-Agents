@@ -3,7 +3,7 @@ name: Automatic PR review and merge reconciliation
 on:
   workflow_dispatch:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
   pull_request_review:
     types: [submitted]
   schedule:
@@ -24,10 +24,17 @@ jobs:
     # PR lifecycle/review events provide immediate wake-ups. The final offline
     # acceptance event and scheduled/manual runs remain recovery backstops.
     if: >-
-      github.event_name != 'workflow_run' ||
       (
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'pull_request'
+        github.event_name != 'workflow_run' ||
+        (
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'pull_request'
+        )
+      ) &&
+      (
+        github.event_name != 'pull_request' ||
+        github.event.action != 'closed' ||
+        github.event.pull_request.merged == true
       )
     runs-on: ubuntu-latest
     timeout-minutes: 15
