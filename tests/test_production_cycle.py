@@ -402,8 +402,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 policy_path=Path("config/merge_policy.json"),
                 publisher_api=publisher_api,
             )
-        self.assertEqual(result[0]["audit_id"], "audit-1")
-        self.assertFalse(result[0]["merged"])
+        decision = next(item for item in result if item.get("task_id") == "task-1")
+        self.assertEqual(decision["audit_id"], "audit-1")
+        self.assertFalse(decision["merged"])
         self.assertFalse(gate.call_args.kwargs["execute"])
         self.assertEqual(gate.call_args.kwargs["ledger_token"], "central-ledger-token")
 
@@ -455,6 +456,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             "eligible": True, "audit_id": "audit-3", "reasons": [],
         }}, "merged": True}
         with (
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 44, "status": "already_registered"}]),
             patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
             patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval", return_value=True),
@@ -470,8 +472,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 policy_path=Path("config/merge_policy.json"),
                 publisher_api=publisher_api,
             )
-        self.assertTrue(result[0]["merged"])
-        self.assertEqual(result[0]["autonomous_review"]["status"], "existing_exact_head_approval_only")
+        decision = next(item for item in result if item.get("task_id") == "task-3")
+        self.assertTrue(decision["merged"])
+        self.assertEqual(decision["autonomous_review"]["status"], "existing_exact_head_approval_only")
         audit.assert_not_called()
         self.assertTrue(gate.call_args.kwargs["execute"])
 
@@ -493,6 +496,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             "eligible": True, "audit_id": "audit-2", "reasons": [],
         }}, "merged": True}
         with (
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 43, "status": "already_registered"}]),
             patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
             patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval", return_value=True),
@@ -506,8 +510,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 policy_path=Path("config/merge_policy.json"),
                 publisher_api=publisher_api,
             )
-        self.assertTrue(result[0]["merged"])
-        self.assertEqual(result[0]["autonomous_review"]["status"], "existing_exact_head_approval_only")
+        decision = next(item for item in result if item.get("task_id") == "task-2")
+        self.assertTrue(decision["merged"])
+        self.assertEqual(decision["autonomous_review"]["status"], "existing_exact_head_approval_only")
         self.assertTrue(gate.call_args.kwargs["execute"])
         audit.assert_not_called()
 
