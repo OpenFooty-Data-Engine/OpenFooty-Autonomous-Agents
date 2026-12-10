@@ -54,11 +54,11 @@ class GitHubRequestGovernorTests(unittest.TestCase):
     def test_secondary_publisher_has_its_own_budget_during_primary_cooldown(self):
         governor = GitHubRequestGovernor(max_requests=10)
         governor.record_rate_limit("jacksonader003-ship-it", {"Retry-After": "90"})
-        for _ in range(3):
+        for _ in range(6):
             governor.reserve("Cyber-Ghorst")
         with self.assertRaisesRegex(RuntimeError, "identity_request_budget_exhausted"):
             governor.reserve("Cyber-Ghorst")
-        self.assertEqual(governor.snapshot()["identity_role_requests"]["publisher_secondary"], 3)
+        self.assertEqual(governor.snapshot()["identity_role_requests"]["publisher_secondary"], 6)
 
     def test_merge_identity_has_its_own_hard_cap(self):
         governor = GitHubRequestGovernor(max_requests=10)
