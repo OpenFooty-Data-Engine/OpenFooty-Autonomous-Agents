@@ -770,8 +770,14 @@ def _append_external_review_candidate(snapshot, task: Task) -> tuple[Any, bool]:
     if active:
         prior = active[0]
         refreshed = replace(
-            prior, checkpoint=task.checkpoint,
-            status=TaskStatus.AWAITING_REVIEW, owner=None, last_error="",
+            prior,
+            checkpoint=task.checkpoint,
+            work_items=task.work_items,
+            title=task.title,
+            acceptance_criteria=task.acceptance_criteria,
+            status=TaskStatus.AWAITING_REVIEW,
+            owner=None,
+            last_error="",
         )
         tasks = tuple(
             refreshed if item.task_id == prior.task_id else item
