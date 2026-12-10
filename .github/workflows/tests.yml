@@ -27,6 +27,8 @@ jobs:
         run: node --test clock/state.test.js
       - name: Run sandbox coordinator policy tests
         run: node --test clock/coordinator/policy.test.js
+      - name: Run sandbox coordinator scheduler tests
+        run: node --test clock/coordinator/scheduler.test.js
 
   handoff-action-smoke:
     runs-on: ubuntu-latest
