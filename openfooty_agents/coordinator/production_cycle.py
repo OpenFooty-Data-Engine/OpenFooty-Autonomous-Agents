@@ -759,8 +759,12 @@ def _is_control_plane_reconciliation_check(api: GitHubAPI, prefix: str, check: d
     run_id = suffix.split("/", 1)[0]
     if not run_id.isdigit():
         return False
-    run = api.get(f"{prefix}/actions/runs/{run_id}")
-    return run.get("path") in _CONTROL_PLANE_RECONCILIATION_WORKFLOWS
+    try:
+        run = api.get(f"{prefix}/actions/runs/{run_id}")
+    except Exception:
+        # If provenance cannot be verified, retain the check as blocking.
+        return False
+    return isinstance(run, dict) and run.get("path") in _CONTROL_PLANE_RECONCILIATION_WORKFLOWS
 
 
 def _append_external_review_candidate(snapshot, task: Task) -> tuple[Any, bool]:
