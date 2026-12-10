@@ -8,6 +8,7 @@ reload and revalidate leases, task state and path locks before bounded retries.
 from __future__ import annotations
 
 import base64
+import binascii
 from dataclasses import dataclass
 import json
 import os
@@ -16,6 +17,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 import time
 
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
 from openfooty_agents.coordinator.ledger import (
     LedgerAccessError,
     LedgerConflictError,
@@ -59,6 +61,8 @@ class GitHubContentsLedgerStore:
         branch: str = DEFAULT_BRANCH,
         path: str = DEFAULT_PATH,
         timeout_seconds: int = 20,
+        governor: GitHubRequestGovernor | None = None,
+        identity_label: str = "ledger",
     ) -> None:
         if repository != DEFAULT_REPOSITORY:
             raise ValueError("Ledger writes are restricted to the private central repository")
@@ -78,6 +82,10 @@ class GitHubContentsLedgerStore:
         self.branch = branch
         self.path = path
         self.timeout_seconds = timeout_seconds
+        if not isinstance(identity_label, str) or not identity_label.strip():
+            raise ValueError("A non-empty ledger API identity label is required")
+        self.governor = governor or GitHubRequestGovernor()
+        self.identity_label = identity_label.strip()
 
     def _request(self, method: str, body: dict | None = None) -> dict:
         owner, name = self.repository.split("/", 1)
@@ -87,6 +95,14 @@ class GitHubContentsLedgerStore:
         )
         if method == "GET":
             endpoint += f"?ref={quote(self.branch, safe='')}"
+        cacheable = method == "GET"
+        if cacheable:
+            found, cached = self.governor.lookup(self.identity_label, endpoint)
+            if found:
+                return cached[0]
+        else:
+            self.governor.invalidate()
+        self.governor.reserve(self.identity_label)
         headers = {
             "Authorization": f"Bearer {self.token}",
             "Accept": "application/vnd.github+json",
@@ -101,6 +117,9 @@ class GitHubContentsLedgerStore:
         try:
             with urlopen(request, timeout=self.timeout_seconds) as response:
                 payload = json.loads(response.read().decode("utf-8"))
+                self.governor.observe_headers(self.identity_label, response.headers)
+                if cacheable:
+                    self.governor.store(self.identity_label, endpoint, payload, response.headers)
         except HTTPError as exc:
             if exc.code == 409:
                 raise LedgerConflictError(
@@ -108,6 +127,7 @@ class GitHubContentsLedgerStore:
                 ) from None
             if exc.code in (403, 429):
                 headers = exc.headers
+                self.governor.observe_headers(self.identity_label, headers)
                 retry_header = headers.get("Retry-After") if headers is not None else None
                 remaining = headers.get("X-RateLimit-Remaining") if headers is not None else None
                 reset = headers.get("X-RateLimit-Reset") if headers is not None else None
@@ -116,10 +136,11 @@ class GitHubContentsLedgerStore:
                     body = exc.read(2048).decode("utf-8", errors="replace").lower()
                 except (OSError, AttributeError):
                     pass
-                rate_limited = exc.code == 429 or bool(retry_header) or remaining == "0" or (
+                rate_limited = exc.code == 429 or remaining == "0" or (
                     "secondary rate limit" in body or "rate limit exceeded" in body
                 )
                 if rate_limited:
+                    self.governor.record_rate_limit(self.identity_label, headers)
                     delay = None
                     try:
                         delay = max(0.0, float(retry_header)) if retry_header else None
@@ -183,3 +204,43 @@ class GitHubContentsLedgerStore:
         if not isinstance(blob_sha, str) or not blob_sha or not isinstance(commit_sha, str) or not commit_sha:
             raise LedgerTransportError("GitHub save response omitted new ledger version identifiers")
         return LedgerVersion(snapshot, blob_sha, commit_sha, self.branch, self.path)
+
+
+    def load_json_document(self) -> tuple[dict, str | None]:
+        """Read a small auxiliary JSON document from this private ledger branch."""
+        try:
+            payload = self._request("GET")
+        except LedgerAccessError as exc:
+            if "HTTP 404" in str(exc):
+                return {}, None
+            raise
+        if payload.get("type") != "file" or not isinstance(payload.get("content"), str):
+            raise LedgerTransportError("Auxiliary state path is not a regular file")
+        try:
+            raw = base64.b64decode(payload["content"], validate=False).decode("utf-8")
+            document = json.loads(raw)
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError, binascii.Error):
+            raise LedgerStoreError("Auxiliary state document failed structural validation") from None
+        blob_sha = payload.get("sha")
+        if not isinstance(document, dict) or not isinstance(blob_sha, str) or not blob_sha:
+            raise LedgerTransportError("Auxiliary state response omitted a valid document or blob SHA")
+        return document, blob_sha
+
+    def save_json_document(self, document: dict, expected_blob_sha: str | None) -> str:
+        """CAS-write an auxiliary JSON document on the existing private ledger branch."""
+        if not isinstance(document, dict):
+            raise ValueError("Auxiliary state must be a JSON object")
+        raw = json.dumps(document, sort_keys=True, separators=(",", ":"))
+        encoded = base64.b64encode(raw.encode("utf-8")).decode("ascii")
+        body = {
+            "message": "Update OpenFooty GitHub API cooldown state",
+            "content": encoded,
+            "branch": self.branch,
+        }
+        if expected_blob_sha:
+            body["sha"] = expected_blob_sha
+        payload = self._request("PUT", body)
+        blob_sha = (payload.get("content") or {}).get("sha")
+        if not isinstance(blob_sha, str) or not blob_sha:
+            raise LedgerTransportError("Auxiliary state save omitted the new blob SHA")
+        return blob_sha
