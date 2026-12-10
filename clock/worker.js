@@ -44,12 +44,17 @@ export class RepositoryClock extends DurableObject {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       const state = await this.ctx.storage.get("state") ?? createInitialClockState();
+      const ledgerShadow = await this.ctx.storage.get("ledger_shadow_observation") ?? {
+        status: "disabled",
+        reason: "no_shadow_observation_recorded",
+      };
       return json({
         ok: true,
         component: "openfooty-sandbox-clock",
         mode: this.env.CLOCK_MODE || "shadow",
         target_repository: SANDBOX_REPOSITORY,
         state,
+        ledger_shadow: ledgerShadow,
       });
     }
 
@@ -102,6 +107,14 @@ export class RepositoryClock extends DurableObject {
         ledgerShadow = await readLedgerShadow({
           token: this.env.LEDGER_READ_TOKEN,
         });
+      }
+      try {
+        await this.ctx.storage.put("ledger_shadow_observation", {
+          observed_at_ms: Date.now(),
+          ...ledgerShadow,
+        });
+      } catch {
+        ledgerShadow = { status: "unavailable", reason: "observation_persistence_failed" };
       }
       return this.settle(decision.tickId, {
         ok: false,
