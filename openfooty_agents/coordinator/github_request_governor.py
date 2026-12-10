@@ -17,6 +17,14 @@ from typing import Any
 class GitHubRequestGovernor:
     """Bound requests and cache only successful GET responses for one cycle."""
 
+    _ROLE_IDENTITIES = {
+        "publisher_primary": {"jacksonader003-ship-it", "publisher", "primary"},
+        "publisher_secondary": {"cyber-ghorst", "secondary"},
+        "auditor": {"auditor"},
+        "merge": {"merge"},
+        "ledger": {"ledger"},
+    }
+
     def __init__(
         self,
         *,
@@ -39,11 +47,28 @@ class GitHubRequestGovernor:
             "cached_reads": 0,
             "cache_invalidations": 0,
             "budget_exhaustions": 0,
+            "identity_budget_deferrals": 0,
             "cooldown_deferrals": 0,
             "rate_limit_events": 0,
             "publisher_fallbacks": 0,
         }
         self._identity_requests: dict[str, int] = {}
+        self._role_requests: dict[str, int] = {}
+        self._role_limits = {
+            "publisher_primary": max(1, int(max_requests * 0.50)),
+            "publisher_secondary": max(1, int(max_requests * 0.35)),
+            "auditor": max(1, int(max_requests * 0.30)),
+            "merge": max(1, int(max_requests * 0.25)),
+            "ledger": max(1, int(max_requests * 0.20)),
+            "other": max(1, int(max_requests * 0.15)),
+        }
+        self._identity_reserves = {
+            "publisher_primary": int(max_requests * 0.20),
+            "publisher_secondary": int(max_requests * 0.10),
+            "auditor": int(max_requests * 0.20),
+            "merge": int(max_requests * 0.15),
+            "ledger": int(max_requests * 0.10),
+        }
         self._identity_headers: dict[str, dict[str, str | int]] = {}
         self._publisher_failovers: list[dict[str, str]] = []
 
@@ -58,18 +83,56 @@ class GitHubRequestGovernor:
         self._metrics["cached_reads"] += 1
         return True, value
 
+    @staticmethod
+    def _budget_role(identity: str) -> str:
+        normalized = identity.strip().casefold()
+        if normalized in {"jacksonader003-ship-it", "publisher"}:
+            return "publisher_primary"
+        if normalized == "cyber-ghorst":
+            return "publisher_secondary"
+        if normalized in {"auditor", "merge", "ledger"}:
+            return normalized
+        return "other"
+
+    def _protected_role_reserve(self, role: str, now: float) -> int:
+        if self._role_requests.get(role, 0) >= self._role_limits.get(role, 0):
+            return 0
+        if any(
+            now < self._cooldowns.get(other_identity, 0.0)
+            for other_identity in self._ROLE_IDENTITIES.get(role, set())
+        ):
+            return 0
+        return max(0, self._identity_reserves.get(role, 0) - self._role_requests.get(role, 0))
+
     def reserve(self, identity: str) -> None:
         now = self._clock()
         deadline = self._cooldowns.get(identity, 0.0)
         if now < deadline:
             self._metrics["cooldown_deferrals"] += 1
             raise RuntimeError("github_api_rate_limited_cooldown_active")
-        if self._requests >= self.max_requests:
+        remaining = self.max_requests - self._requests
+        if remaining <= 0:
             self._metrics["budget_exhaustions"] += 1
             raise RuntimeError("github_api_request_budget_exhausted")
+        role = self._budget_role(identity)
+        identity_limit = self._role_limits.get(role, self._role_limits["other"])
+        if self._identity_requests.get(identity, 0) >= identity_limit:
+            self._metrics["budget_exhaustions"] += 1
+            self._metrics["identity_budget_deferrals"] += 1
+            raise RuntimeError("github_api_identity_request_budget_exhausted")
+        protected_for_others = sum(
+            self._protected_role_reserve(other_role, now)
+            for other_role in self._identity_reserves
+            if other_role != role
+        )
+        if remaining <= protected_for_others:
+            self._metrics["budget_exhaustions"] += 1
+            self._metrics["identity_budget_deferrals"] += 1
+            raise RuntimeError("github_api_request_budget_reserved_for_other_identities")
         self._requests += 1
         self._metrics["requests"] += 1
         self._identity_requests[identity] = self._identity_requests.get(identity, 0) + 1
+        self._role_requests[role] = self._role_requests.get(role, 0) + 1
 
     def observe_headers(self, identity: str, headers: Any) -> None:
         """Retain only safe rate-limit metadata, never response content or credentials."""
@@ -91,6 +154,7 @@ class GitHubRequestGovernor:
             if safe_retry:
                 observed["retry_after"] = safe_retry
         if observed:
+            observed["observed_at"] = int(self._clock())
             current = self._identity_headers.setdefault(identity, {})
             current.update(observed)
 
@@ -156,8 +220,9 @@ class GitHubRequestGovernor:
                 and isinstance(deadline, (int, float)) and not isinstance(deadline, bool)
                 and deadline > now
             ):
+                bounded_deadline = min(float(deadline), now + 604800.0)
                 self._cooldowns[identity.strip()] = max(
-                    self._cooldowns.get(identity.strip(), 0.0), float(deadline)
+                    self._cooldowns.get(identity.strip(), 0.0), bounded_deadline
                 )
 
     def cooldown_snapshot(self) -> dict[str, float]:
@@ -185,9 +250,80 @@ class GitHubRequestGovernor:
             "request_budget": self.max_requests,
             "requests_remaining_in_budget": max(0, self.max_requests - self._requests),
             "cache_entries": len(self._cache),
+            "identity_requests": dict(sorted(self._identity_requests.items())),
+            "identity_role_requests": dict(sorted(self._role_requests.items())),
+            "identity_role_limits": dict(sorted(self._role_limits.items())),
+            "identity_reserves": dict(sorted(self._identity_reserves.items())),
+            "identity_reserves_remaining": {
+                role: self._protected_role_reserve(role, self._clock())
+                for role in sorted(self._identity_reserves)
+            },
             "active_identity_cooldowns": sum(
                 1 for deadline in self._cooldowns.values() if deadline > self._clock()
             ),
             "identities": identities,
             "publisher_failovers": list(self._publisher_failovers),
         }
+
+
+def restore_cooldowns(state_store, governor: GitHubRequestGovernor) -> str:
+    """Restore persisted cooldowns or return a fixed fail-closed diagnostic."""
+    if state_store is None:
+        return "skipped_no_state_store"
+    try:
+        document, _ = state_store.load_json_document()
+        if document and document.get("version") not in (None, 1):
+            return "unsupported_state_version"
+        governor.load_cooldowns(document.get("cooldowns", {}))
+        return "loaded"
+    except Exception as exc:  # noqa: BLE001 - expose only a fixed exception category
+        return f"failed_{type(exc).__name__}"
+
+
+def persist_cooldown_state(state_store, governor: GitHubRequestGovernor) -> str:
+    """CAS-persist active identity cooldowns for the next coordinator cycle."""
+    if state_store is None:
+        return "skipped_no_state_store"
+
+    def merge_deadlines(document):
+        current = document.get("cooldowns", {}) if isinstance(document, dict) else {}
+        merged = {}
+        now = governor._clock()
+        if isinstance(current, dict):
+            for identity, deadline in current.items():
+                if (
+                    isinstance(identity, str) and identity.strip()
+                    and isinstance(deadline, (int, float)) and not isinstance(deadline, bool)
+                    and deadline > now
+                ):
+                    merged[identity.strip()] = min(float(deadline), now + 604800.0)
+        for identity, deadline in governor.cooldown_snapshot().items():
+            merged[identity] = max(merged.get(identity, 0.0), float(deadline))
+        return merged
+
+    try:
+        document, blob_sha = state_store.load_json_document()
+        if document and document.get("version") not in (None, 1):
+            return "unsupported_state_version"
+        merged = merge_deadlines(document)
+        existing = document.get("cooldowns", {}) if isinstance(document, dict) else {}
+        if document.get("version") == 1 and existing == merged:
+            return "unchanged"
+        for _ in range(3):
+            try:
+                state_store.save_json_document({
+                    "version": 1,
+                    "cooldowns": merged,
+                    "updated_at": int(governor._clock()),
+                }, blob_sha)
+                return "saved"
+            except Exception as exc:  # noqa: BLE001 - bounded CAS conflict recovery
+                if type(exc).__name__ != "LedgerConflictError" and "HTTP 422" not in str(exc):
+                    return f"failed_{type(exc).__name__}"
+                document, blob_sha = state_store.load_json_document()
+                if document and document.get("version") not in (None, 1):
+                    return "unsupported_state_version"
+                merged = merge_deadlines(document)
+        return "conflict_after_bounded_retries"
+    except Exception as exc:  # noqa: BLE001 - expose only a fixed exception category
+        return f"failed_{type(exc).__name__}"
