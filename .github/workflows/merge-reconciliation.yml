@@ -39,8 +39,8 @@ jobs:
       - name: Verify primary publisher or rate-limit-only secondary failover
         # The Python coordinator independently verifies the same account before use.
         env:
-          TARGET_REPOSITORY_PUBLISHER_TOKEN: \${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
-          CYBER_GHORST_PUBLISHER_TOKEN: \${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}
+          TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
+          CYBER_GHORST_PUBLISHER_TOKEN: ${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}
           OPENFOOTY_EXPECTED_TASK_EXECUTOR_LOGIN: jacksonader003-ship-it
           OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN: Cyber-Ghorst
         run: |
@@ -55,7 +55,7 @@ jobs:
             local status message login remaining retry_after
             status="$(curl --silent --show-error --output "$response_file" \
               --dump-header "$headers_file" --write-out '%{http_code}' \
-              -H "Authorization: Bearer \${token}" \
+              -H "Authorization: Bearer ${token}" \
               -H "Accept: application/vnd.github+json" \
               -H "X-GitHub-Api-Version: 2022-11-28" \
               https://api.github.com/user)" || return 20
@@ -85,14 +85,14 @@ jobs:
             remaining="$(awk 'BEGIN{IGNORECASE=1} /^x-ratelimit-remaining:/ {gsub("\r","",$2); print $2}' "$headers_file" | tail -1)"
             retry_after="$(awk 'BEGIN{IGNORECASE=1} /^retry-after:/ {gsub("\r","",$2); print $2}' "$headers_file" | tail -1)"
             if [[ "$status" == "429" || "$remaining" == "0" || -n "$retry_after" || "$message" == *"rate limit"* ]]; then
-              echo "::warning::Publisher '$expected' is rate limited (HTTP $status; remaining=\${remaining:-unknown})."
+              echo "::warning::Publisher '$expected' is rate limited (HTTP $status; remaining=${remaining:-unknown})."
               return 10
             fi
             echo "::error::Publisher '$expected' failed identity verification (HTTP $status); not treating this as a rate-limit event."
             return 20
           }
 
-          if [[ -z "\${TARGET_REPOSITORY_PUBLISHER_TOKEN}" ]]; then
+          if [[ -z "${TARGET_REPOSITORY_PUBLISHER_TOKEN}" ]]; then
             echo "::error::Primary publisher credential is missing."
             exit 1
           fi
@@ -102,7 +102,7 @@ jobs:
           set -e
           if [[ "$primary_status" == "0" ]]; then
             selected_login="$primary_login"
-          elif [[ "$primary_status" == "10" && -n "\${CYBER_GHORST_PUBLISHER_TOKEN}" ]]; then
+          elif [[ "$primary_status" == "10" && -n "${CYBER_GHORST_PUBLISHER_TOKEN}" ]]; then
             set +e
             secondary_login="$(verify_account "$CYBER_GHORST_PUBLISHER_TOKEN" "$OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN")"
             secondary_status=$?
