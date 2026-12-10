@@ -3,19 +3,19 @@ import unittest
 
 
 class ReconciliationTriggerPolicyTests(unittest.TestCase):
-    def test_pr_lifecycle_and_review_events_wake_reconciliation_without_trusting_pr_code(self):
+    def test_review_dispatch_uses_successful_check_recovery_without_fragile_pr_hooks(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
-        self.assertIn("pull_request:", workflow)
-        self.assertIn("types: [opened, synchronize, reopened, ready_for_review, closed]", workflow)
-        self.assertIn("pull_request_review:", workflow)
-        self.assertIn("types: [submitted]", workflow)
-        self.assertIn("github.event.pull_request.merged == true", workflow)
+        self.assertNotIn("pull_request:", workflow)
+        self.assertNotIn("pull_request_review:", workflow)
         self.assertIn('workflows: ["Network-Restricted Offline Runtime Acceptance"]', workflow)
-        self.assertNotIn("pull_request_target:", workflow)
         self.assertIn("ref: main", workflow)
         self.assertIn("persist-credentials: false", workflow)
         self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
         self.assertIn("github.event.workflow_run.event == 'pull_request'", workflow)
+        self.assertIn("Verify independent auditor credential identity", workflow)
+        self.assertIn("expected CyGhJa002", workflow)
+        self.assertIn("--review-open-prs-only", workflow)
+        self.assertNotIn("--reconcile-merges-only", workflow)
 
     def test_scheduled_recovery_and_manual_operator_trigger_remain(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
@@ -26,7 +26,7 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
     def test_reconciliation_keeps_identity_and_review_gate_steps(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
         self.assertNotIn("Verify primary publisher or rate-limit-only secondary failover", workflow)
-        self.assertIn("Request independent reviews and merge eligible PRs", workflow)
+        self.assertIn("Submit independent reviews for eligible open PRs (never merge)", workflow)
         self.assertIn("TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}", workflow)
         self.assertIn("CYBER_GHORST_PUBLISHER_TOKEN: ${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}", workflow)
         self.assertIn("OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}", workflow)
