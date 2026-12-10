@@ -1043,6 +1043,43 @@ class ExternalReviewLedgerGenerationTests(unittest.TestCase):
             "c" * 40,
         )
 
+    def test_changed_evidence_refreshes_the_complete_review_file_scope(self):
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import TaskStatus, WorkItem
+
+        old = self._task(self._checkpoint("a" * 40, "b" * 40))
+        candidate = self._task(self._checkpoint("c" * 40, "d" * 40))
+        candidate = replace(
+            candidate,
+            work_items=(WorkItem(
+                item_id="review-pr-229",
+                title="Review all changed files in exact PR snapshot #229",
+                paths=(
+                    "openfooty_agents/coordinator/production_cycle.py",
+                    "openfooty_agents/coordinator/github_checks.py",
+                    "openfooty_agents/coordinator/github_merge_runtime.py",
+                    "tests/test_production_cycle.py",
+                    "tests/test_github_checks.py",
+                    "tests/test_github_merge_runtime.py",
+                ),
+                acceptance_criteria=("Review every changed file",),
+            ),),
+        )
+
+        updated, changed = _append_external_review_candidate(
+            LedgerSnapshot((old,)), candidate,
+        )
+
+        self.assertTrue(changed)
+        self.assertEqual(len(updated.tasks), 1)
+        refreshed = updated.tasks[0]
+        self.assertEqual(refreshed.status, TaskStatus.AWAITING_REVIEW)
+        self.assertEqual(refreshed.checkpoint, candidate.checkpoint)
+        self.assertEqual(refreshed.work_items, candidate.work_items)
+        self.assertEqual(refreshed.title, candidate.title)
+        self.assertEqual(refreshed.acceptance_criteria, candidate.acceptance_criteria)
+
+
     def test_identical_evidence_never_duplicates_or_revives_a_blocked_record(self):
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
         from openfooty_agents.coordinator.scheduler import TaskStatus
