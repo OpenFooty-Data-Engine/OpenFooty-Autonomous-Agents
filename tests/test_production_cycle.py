@@ -654,6 +654,77 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(repeated[0]["status"], "already_registered")
         self.assertEqual(store.saves, 1)
 
+    def test_review_only_intake_registers_merged_pr_from_immutable_head_parent(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+        from openfooty_agents.coordinator.review import decode_review_checkpoint
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        head, tested_base, live_base, tree = "d" * 40, "b" * 40, "e" * 40, "c" * 40
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot(())
+                self.saves = 0
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.saves += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha="new-ledger-blob")
+
+        class API:
+            def pages(self, path):
+                if path.endswith("/pulls?state=all&base=main&per_page=100"):
+                    return [{"number": 226}]
+                if path.endswith("/pulls/226/files?per_page=100"):
+                    return [{"filename": ".github/workflows/example.yml"}]
+                return []
+            def get(self, path):
+                if path.endswith("/pulls/226"):
+                    return {
+                        "state": "closed", "draft": False, "merged": True, "mergeable": None,
+                        "base": {"ref": "main", "sha": live_base},
+                        "head": {"sha": head, "repo": {"full_name": repository}},
+                    }
+                if path.endswith(f"/commits/{head}"):
+                    return {
+                        "parents": [{"sha": tested_base}],
+                        "commit": {"tree": {"sha": tree}},
+                    }
+                if "/actions/runs?" in path:
+                    return {"workflow_runs": [{
+                        "head_sha": head,
+                        "pull_requests": [{"number": 226, "base": {"sha": tested_base}}],
+                    }]}
+                if path.endswith("/check-runs?per_page=100"):
+                    return {"total_count": 2, "check_runs": [
+                        {"name": "unit-tests", "head_sha": head,
+                         "status": "completed", "conclusion": "success"},
+                        {"name": "offline-runtime-acceptance", "head_sha": head,
+                         "status": "completed", "conclusion": "success"},
+                    ]}
+                raise AssertionError(f"Unexpected API path: {path}")
+            def request(self, *args, **kwargs):
+                raise AssertionError("Review-only intake must never update a PR branch")
+
+        store = Store()
+        results = _register_external_review_candidates(
+            store, API(), Path("config/merge_policy.json"),
+            include_merged=True, allow_branch_update=False,
+        )
+        self.assertEqual(results[0]["status"], "registered_for_independent_review")
+        self.assertEqual(store.saves, 1)
+        self.assertEqual(len(store.snapshot.tasks), 1)
+        task = store.snapshot.tasks[0]
+        self.assertEqual(task.status, TaskStatus.AWAITING_REVIEW)
+        checkpoint = decode_review_checkpoint(task.checkpoint)
+        self.assertEqual(checkpoint.pull_request, 226)
+        self.assertEqual(checkpoint.tested_base_sha, tested_base)
+        self.assertNotEqual(checkpoint.tested_base_sha, live_base)
+        self.assertEqual(checkpoint.tested_tree_sha, tree)
+
     def test_external_pr_review_intake_keeps_untrusted_reconcile_checks_blocking(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
