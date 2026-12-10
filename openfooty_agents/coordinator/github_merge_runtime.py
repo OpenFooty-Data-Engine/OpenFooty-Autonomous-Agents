@@ -238,11 +238,7 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     # dedicated merge credential for the final merge request only.
     owner, name = repository.split("/", 1)
     prefix = f"/repos/{owner}/{name}"
-    ledger_governor = getattr(api, "governor", None) or GitHubRequestGovernor()
-    ledger = GitHubContentsLedgerStore(
-        token=ledger_token or api.token, governor=ledger_governor,
-        identity_label="ledger",
-    ).load().snapshot
+    ledger = GitHubContentsLedgerStore(token=ledger_token or api.token).load().snapshot
     checkpoints = []
     for task in ledger.tasks:
         if task.status not in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) or not task.checkpoint:
