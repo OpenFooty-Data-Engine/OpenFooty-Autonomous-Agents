@@ -1055,6 +1055,7 @@ def _register_external_review_candidates(
                                 continue
                             head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
                             if allow_branch_update and head_repository == repository and pr.get("mergeable") is True:
+                                stage = "branch_update"
                                 api.request(
                                     "PUT", f"{API}{prefix}/pulls/{number}/update-branch",
                                     {"expected_head_sha": head},
@@ -1142,6 +1143,7 @@ def _register_external_review_candidates(
                         head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
                         if (stale_base_run and allow_branch_update and head_repository == repository
                             and pr.get("mergeable") is True):
+                            stage = "branch_update"
                             api.request(
                                 "PUT", f"{API}{prefix}/pulls/{number}/update-branch",
                                 {"expected_head_sha": head},
