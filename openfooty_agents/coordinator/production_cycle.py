@@ -11,6 +11,7 @@ import base64
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
+import hashlib
 import logging
 import sys
 import os
@@ -762,6 +763,70 @@ def _is_control_plane_reconciliation_check(api: GitHubAPI, prefix: str, check: d
     return run.get("path") in _CONTROL_PLANE_RECONCILIATION_WORKFLOWS
 
 
+def _append_external_review_candidate(snapshot, task: Task) -> tuple[Any, bool]:
+    """Append a new evidence generation without rewriting blocked history.
+
+    Active review records may be refreshed when GitHub evidence changes. A
+    blocked/failed record is immutable: changed evidence gets a deterministic
+    generation-specific task ID, while identical evidence is never duplicated.
+    """
+    from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+    checkpoint = decode_review_checkpoint(task.checkpoint)
+    same_pr = []
+    for prior in snapshot.tasks:
+        if not prior.checkpoint:
+            continue
+        try:
+            prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
+        except ValueError:
+            continue
+        if (
+            prior_checkpoint.repository == checkpoint.repository
+            and prior_checkpoint.pull_request == checkpoint.pull_request
+        ):
+            same_pr.append((prior, prior_checkpoint))
+
+    # An exact checkpoint already exists in any state. Do not duplicate or
+    # revive an exhausted/blocked historical record on every scheduled pass.
+    for prior, prior_checkpoint in same_pr:
+        if prior.checkpoint == task.checkpoint:
+            return snapshot, False
+
+    # A live review record can move to a newer exact evidence generation.
+    # Historical blocked/failed records are deliberately never rewritten.
+    active = [
+        prior for prior, _ in same_pr
+        if prior.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED)
+    ]
+    if len(active) > 1:
+        raise ValueError("Multiple active review records exist for the same pull request")
+    if active:
+        prior = active[0]
+        refreshed = replace(
+            prior, checkpoint=task.checkpoint,
+            status=TaskStatus.AWAITING_REVIEW, owner=None, last_error="",
+        )
+        tasks = tuple(
+            refreshed if item.task_id == prior.task_id else item
+            for item in snapshot.tasks
+        )
+        return LedgerSnapshot(tasks, snapshot.claims), True
+
+    task_id = task.task_id
+    existing_ids = {prior.task_id for prior in snapshot.tasks}
+    if task_id in existing_ids:
+        generation = hashlib.sha256(task.checkpoint.encode("utf-8")).hexdigest()[:16]
+        task_id = f"{task.task_id}-{generation}"
+    if task_id in existing_ids:
+        prior = next(item for item in snapshot.tasks if item.task_id == task_id)
+        if prior.checkpoint == task.checkpoint:
+            return snapshot, False
+        raise ValueError("Evidence-generation task ID collision")
+    candidate = replace(task, task_id=task_id)
+    return LedgerSnapshot(snapshot.tasks + (candidate,), snapshot.claims), True
+
+
 def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Path) -> list[dict[str, Any]]:
     """Create ledger checkpoints only from independently verifiable exact-head GitHub evidence.
 
@@ -949,36 +1014,9 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                         role="evidence_review",
                         max_attempts=1,
                     )
-                    def add_candidate(snapshot):
-                        from openfooty_agents.coordinator.ledger import LedgerSnapshot
-                        for prior in snapshot.tasks:
-                            same_task_id = prior.task_id == task_id
-                            same_pr_checkpoint = False
-                            if prior.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) and prior.checkpoint:
-                                try:
-                                    prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
-                                    same_pr_checkpoint = (
-                                        prior_checkpoint.repository == repository
-                                        and prior_checkpoint.pull_request == number
-                                    )
-                                except ValueError:
-                                    pass
-                            if not (same_task_id or same_pr_checkpoint):
-                                continue
-                            if prior.checkpoint == checkpoint:
-                                return snapshot, False
-                            if not same_pr_checkpoint:
-                                raise ValueError("External review task ID already exists with different evidence")
-                            refreshed = replace(
-                                prior, checkpoint=checkpoint,
-                                status=TaskStatus.AWAITING_REVIEW,
-                                owner=None, last_error="",
-                            )
-                            tasks = tuple(refreshed if item.task_id == prior.task_id else item
-                                          for item in snapshot.tasks)
-                            return LedgerSnapshot(tasks, snapshot.claims), True
-                        return LedgerSnapshot(snapshot.tasks + (task,), snapshot.claims), True
-                    _, registered, _ = mutate_snapshot(store, add_candidate)
+                    _, registered, _ = mutate_snapshot(
+                        store, lambda snapshot: _append_external_review_candidate(snapshot, task),
+                    )
                     results.append({
                         "repository": repository, "pull_request": number,
                         "status": "registered_for_independent_review" if registered else "already_registered",
