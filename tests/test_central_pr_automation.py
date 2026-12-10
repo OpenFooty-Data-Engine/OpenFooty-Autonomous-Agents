@@ -19,8 +19,8 @@ class FakeAPI:
             "additions": 2, "deletions": 0, "patch": "+safe change",
         }]
         self.checks = checks if checks is not None else [
-            {"name": "Agent Runtime Tests", "head_sha": HEAD, "status": "completed", "conclusion": "success", "completed_at": "2026-12-09T12:00:00Z"},
-            {"name": "Network-Restricted Offline Runtime Acceptance", "head_sha": HEAD, "status": "completed", "conclusion": "success", "completed_at": "2026-12-09T12:01:00Z"},
+            {"name": "unit-tests", "head_sha": HEAD, "status": "completed", "conclusion": "success", "completed_at": "2026-12-09T12:00:00Z"},
+            {"name": "offline-runtime-acceptance", "head_sha": HEAD, "status": "completed", "conclusion": "success", "completed_at": "2026-12-09T12:01:00Z"},
             {"name": "Optional proof", "head_sha": HEAD, "status": "completed", "conclusion": "skipped", "completed_at": "2026-12-09T12:02:00Z"},
         ]
         self.total_count = len(self.checks) if total_count is None else total_count
@@ -64,6 +64,11 @@ class FakeAPI:
 
 
 class CentralPRAutomationTests(unittest.TestCase):
+    def test_required_checks_use_github_job_names_not_workflow_display_names(self):
+        api = FakeAPI()
+        result = audit_pr(api, REPO, 7, HEAD)
+        self.assertEqual(result["status"], "approved")
+
     def test_auditor_approves_high_risk_exact_head_with_all_required_checks(self):
         api = FakeAPI()
         result = audit_pr(api, REPO, 7, HEAD)
@@ -88,8 +93,8 @@ class CentralPRAutomationTests(unittest.TestCase):
 
     def test_auditor_fails_closed_on_failed_optional_check(self):
         api = FakeAPI(checks=[
-            {"name": "Agent Runtime Tests", "head_sha": HEAD, "status": "completed", "conclusion": "success"},
-            {"name": "Network-Restricted Offline Runtime Acceptance", "head_sha": HEAD, "status": "completed", "conclusion": "success"},
+            {"name": "unit-tests", "head_sha": HEAD, "status": "completed", "conclusion": "success"},
+            {"name": "offline-runtime-acceptance", "head_sha": HEAD, "status": "completed", "conclusion": "success"},
             {"name": "Security", "head_sha": HEAD, "status": "completed", "conclusion": "failure"},
         ])
         with self.assertRaisesRegex(AutomationBlocked, "unsuccessful"):
