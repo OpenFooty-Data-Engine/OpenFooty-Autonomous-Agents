@@ -12,6 +12,7 @@ from openfooty_agents.coordinator.production_cycle import (
     select_sandbox_settled_tasks,
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
+    _append_external_review_candidate,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -979,6 +980,84 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("ledger_read_and_runtime_policy_required", output.getvalue())
         reconcile.assert_not_called()
+
+
+
+class ExternalReviewLedgerGenerationTests(unittest.TestCase):
+    def _task(self, checkpoint, *, task_id="external-pr-review-openfooty-autonomous-agents-229",
+              status=None):
+        from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+        from openfooty_agents.coordinator.review import encode_review_checkpoint, ReviewCheckpoint
+
+        if isinstance(checkpoint, dict):
+            checkpoint = encode_review_checkpoint(ReviewCheckpoint(**checkpoint))
+        return Task(
+            task_id=task_id,
+            repository="OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
+            title="Independent review and guarded merge for PR #229",
+            priority=1,
+            work_items=(WorkItem(
+                item_id="review-pr-229", title="Review exact GitHub PR snapshot #229",
+                paths=("openfooty_agents/coordinator/production_cycle.py",),
+                acceptance_criteria=("Review exact evidence only",),
+            ),),
+            acceptance_criteria=("Review-only ledger record",),
+            status=status or TaskStatus.AWAITING_REVIEW,
+            checkpoint=checkpoint,
+            role="evidence_review",
+            max_attempts=1,
+        )
+
+    def _checkpoint(self, base, tree):
+        return {
+            "repository": "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
+            "pull_request": 229,
+            "tested_base_sha": base,
+            "tested_tree_sha": tree,
+            "required_checks": ("unit-tests", "offline-runtime-acceptance"),
+            "auditor_logins": ("CyGhJa002",),
+        }
+
+    def test_changed_live_evidence_creates_new_record_without_rewriting_blocked_history(self):
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+        from openfooty_agents.coordinator.review import decode_review_checkpoint
+
+        old = self._task(self._checkpoint("a" * 40, "b" * 40), status=TaskStatus.BLOCKED)
+        candidate = self._task(self._checkpoint("c" * 40, "d" * 40))
+        updated, changed = _append_external_review_candidate(
+            LedgerSnapshot((old,)), candidate,
+        )
+
+        self.assertTrue(changed)
+        self.assertEqual(len(updated.tasks), 2)
+        preserved = updated.tasks[0]
+        registered = updated.tasks[1]
+        self.assertEqual(preserved, old)
+        self.assertEqual(preserved.status, TaskStatus.BLOCKED)
+        self.assertNotEqual(registered.task_id, old.task_id)
+        self.assertTrue(registered.task_id.startswith(old.task_id + "-"))
+        self.assertEqual(registered.status, TaskStatus.AWAITING_REVIEW)
+        self.assertEqual(
+            decode_review_checkpoint(registered.checkpoint).tested_base_sha,
+            "c" * 40,
+        )
+
+    def test_identical_evidence_never_duplicates_or_revives_a_blocked_record(self):
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        blocked = self._task(self._checkpoint("a" * 40, "b" * 40), status=TaskStatus.BLOCKED)
+        candidate = self._task(blocked.checkpoint)
+        first, changed = _append_external_review_candidate(
+            LedgerSnapshot((blocked,)), candidate,
+        )
+        second, changed_again = _append_external_review_candidate(first, candidate)
+
+        self.assertFalse(changed)
+        self.assertFalse(changed_again)
+        self.assertEqual(first.tasks, (blocked,))
+        self.assertEqual(second.tasks, (blocked,))
 
 
 if __name__ == "__main__":
