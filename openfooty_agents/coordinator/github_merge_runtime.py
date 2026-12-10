@@ -18,7 +18,7 @@ from openfooty_agents.coordinator.merge_gate import (
 )
 from openfooty_agents.coordinator.review import decode_review_checkpoint
 from openfooty_agents.coordinator.scheduler import TaskStatus
-from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, persist_cooldown_state, restore_cooldowns
 from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
 API = "https://api.github.com"
 GRAPHQL = "https://api.github.com/graphql"
