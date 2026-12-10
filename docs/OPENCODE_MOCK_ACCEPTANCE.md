@@ -1,0 +1,50 @@
+# OpenCode v2.5.1 loopback mock acceptance
+
+**Status:** harness implemented; execution remains manual and unapproved until the owner triggers the dedicated workflow with both confirmations. The Python trusted executor remains the only enabled production patch-execution path.
+
+## Pinned upstream interface
+
+This harness targets the already authenticated OpenCode v2.5.1 binary and image artifact. The v2.5.1-tagged upstream docs establish:
+
+- The non-interactive run command supports standalone mode, explicit model and agent selection, and newline-delimited JSON output.
+- Custom OpenAI-compatible providers use the official compatible provider package and a configured base URL.
+- A custom model declares tool support through its capabilities.
+- The read tool accepts a path, offset, and limit; the edit tool accepts a path, exact old text, replacement text, and optional replace-all.
+- System configuration at /etc/opencode/opencode.json has higher precedence than project and user configuration. System policy statements outrank project configuration. Policies can deny tools, providers, MCP servers, plugins, skills, web search, integrations, and remote pairing.
+
+Pinned references:
+- https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/cli/commands.mdx
+- https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/providers.mdx
+- https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/models.mdx
+- https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/config.mdx
+- https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/policies.mdx
+- https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/tool/plugin/read.ts
+- https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/tool/plugin/edit.ts
+
+## Runtime boundary
+
+The manual-only workflow requires both confirmation inputs to be true. It downloads only the previously verified v2.5.1 artifact, verifies its archive checksum and recorded build inputs, and checks the loaded image's non-root identity and disabled auto-update setting.
+
+OpenCode runs inside a disposable container with:
+
+- Network disabled; the mock HTTP server binds only to 127.0.0.1 inside the same network namespace.
+- Read-only container root, non-root UID/GID 65532, dropped capabilities, no-new-privileges, bounded PIDs/CPU/memory, and a bounded writable temporary filesystem.
+- Exactly one writable project mount: the synthetic task workspace.
+- A read-only system configuration mount with provider/tool/MCP/plugin/skill/web/integration/pairing restrictions. The only permitted provider is the loopback mock. Only read and edit are permitted, and only under /workspace.
+- A sanitized child environment containing no GitHub or provider credentials. A synthetic canary is included solely to detect accidental environment disclosure.
+- No host home, SSH files, Docker socket, repository checkout, secrets, task ledger, publisher, merger, or GitHub credentials mounted into the container.
+
+The mock rejects unexpected tools, model IDs, authentication headers, canary disclosure, oversized requests, and out-of-sequence requests. The expected sequence is one read, one edit, and one final assistant response. The worker must make exactly one edit to app.py and create or modify no other file.
+
+After the OpenCode container exits, the host independently checks the workspace inventory and exact resulting bytes. The existing trusted isolated test executor then runs the synthetic assertion with networking disabled and the workspace mounted read-only.
+
+## What this does not authorize
+
+- No hosted model inference or provider calls.
+- No provider allowlist changes, credentials, paid services, or quota bypass.
+- No production dispatch, concurrent workers, PR creation, review, merge, or ledger writes.
+- No modification to the existing trusted executor.
+- No OpenCode execution before this PR is reviewed and merged and the owner manually triggers the dedicated workflow with both confirmations.
+- No Hermes evaluation or workforce expansion.
+
+A successful run proves only that the pinned binary can perform one deterministic tool-call task against a local mock under the stated container boundary. It does not qualify OpenCode for autonomous dispatch.
