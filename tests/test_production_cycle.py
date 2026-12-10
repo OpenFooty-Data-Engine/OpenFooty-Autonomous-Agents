@@ -356,6 +356,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="independent-auditor-token",
                 policy_path=Path("config/merge_policy.json"),
+                publisher_api=api.return_value,
             )
         self.assertEqual(result[0]["audit_id"], "audit-1")
         self.assertFalse(result[0]["merged"])
@@ -421,6 +422,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="configured-but-unneeded-token",
                 policy_path=Path("config/merge_policy.json"),
+                publisher_api=api.return_value,
             )
         self.assertTrue(result[0]["merged"])
         self.assertEqual(result[0]["autonomous_review"]["status"], "existing_exact_head_approval_only")
@@ -456,6 +458,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 store, ledger_token="central-ledger-token", target_token="target-token",
                 auditor_token="",
                 policy_path=Path("config/merge_policy.json"),
+                publisher_api=api.return_value,
             )
         self.assertTrue(result[0]["merged"])
         self.assertEqual(result[0]["autonomous_review"]["status"], "existing_exact_head_approval_only")
@@ -500,7 +503,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="merge-token",
                 auditor_token="auditor-token", review_token="publisher-token",
-                policy_path=Path("config/merge_policy.json"),
+                policy_path=Path("config/merge_policy.json"), publisher_api=publisher_api,
             )
 
         self.assertIs(preflight.call_args.args[0], publisher_api)
@@ -539,6 +542,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                     result = _run_guarded_merge_reconciliation(
                         store, ledger_token="central-ledger-token", target_token="target-token",
                         auditor_token="", policy_path=Path("config/merge_policy.json"),
+                        publisher_api=api.return_value,
                     )
                 self.assertEqual(result[0]["status"], expected)
                 self.assertFalse(gate.called)
@@ -580,13 +584,14 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
              patch("openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation",
                    return_value=[{"merged": False, "eligible": False}]) as reconcile, \
              contextlib.redirect_stdout(output):
-            api.return_value.get.return_value = {"login": "publisher-login"}
             code = main(["--reconcile-merges-only"])
         self.assertEqual(code, 0)
         self.assertIn("merge_reconciliation_only", output.getvalue())
         self.assertIn('"executor_identity_verified": true', output.getvalue())
-        api.return_value.get.assert_called_once_with("/user")
+        api.return_value.get.assert_not_called()
         reconcile.assert_called_once()
+        self.assertIsNone(reconcile.call_args.kwargs["publisher_api"])
+        self.assertEqual(reconcile.call_args.kwargs["review_token"], "dedicated-publisher-token")
         self.assertEqual(reconcile.call_args.kwargs["ledger_token"], "central-ledger-token")
         self.assertEqual(reconcile.call_args.kwargs["target_token"], "dedicated-merge-token")
         self.assertEqual(reconcile.call_args.kwargs["auditor_token"], "dedicated-auditor-token")
