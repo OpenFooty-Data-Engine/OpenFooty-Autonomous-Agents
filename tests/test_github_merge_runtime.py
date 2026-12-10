@@ -268,6 +268,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         ):
             result = execute_gate(
                 merge_api, "owner/repo", 5, policy, True,
+                ledger_token="central-ledger-token",
                 evidence_api=evidence_api, review_api=evidence_api,
             )
         self.assertFalse(result["merged"])
