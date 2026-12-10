@@ -91,6 +91,7 @@ const validEvidence = () => ({
   checkConclusions: { "sandbox-tests": "success" },
   requiredChecks: ["sandbox-tests"],
   reviewerLogin: "trusted-auditor",
+  expectedAuditorLogins: ["trusted-auditor"],
   approvedHeadSha: "a".repeat(40),
 });
 
@@ -110,5 +111,8 @@ test("rejects stale head, changed base, failed checks, and stale reviewer approv
   }), /required_check_not_successful/);
   assert.throws(() => assertExactHeadEvidence({
     ...validEvidence(), approvedHeadSha: "f".repeat(40),
+  }), /independent_review_not_bound_to_current_head/);
+  assert.throws(() => assertExactHeadEvidence({
+    ...validEvidence(), reviewerLogin: "untrusted-model",
   }), /independent_review_not_bound_to_current_head/);
 });
