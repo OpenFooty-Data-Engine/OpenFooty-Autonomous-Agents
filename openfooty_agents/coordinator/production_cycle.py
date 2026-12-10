@@ -958,8 +958,6 @@ def _register_external_review_candidates(
                             continue
                     elif not is_open:
                         continue
-                    if not is_merged and pr.get("mergeable") is False:
-                        continue
                     head = (pr.get("head") or {}).get("sha", "")
                     base = (pr.get("base") or {}).get("sha", "")
                     if not isinstance(head, str) or len(head) != 40:
@@ -1027,6 +1025,8 @@ def _register_external_review_candidates(
                                     "status": "waiting_for_current_base",
                                 })
                             continue
+                    if not is_merged and pr.get("mergeable") is False:
+                        continue
                     existing = store.load().snapshot
                     if include_merged:
                         has_blocked_history = False
