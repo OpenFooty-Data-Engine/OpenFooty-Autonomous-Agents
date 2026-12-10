@@ -29,6 +29,25 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         self.assertEqual(governor.snapshot()["requests"], 2)
         self.assertEqual(governor.snapshot()["budget_exhaustions"], 1)
 
+    def test_one_identity_cannot_consume_requests_reserved_for_other_roles(self):
+        governor = GitHubRequestGovernor(max_requests=10)
+        for _ in range(5):
+            governor.reserve("jacksonader003-ship-it")
+        with self.assertRaisesRegex(RuntimeError, "reserved_for_other_identities"):
+            governor.reserve("jacksonader003-ship-it")
+
+        # Each other identity can still use its protected minimum.
+        governor.reserve("Cyber-Ghorst")
+        governor.reserve("auditor")
+        governor.reserve("merge")
+        governor.reserve("ledger")
+        snapshot = governor.snapshot()
+        self.assertEqual(snapshot["requests"], 9)
+        self.assertEqual(snapshot["identity_budget_deferrals"], 1)
+        self.assertEqual(snapshot["identity_reserves_remaining"]["auditor"], 1)
+        self.assertEqual(snapshot["identity_reserves_remaining"]["merge"], 0)
+        self.assertEqual(snapshot["identity_reserves_remaining"]["ledger"], 0)
+
     def test_rate_limit_cooldown_is_scoped_to_identity_and_reset_aware(self):
         now = [1000.0]
         governor = GitHubRequestGovernor(clock=lambda: now[0])
