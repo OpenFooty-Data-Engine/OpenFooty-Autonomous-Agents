@@ -39,11 +39,20 @@ class GitHubRequestGovernor:
             "cached_reads": 0,
             "cache_invalidations": 0,
             "budget_exhaustions": 0,
+            "identity_budget_deferrals": 0,
             "cooldown_deferrals": 0,
             "rate_limit_events": 0,
             "publisher_fallbacks": 0,
         }
         self._identity_requests: dict[str, int] = {}
+        self._role_requests: dict[str, int] = {}
+        self._identity_reserves = {
+            "publisher_primary": int(max_requests * 0.20),
+            "publisher_secondary": int(max_requests * 0.10),
+            "auditor": int(max_requests * 0.20),
+            "merge": int(max_requests * 0.15),
+            "ledger": int(max_requests * 0.10),
+        }
         self._identity_headers: dict[str, dict[str, str | int]] = {}
         self._publisher_failovers: list[dict[str, str]] = []
 
@@ -58,18 +67,41 @@ class GitHubRequestGovernor:
         self._metrics["cached_reads"] += 1
         return True, value
 
+    @staticmethod
+    def _budget_role(identity: str) -> str:
+        normalized = identity.strip().casefold()
+        if normalized in {"jacksonader003-ship-it", "publisher"}:
+            return "publisher_primary"
+        if normalized == "cyber-ghorst":
+            return "publisher_secondary"
+        if normalized in {"auditor", "merge", "ledger"}:
+            return normalized
+        return "other"
+
     def reserve(self, identity: str) -> None:
         now = self._clock()
         deadline = self._cooldowns.get(identity, 0.0)
         if now < deadline:
             self._metrics["cooldown_deferrals"] += 1
             raise RuntimeError("github_api_rate_limited_cooldown_active")
-        if self._requests >= self.max_requests:
+        remaining = self.max_requests - self._requests
+        if remaining <= 0:
             self._metrics["budget_exhaustions"] += 1
             raise RuntimeError("github_api_request_budget_exhausted")
+        role = self._budget_role(identity)
+        protected_for_others = sum(
+            max(0, reserve - self._role_requests.get(other_role, 0))
+            for other_role, reserve in self._identity_reserves.items()
+            if other_role != role
+        )
+        if remaining <= protected_for_others:
+            self._metrics["budget_exhaustions"] += 1
+            self._metrics["identity_budget_deferrals"] += 1
+            raise RuntimeError("github_api_request_budget_reserved_for_other_identities")
         self._requests += 1
         self._metrics["requests"] += 1
         self._identity_requests[identity] = self._identity_requests.get(identity, 0) + 1
+        self._role_requests[role] = self._role_requests.get(role, 0) + 1
 
     def observe_headers(self, identity: str, headers: Any) -> None:
         """Retain only safe rate-limit metadata, never response content or credentials."""
@@ -187,6 +219,13 @@ class GitHubRequestGovernor:
             "request_budget": self.max_requests,
             "requests_remaining_in_budget": max(0, self.max_requests - self._requests),
             "cache_entries": len(self._cache),
+            "identity_requests": dict(sorted(self._identity_requests.items())),
+            "identity_role_requests": dict(sorted(self._role_requests.items())),
+            "identity_reserves": dict(sorted(self._identity_reserves.items())),
+            "identity_reserves_remaining": {
+                role: max(0, reserve - self._role_requests.get(role, 0))
+                for role, reserve in sorted(self._identity_reserves.items())
+            },
             "active_identity_cooldowns": sum(
                 1 for deadline in self._cooldowns.values() if deadline > self._clock()
             ),
