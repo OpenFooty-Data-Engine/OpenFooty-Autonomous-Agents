@@ -44,6 +44,26 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         governor.reserve("primary")
         self.assertEqual(governor.snapshot()["rate_limit_events"], 1)
 
+    def test_snapshot_reports_per_identity_headers_and_fallback_without_secrets(self):
+        governor = GitHubRequestGovernor()
+        governor.reserve("jacksonader003-ship-it")
+        governor.observe_headers("jacksonader003-ship-it", {
+            "X-RateLimit-Remaining": "12",
+            "X-RateLimit-Reset": "1800",
+            "Retry-After": "30",
+        })
+        governor.record_fallback("jacksonader003-ship-it", "Cyber-Ghorst")
+        snapshot = governor.snapshot()
+        self.assertEqual(snapshot["identities"]["jacksonader003-ship-it"]["requests"], 1)
+        self.assertEqual(snapshot["identities"]["jacksonader003-ship-it"]["rate_limit_remaining"], 12)
+        self.assertEqual(snapshot["identities"]["jacksonader003-ship-it"]["rate_limit_reset"], 1800)
+        self.assertEqual(snapshot["publisher_fallbacks"], 1)
+        self.assertEqual(snapshot["publisher_failovers"], [{
+            "primary": "jacksonader003-ship-it",
+            "secondary": "Cyber-Ghorst",
+        }])
+        self.assertNotIn("token", str(snapshot).casefold())
+
     def test_http_date_retry_after_is_parsed(self):
         now = [1000.0]
         governor = GitHubRequestGovernor(clock=lambda: now[0])
