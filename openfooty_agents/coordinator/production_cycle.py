@@ -1738,8 +1738,12 @@ def main(argv: list[str] | None = None) -> int:
                 task.task_id for task in snapshot.tasks
                 if task.status is TaskStatus.COMPLETED
             }
+            sandbox_tasks = tuple(
+                task for task in snapshot.tasks
+                if task.repository == SANDBOX_PROFILE.repository
+            )
             ready = select_ready_tasks(
-                snapshot.tasks, completed_ids=completed, max_concurrent=1,
+                sandbox_tasks, completed_ids=completed, max_concurrent=1,
             )
             needs_executor = bool(ready)
             count = len(ready)
@@ -1770,6 +1774,7 @@ def main(argv: list[str] | None = None) -> int:
             repair_tasks = tuple(
                 task for task in snapshot.tasks
                 if task.repair_of is not None
+                and task.repository == SANDBOX_PROFILE.repository
             )
             ready = select_ready_tasks(
                 repair_tasks, completed_ids=completed, max_concurrent=1,
@@ -1851,6 +1856,7 @@ def main(argv: list[str] | None = None) -> int:
                 lease_seconds=1800, heartbeat_interval_seconds=300,
                 repair_only=review_repairs_only,
                 review_repositories=(tuple(sorted(runtime_policy["repositories"])) if review_repairs_only else None),
+                execution_repositories=(SANDBOX_PROFILE.repository,),
             )
             # Repair-only cycles must not intake, audit, or merge unrelated PRs.
             # Normal merge reconciliation remains in the standard coordinator cycle.
