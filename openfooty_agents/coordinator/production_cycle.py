@@ -97,18 +97,24 @@ def select_sandbox_settled_tasks(tasks, sandbox_repository: str):
     return tuple(task for task in tasks if task.repository == sandbox_repository)
 
 
-def select_merge_reconciliation_candidates(tasks):
-    """Select only live review work; completed ledger history is terminal.
+def select_merge_reconciliation_candidates(tasks, eligible_open_prs):
+    """Select only ledger tasks whose PR is currently open and intake-eligible.
 
-    Rechecking completed PRs on every cycle wastes the publisher request budget
-    and can starve open PRs appended later. Newer/high-priority active work is
-    considered first so a permanently blocked historical item cannot monopolize
-    every reconciliation cycle.
+    COMPLETED means exact-head review/check evidence is complete, not that the
+    PR has merged. Such tasks must remain eligible for the guarded merge gate.
+    The live intake inventory distinguishes approved-but-open work from merged
+    historical records without spending one publisher GET per old PR.
     """
-    candidates = [
-        task for task in tasks
-        if task.status is TaskStatus.AWAITING_REVIEW and task.checkpoint
-    ]
+    candidates = []
+    for task in tasks:
+        if task.status not in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) or not task.checkpoint:
+            continue
+        try:
+            checkpoint = decode_review_checkpoint(task.checkpoint)
+        except ValueError:
+            continue
+        if (checkpoint.repository, checkpoint.pull_request) in eligible_open_prs:
+            candidates.append(task)
     return tuple(sorted(
         candidates,
         key=lambda task: (getattr(task, "priority", 0), task.task_id),
@@ -1356,7 +1362,18 @@ def _run_guarded_merge_reconciliation(
         os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = review_api.verify_identity()
     intake = _register_external_review_candidates(store, review_api, policy_path)
     snapshot = store.load().snapshot
-    candidates = select_merge_reconciliation_candidates(snapshot.tasks)
+    eligible_intake_statuses = {
+        "registered_for_independent_review", "already_registered",
+    }
+    eligible_open_prs = {
+        (item.get("repository"), item.get("pull_request"))
+        for item in intake
+        if item.get("status") in eligible_intake_statuses
+        and isinstance(item.get("repository"), str)
+        and isinstance(item.get("pull_request"), int)
+        and not isinstance(item.get("pull_request"), bool)
+    }
+    candidates = select_merge_reconciliation_candidates(snapshot.tasks, eligible_open_prs)
     decisions: list[dict[str, Any]] = [{"review_intake": item} for item in intake]
     api = GitHubAPI(target_token)
     auditor_api = GitHubAPI(auditor_token) if auditor_token.strip() else None
