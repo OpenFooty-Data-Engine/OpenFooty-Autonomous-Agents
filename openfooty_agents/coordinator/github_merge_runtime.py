@@ -482,10 +482,12 @@ def inspect_ruleset_merge_blockers(api: GitHubAPI, repository: str, base_branch:
     }
 
 
-def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None, *, evidence_api: GitHubAPI | None = None, review_api: GitHubAPI | None = None) -> dict:
+def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None, *, evidence_api: GitHubAPI | None = None, review_api: GitHubAPI | None = None, merge_fallback_api: GitHubAPI | None = None) -> dict:
     if execute and (not policy.enabled or policy.dry_run):
         raise RuntimeError("Execution refused: policy must explicitly set enabled=true and dry_run=false")
     effective = policy if execute else replace(policy, dry_run=True)
+    # Compatibility only for older callers. This value is intentionally ignored:
+    # the dedicated merge client (`api`) is always the sole merge writer.
     reviewer_api = review_api or evidence_api or api
     merge_token = getattr(api, "token", None)
     evidence_token = getattr(evidence_api, "token", None)

@@ -307,10 +307,12 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             result = execute_gate(
                 merge_api, "owner/repo", 5, policy, True, ledger_token="ledger-token",
                 evidence_api=evidence_api, review_api=publisher_api,
+                merge_fallback_api=publisher_api,
             )
         self.assertFalse(result["merged"])
         self.assertTrue(result["merge_failed"])
         self.assertEqual(result["failure"], "github_api_http_403_resource_not_accessible;accepted_permissions=pull_requests=write")
+        self.assertFalse(any(call[0] == "PUT" for call in publisher_api.calls))
         self.assertEqual(sum(call[0] == "PUT" for call in merge_api.calls), 1)
         self.assertEqual(sum(call[0] == "PUT" for call in publisher_api.calls), 0)
         self.assertEqual(collect.call_count, 2)
