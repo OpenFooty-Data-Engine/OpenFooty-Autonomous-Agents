@@ -12,7 +12,7 @@ class RoleCapabilityTests(unittest.TestCase):
             self.assertFalse(permits(Role.AUDITOR, action))
 
     def test_engineering_and_evidence_review_cannot_approve(self):
-        for role in (Role.ENGINEERING, Role.EVIDENCE_REVIEW):
+        for role in (Role.ENGINEERING, Role.ENGINEERING2, Role.EVIDENCE_REVIEW):
             self.assertFalse(permits(role, Action.APPROVE_PR))
             self.assertFalse(permits(role, Action.MERGE_PR))
             self.assertFalse(permits(role, Action.MERGE_ELIGIBLE_PR))
@@ -42,6 +42,8 @@ class RoleCapabilityTests(unittest.TestCase):
         self.assertFalse(permits(Role.COORDINATOR, Action.PUBLISH_PR))
         self.assertFalse(permits(Role.COORDINATOR, Action.APPROVE_PR))
         self.assertTrue(permits(Role.TESTING_RECOVERY, Action.PROPOSE_PATCH))
+        self.assertTrue(permits(Role.ENGINEERING2, Action.PROPOSE_PATCH))
+        self.assertFalse(permits(Role.ENGINEERING2, Action.APPROVE_PR))
         self.assertTrue(permits(Role.E2E_READINESS, Action.PREPARE_DECISION_PACKET))
         self.assertTrue(permits(Role.DATA_VALIDATION, Action.WRITE_VALIDATION_REPORT))
         self.assertTrue(permits(Role.RESEARCH_DOCS, Action.PROPOSE_PATCH))

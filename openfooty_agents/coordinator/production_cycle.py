@@ -98,6 +98,31 @@ def select_sandbox_settled_tasks(tasks, sandbox_repository: str):
     return tuple(task for task in tasks if task.repository == sandbox_repository)
 
 
+def select_merge_reconciliation_candidates(tasks, eligible_open_prs):
+    """Select only ledger tasks whose PR is currently open and intake-eligible.
+
+    COMPLETED means exact-head review/check evidence is complete, not that the
+    PR has merged. Such tasks must remain eligible for the guarded merge gate.
+    The live intake inventory distinguishes approved-but-open work from merged
+    historical records without spending one publisher GET per old PR.
+    """
+    candidates = []
+    for task in tasks:
+        if task.status not in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) or not task.checkpoint:
+            continue
+        try:
+            checkpoint = decode_review_checkpoint(task.checkpoint)
+        except ValueError:
+            continue
+        if (checkpoint.repository, checkpoint.pull_request) in eligible_open_prs:
+            candidates.append(task)
+    return tuple(sorted(
+        candidates,
+        key=lambda task: (getattr(task, "priority", 0), task.task_id),
+        reverse=True,
+    ))
+
+
 def load_runtime_policy(raw: str) -> dict[str, Any]:
     """Parse owner-maintained policy; no task or model text can set test commands."""
     try:
@@ -941,25 +966,42 @@ def _register_external_review_candidates(
             policy = load_merge_policy(str(policy_path), repository)
             owner, name = repository.split("/", 1)
             prefix = f"/repos/{owner}/{name}"
+            stage = "pull_request_list"
             pull_state = "all" if include_merged else "open"
-            pull_requests = api.pages(f"{prefix}/pulls?state={pull_state}&base=main&per_page=100")
+            # Include non-main and draft PRs in the inventory so they receive an
+            # explicit waiting reason instead of disappearing from automation.
+            pull_requests = api.pages(f"{prefix}/pulls?state={pull_state}&per_page=100")
             for listed in pull_requests:
                 number = listed.get("number")
                 if isinstance(number, bool) or not isinstance(number, int) or number < 1:
                     continue
+                stage = "pull_request_snapshot"
                 try:
                     pr = api.get(f"{prefix}/pulls/{number}")
                     is_merged = pr.get("state") == "closed" and pr.get("merged") is True
                     is_open = pr.get("state") == "open" and pr.get("merged") is not True
-                    if pr.get("draft") is True or (pr.get("base") or {}).get("ref") != "main":
-                        continue
+                    base_branch = (pr.get("base") or {}).get("ref", "")
                     if include_merged:
                         # The review-only reconciler repairs only already-recorded
                         # merged-PR history; it must not become a broad PR intake job.
-                        if not is_merged:
+                        if not is_merged or base_branch != "main":
                             continue
-                    elif not is_open:
-                        continue
+                    else:
+                        if not is_open:
+                            continue
+                        if pr.get("draft") is True:
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "draft_not_reviewable",
+                            })
+                            continue
+                        if base_branch != "main":
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "waiting_for_allowed_base_branch",
+                                "base_branch": str(base_branch)[:120],
+                            })
+                            continue
                     head = (pr.get("head") or {}).get("sha", "")
                     base = (pr.get("base") or {}).get("sha", "")
                     if not isinstance(head, str) or len(head) != 40:
@@ -994,6 +1036,7 @@ def _register_external_review_candidates(
                     else:
                         if not isinstance(base, str) or len(base) != 40:
                             continue
+                        stage = "base_branch_snapshot"
                         live_base = api.get(f"{prefix}/branches/main").get("commit", {}).get("sha", "")
                         if not isinstance(live_base, str) or len(live_base) != 40:
                             results.append({
@@ -1013,6 +1056,7 @@ def _register_external_review_candidates(
                                 continue
                             head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
                             if allow_branch_update and head_repository == repository and pr.get("mergeable") is True:
+                                stage = "branch_update"
                                 api.request(
                                     "PUT", f"{API}{prefix}/pulls/{number}/update-branch",
                                     {"expected_head_sha": head},
@@ -1068,6 +1112,7 @@ def _register_external_review_candidates(
                         results.append({"repository": repository, "pull_request": number, "status": "ambiguous_existing_checkpoints"})
                         continue
 
+                    stage = "workflow_run_inventory"
                     runs = api.get(f"{prefix}/actions/runs?head_sha={head}&event=pull_request&per_page=100")
                     workflow_runs = runs.get("workflow_runs", [])
                     matching_base = any(
@@ -1099,6 +1144,7 @@ def _register_external_review_candidates(
                         head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
                         if (stale_base_run and allow_branch_update and head_repository == repository
                             and pr.get("mergeable") is True):
+                            stage = "branch_update"
                             api.request(
                                 "PUT", f"{API}{prefix}/pulls/{number}/update-branch",
                                 {"expected_head_sha": head},
@@ -1111,6 +1157,7 @@ def _register_external_review_candidates(
                             results.append({"repository": repository, "pull_request": number, "status": "waiting_for_base_bound_workflow"})
                         continue
 
+                    stage = "check_run_inventory"
                     check_data = api.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
                     raw_checks = check_data.get("check_runs", [])
                     if (not isinstance(raw_checks, list) or not isinstance(check_data.get("total_count"), int)
@@ -1139,11 +1186,13 @@ def _register_external_review_candidates(
                         results.append({"repository": repository, "pull_request": number, "status": "required_checks_pending_or_failed"})
                         continue
 
+                    stage = "changed_file_inventory"
                     changed = api.pages(f"{prefix}/pulls/{number}/files?per_page=100")
                     paths = tuple(item.get("filename", "") for item in changed if isinstance(item.get("filename"), str))
                     if not paths or len(paths) != len(set(paths)):
                         results.append({"repository": repository, "pull_request": number, "status": "invalid_changed_file_inventory"})
                         continue
+                    stage = "head_tree_snapshot"
                     tree = api.get(f"{prefix}/commits/{head}").get("commit", {}).get("tree", {}).get("sha", "")
                     if not isinstance(tree, str) or len(tree) != 40:
                         results.append({"repository": repository, "pull_request": number, "status": "missing_head_tree"})
@@ -1190,6 +1239,7 @@ def _register_external_review_candidates(
                         role="evidence_review",
                         max_attempts=1,
                     )
+                    stage = "ledger_registration"
                     _, registered, _ = mutate_snapshot(
                         store, lambda snapshot: _append_external_review_candidate(snapshot, task),
                     )
@@ -1203,6 +1253,7 @@ def _register_external_review_candidates(
                     results.append({
                         "repository": repository, "pull_request": number,
                         "status": "registration_blocked",
+                        "stage": stage,
                         "reason": safe_reason or type(exc).__name__,
                     })
         except Exception as exc:
@@ -1361,11 +1412,18 @@ def _run_guarded_merge_reconciliation(
             "reason": f"reconciliation_intake_{type(exc).__name__}",
             "cooldown_state": state_status,
         }]
-    candidates = [
-        task for task in snapshot.tasks
-        if task.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED)
-        and task.checkpoint
-    ]
+    eligible_intake_statuses = {
+        "registered_for_independent_review", "already_registered",
+    }
+    eligible_open_prs = {
+        (item.get("repository"), item.get("pull_request"))
+        for item in intake
+        if item.get("status") in eligible_intake_statuses
+        and isinstance(item.get("repository"), str)
+        and isinstance(item.get("pull_request"), int)
+        and not isinstance(item.get("pull_request"), bool)
+    }
+    candidates = select_merge_reconciliation_candidates(snapshot.tasks, eligible_open_prs)
     decisions: list[dict[str, Any]] = [{"review_intake": item} for item in intake]
     api = GitHubAPI(target_token, governor=governor, identity_label="merge")
     auditor_api = GitHubAPI(auditor_token, governor=governor, identity_label="auditor") if auditor_token.strip() else None
@@ -1409,6 +1467,26 @@ def _run_guarded_merge_reconciliation(
                 continue
 
             live_base_info = live_pr.get("base") or {}
+            if live_pr.get("draft") is True:
+                decisions.append({
+                    "task_id": task.task_id,
+                    "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "draft_not_reviewable",
+                    "merged": False,
+                })
+                continue
+            allowed_base_branches = getattr(policy, "allowed_base_branches", ("main",))
+            if live_base_info.get("ref") not in allowed_base_branches:
+                decisions.append({
+                    "task_id": task.task_id,
+                    "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "waiting_for_allowed_base_branch",
+                    "base_branch": str(live_base_info.get("ref", ""))[:120],
+                    "merged": False,
+                })
+                continue
             if live_base_info.get("ref") == "main":
                 live_main_sha = (
                     review_api.get(
@@ -1464,6 +1542,18 @@ def _run_guarded_merge_reconciliation(
                 )
             elif execute:
                 audit_result = {"status": "auditor_credential_unavailable"}
+            if audit_result and audit_result.get("decision") in {
+                "changes_requested", "request_changes",
+            }:
+                decisions.append({
+                    "task_id": task.task_id,
+                    "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "changes_requested_waiting_for_repair",
+                    "merged": False,
+                    "autonomous_review": audit_result,
+                })
+                continue
             result = execute_gate(
                 api, checkpoint.repository, checkpoint.pull_request, policy,
                 execute=execute, ledger_token=ledger_token,
@@ -1501,6 +1591,14 @@ def _run_guarded_merge_reconciliation(
                 "reason": f"merge_gate_{type(exc).__name__}",
                 **({"reason_code": safe_code} if safe_code else {}),
             })
+            # Once the shared request governor defers work, stop this cycle.
+            # Repeated attempts cannot succeed until the next cycle and only
+            # produce misleading per-PR failures.
+            if detail.startswith((
+                "github_api_request_budget_",
+                "github_api_identity_request_budget_",
+            )):
+                break
     decisions.append({
         "status": "github_cooldown_state",
         "load": cooldown_state_load,
@@ -1549,12 +1647,27 @@ def main(argv: list[str] | None = None) -> int:
                 secondary_review_token=secondary_publisher_token, publisher_api=publisher_api,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
+            reconciliation_failed = any(
+                item.get("status") == "blocked"
+                or item.get("status") in {
+                    "registration_blocked", "repository_intake_blocked",
+                    "changes_requested_waiting_for_repair",
+                }
+                or (
+                    isinstance(item.get("review_intake"), dict)
+                    and item["review_intake"].get("status") in {
+                        "registration_blocked", "repository_intake_blocked",
+                    }
+                )
+                for item in decisions
+            )
             print(json.dumps({
-                "ok": True, "mode": "merge_reconciliation_only",
+                "ok": not reconciliation_failed,
+                "mode": "merge_reconciliation_only",
                 "executor_identity_verified": True,
                 "merge_decisions": decisions,
             }, sort_keys=True))
-            return 0
+            return 1 if reconciliation_failed else 0
         except Exception as exc:  # noqa: BLE001 - emit only safe exception class
             print(json.dumps({"ok": False, "error": f"merge_reconciliation_failed_{type(exc).__name__}"}))
             return 1

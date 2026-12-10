@@ -21,15 +21,17 @@ credential/endpoint validation, quota-aware selection and a production workflow
 that supplies the executor remain required before autonomous model execution
 can be enabled.
 
-The worker must run in the central private repository with the shared
-`openfooty-central-task-ledger` concurrency group and
-`cancel-in-progress: false`. A worker run should use a lease longer than the
-provider request timeout. Long-running execution is wrapped by a CAS-backed lease heartbeat. The worker
-renews only the same owner's still-live claim, reloads before each write, and
-persists against the exact blob SHA. Heartbeat failures, conflicts, ownership
-loss and lease expiry prevent settlement. The heartbeat thread is stopped and
-joined before final settlement. The production workflow must still serialize
-ledger writers; the heartbeat is not itself a production scheduler.
+The worker must run in the central private repository with a stable lane-specific
+concurrency group and `cancel-in-progress: false`. Engineering 1 and Engineering 2
+use separate groups so their independent tasks can execute concurrently, while
+runs within each lane remain serialized. The shared GitHub-backed ledger is
+protected by compare-and-swap writes, task leases, and path locks; a worker must
+reselect after conflicts and may never steal an active claim. A worker run should
+use a lease longer than the provider request timeout. Long-running execution is
+wrapped by a CAS-backed lease heartbeat. The worker renews only the same owner's
+still-live claim, reloads before each write, and persists against the exact blob
+SHA. Heartbeat failures, conflicts, ownership loss and lease expiry prevent
+settlement. The heartbeat thread is stopped and joined before final settlement.
 
 Tests cover success, bounded transient retry, quota blocking, missing
 reconnaissance and secret-safe exception handling.
@@ -85,9 +87,11 @@ ordering for one coordinator tick:
 
 This is tested with an in-memory ledger and fake evidence/executor boundaries.
 It is not a hosted scheduler, does not create tasks, and does not provision
-isolated workers. A production caller must serialize
-all invocations using the shared ledger concurrency group and supply separately
-permissioned evidence, provider, sandbox and publisher components.
+isolated workers. Production callers may run one worker per lane concurrently
+using distinct lane-specific concurrency groups. All shared-ledger mutations
+must retain bounded CAS retries, lease ownership checks, and path-lock
+reselection; evidence, provider, sandbox and publisher components remain
+separately permissioned.
 
 
 ## Commit-bound reconnaissance before dispatch

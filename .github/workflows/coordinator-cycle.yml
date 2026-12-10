@@ -10,7 +10,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: openfooty-central-task-ledger
+  group: openfooty-engineering1-development-lane
   cancel-in-progress: false
 
 jobs:

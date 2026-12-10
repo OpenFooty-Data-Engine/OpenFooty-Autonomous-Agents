@@ -89,6 +89,33 @@ class DispatchOnceTests(unittest.TestCase):
         )
         self.assertEqual(result.status, "idle")
 
+    def test_development_and_repair_dispatch_use_disjoint_queues(self):
+        original = queued_task()
+        repair = replace(
+            queued_task(), task_id="repair-1", repair_of=original.task_id,
+            role="engineering2",
+        )
+        store = MemoryStore(LedgerSnapshot((original, repair)))
+        calls = []
+
+        def execute(selected):
+            calls.append((selected.task_id, selected.role))
+            return ExecutionOutcome(True, completion=valid_completion())
+
+        development = dispatch_once(
+            store, execute, owner="engineering-1", now=NOW,
+            clock=lambda: NOW, repair_only=False,
+        )
+        self.assertEqual(development.task_id, "task-1")
+        self.assertEqual(calls, [("task-1", "engineering")])
+
+        reviewer_repair = dispatch_once(
+            store, execute, owner="engineering-2", now=NOW,
+            clock=lambda: NOW, repair_only=True,
+        )
+        self.assertEqual(reviewer_repair.task_id, "repair-1")
+        self.assertEqual(calls[1], ("repair-1", "engineering2"))
+
     def test_cas_conflict_reselects_next_task_after_another_worker_claims_first(self):
         first = queued_task()
         second = Task(

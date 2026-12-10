@@ -13,7 +13,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: openfooty-central-task-ledger
+  group: openfooty-engineering2-review-repair-lane
   cancel-in-progress: false
 
 jobs:

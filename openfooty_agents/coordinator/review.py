@@ -245,7 +245,7 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
         acceptance_criteria=criteria,
         max_attempts=3,
         repair_of=task.task_id,
-        role=Role.ENGINEERING.value,
+        role=Role.ENGINEERING2.value,
     )
     validate_task(repair)
     return repair

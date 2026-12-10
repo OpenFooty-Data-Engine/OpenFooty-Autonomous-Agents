@@ -14,6 +14,7 @@ from openfooty_agents.contracts.role_contract import Role
 ROLE_PROVIDER_ORDER: dict[Role, tuple[str, ...]] = {
     Role.COORDINATOR: ("gemini", "cloudflare"),
     Role.ENGINEERING: ("gemini", "cloudflare"),
+    Role.ENGINEERING2: ("gemini", "cloudflare"),
     Role.EVIDENCE_REVIEW: ("gemini", "cloudflare"),
     Role.AUDITOR: ("cloudflare", "gemini"),
     Role.TESTING_RECOVERY: ("cloudflare", "gemini"),

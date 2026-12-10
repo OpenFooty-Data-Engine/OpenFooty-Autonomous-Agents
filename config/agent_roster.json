@@ -43,12 +43,13 @@
     },
     {
       "id": "engineering",
-      "name": "Engineering and Coding",
+      "name": "Engineering 1 — New Development",
       "responsibilities": [
-        "implement one bounded work item at a time",
+        "take newly approved engineering tasks from the general queue",
+        "implement one bounded new work item at a time",
         "add focused tests",
-        "fix assigned defects",
-        "report exact commit SHA and changed paths"
+        "create development PRs and report exact commit SHA and changed paths",
+        "never claim reviewer-feedback repair tasks"
       ],
       "primary": {
         "provider": "gemini",
@@ -62,6 +63,30 @@
       ],
       "risk_class": "code_generation",
       "write_access": "assigned_paths_only"
+    },
+    {
+      "id": "engineering2",
+      "name": "Engineering 2 — Reviewer Feedback Repair",
+      "responsibilities": [
+        "consume only durable reviewer-feedback repair tasks created from trusted exact-head review findings",
+        "analyse each reviewer finding and map it to its permitted source path",
+        "correct requested changes while preserving original acceptance criteria",
+        "run focused and required tests and update the existing PR rather than creating a duplicate",
+        "request a fresh independent review after publishing the repaired exact head",
+        "return ambiguous, conflicting, unsafe or non-actionable feedback for coordinator clarification"
+      ],
+      "primary": {
+        "provider": "gemini",
+        "model_family": "Gemini Flash"
+      },
+      "fallbacks": [
+        {
+          "provider": "cloudflare",
+          "model_family": "Cloudflare Workers AI free model"
+        }
+      ],
+      "risk_class": "code_generation",
+      "write_access": "assigned_repair_paths_only_no_review_approval_or_merge"
     },
     {
       "id": "evidence_review",
