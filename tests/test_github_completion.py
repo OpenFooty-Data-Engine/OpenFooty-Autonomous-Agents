@@ -14,11 +14,13 @@ TREE = "c" * 40
 
 
 class FakeReader(GitHubCompletionEvidenceReader):
-    def __init__(self, *, review_sha=HEAD, parent_sha=BASE, base_sha=BASE, total_count=2):
+    def __init__(self, *, review_sha=HEAD, base_sha=BASE, merge_base_sha=BASE,
+                 compare_status="ahead", total_count=2):
         super().__init__("read-only-token")
         self.review_sha = review_sha
-        self.parent_sha = parent_sha
         self.base_sha = base_sha
+        self.merge_base_sha = merge_base_sha
+        self.compare_status = compare_status
         self.total_count = total_count
 
     def _request(self, path):
@@ -29,9 +31,11 @@ class FakeReader(GitHubCompletionEvidenceReader):
                 "user": {"login": "engineering-agent"},
             }
         if path.endswith(f"/git/commits/{HEAD}"):
+            return {"tree": {"sha": TREE}, "parents": [{"sha": "d" * 40}]}
+        if "/compare/" in path:
             return {
-                "tree": {"sha": TREE},
-                "parents": [{"sha": self.parent_sha}],
+                "status": self.compare_status,
+                "merge_base_commit": {"sha": self.merge_base_sha},
             }
         if "/check-runs?" in path:
             return {
@@ -73,9 +77,11 @@ class GitHubCompletionReaderTests(unittest.TestCase):
         evidence = self.read(FakeReader(review_sha="d" * 40))
         self.assertFalse(is_completion_ready(evidence))
 
-    def test_wrong_parent_or_paginated_checks_fail_closed(self):
+    def test_wrong_merge_base_or_paginated_checks_fail_closed(self):
         with self.assertRaises(StaleReviewCheckpointError):
-            self.read(FakeReader(parent_sha="d" * 40))
+            self.read(FakeReader(merge_base_sha="d" * 40))
+        with self.assertRaises(StaleReviewCheckpointError):
+            self.read(FakeReader(compare_status="diverged"))
         with self.assertRaises(StaleReviewCheckpointError):
             self.read(FakeReader(base_sha="d" * 40))
         with self.assertRaises(CompletionReadError):
