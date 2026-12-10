@@ -100,11 +100,15 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         governor.load_cooldowns({
             "expired": 999.0,
             "valid": 1100.0,
+            "far_future": 999999.0,
             "bad": "later",
             "": 1200.0,
             "bool": True,
         })
-        self.assertEqual(governor.cooldown_snapshot(), {"valid": 1100.0})
+        self.assertEqual(governor.cooldown_snapshot(), {
+            "valid": 1100.0,
+            "far_future": 605800.0,
+        })
         governor.reserve("expired")
         with self.assertRaisesRegex(RuntimeError, "cooldown_active"):
             governor.reserve("valid")
