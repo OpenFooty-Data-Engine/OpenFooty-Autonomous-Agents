@@ -392,7 +392,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api, \
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
              patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate, \
-             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}):
+             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}), \
+             patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 42, "status": "already_registered"}]):
             publisher_api = make_verified_publisher_api()
             api.return_value.get.return_value = {"state": "open", "merged": False, "draft": False, "base": {"ref": "main"}}
             result = _run_guarded_merge_reconciliation(
@@ -590,9 +591,10 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                         auditor_token="", policy_path=Path("config/merge_policy.json"),
                         publisher_api=publisher_api,
                     )
-                self.assertEqual(result[-1]["status"], expected)
+                decision = next(item for item in result if item.get("task_id") == "task-closed")
+                self.assertEqual(decision["status"], expected)
                 self.assertFalse(gate.called)
-                self.assertEqual(result[-1]["merged"], merged)
+                self.assertEqual(decision["merged"], merged)
 
     def test_guarded_reconciliation_skips_draft_and_non_main_prs_before_auditing(self):
         from types import SimpleNamespace
@@ -631,12 +633,14 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                     patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
                     patch("openfooty_agents.coordinator.production_cycle.execute_gate") as gate,
                 ):
-                    api.return_value.get.return_value = pr
+                    publisher_api = make_verified_publisher_api(pr)
                     result = _run_guarded_merge_reconciliation(
                         store, ledger_token="central-ledger-token", target_token="target-token",
                         auditor_token="auditor-token", policy_path=Path("config/merge_policy.json"),
+                        publisher_api=publisher_api,
                     )
-                self.assertEqual(result[-1]["status"], expected)
+                decision = next(item for item in result if item.get("task_id") == "task-ineligible")
+                self.assertEqual(decision["status"], expected)
                 audit.assert_not_called()
                 gate.assert_not_called()
 
