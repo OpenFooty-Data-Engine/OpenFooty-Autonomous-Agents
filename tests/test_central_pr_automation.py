@@ -29,6 +29,8 @@ class FakeAPI:
         self.calls = []
 
     def get(self, path):
+        if path == "/repos/owner/repo":
+            return {"default_branch": "main"}
         if "/pulls/7" in path:
             return {
                 "number": 7, "state": "open", "draft": False, "merged": False,
@@ -44,6 +46,8 @@ class FakeAPI:
         raise AssertionError(path)
 
     def pages(self, path):
+        if "/rulesets?" in path:
+            return []
         if "/files?" in path:
             return self.files
         if "/reviews?" in path:
@@ -126,6 +130,31 @@ class CentralPRAutomationTests(unittest.TestCase):
         self.assertEqual(result["risk_tier"], "high")
         self.assertEqual(api.calls[0][0], "PUT")
         self.assertEqual(api.calls[0][2]["sha"], HEAD)
+
+    def test_auto_merge_blocks_when_active_update_ruleset_has_no_bypass(self):
+        class RulesetBlockedAPI(FakeAPI):
+            def pages(self, path):
+                if "/rulesets?" in path:
+                    return [{"id": 12, "enforcement": "active"}]
+                return super().pages(path)
+            def get(self, path):
+                if path == "/repos/owner/repo":
+                    return {"default_branch": "main"}
+                if path.endswith("/rulesets/12"):
+                    return {
+                        "id": 12, "name": "Protect main", "enforcement": "active",
+                        "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
+                        "rules": [{"type": "update"}], "bypass_actors": [],
+                    }
+                return super().get(path)
+
+        api = RulesetBlockedAPI(reviews=[{
+            "user": {"login": "github-actions[bot]"},
+            "state": "APPROVED", "commit_id": HEAD,
+        }])
+        with self.assertRaisesRegex(AutomationBlocked, "update restriction"):
+            merge_pr(api, REPO, 7, HEAD)
+        self.assertFalse(any(call[0] == "PUT" for call in api.calls))
 
     def test_auto_merge_rejects_stale_approval(self):
         api = FakeAPI(reviews=[{
