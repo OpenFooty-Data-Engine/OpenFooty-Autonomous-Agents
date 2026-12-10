@@ -1,0 +1,147 @@
+name: Build disposable OpenCode v2.5.1 evaluation image
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_artifact_build:
+        description: "Build the pinned OpenCode image artifact (no execution)"
+        required: true
+        type: boolean
+        default: false
+      confirm_no_provider_calls:
+        description: "Confirm this run must make zero hosted model/provider calls"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  attestations: read
+
+concurrency:
+  group: opencode-v251-image-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ inputs.confirm_artifact_build == true && inputs.confirm_no_provider_calls == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout without persisting credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download and authenticate exact OpenCode release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/opencode-quarantine" "${RUNNER_TEMP}/opencode-artifact" "${RUNNER_TEMP}/opencode-build-context"
+          archive="${RUNNER_TEMP}/opencode-quarantine/opencode-linux-x64.tar.gz"
+          curl --fail --location --silent --show-error --retry 3 \
+            "https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-x64.tar.gz" \
+            --output "${archive}"
+          actual="$(sha256sum "${archive}" | awk '{print $1}')"
+          expected="44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def"
+          test "${actual}" = "${expected}" || { echo "::error::OpenCode archive digest mismatch"; exit 1; }
+
+          gh attestation verify "${archive}" \
+            --repo anomalyco/opencode \
+            --signer-workflow anomalyco/opencode/.github/workflows/release.yml \
+            --source-ref refs/heads/dev \
+            --source-digest c02dec9e3229ed24a4b9554a1e7af5385a83dd0c \
+            --predicate-type https://slsa.dev/provenance/v1 \
+            --deny-self-hosted-runners \
+            --format json > "${RUNNER_TEMP}/opencode-quarantine/verified-attestation.json"
+
+          # Extract exactly one regular file named "opencode"; never unpack archive paths.
+          python - <<'PY'
+          import hashlib
+          import os
+          import pathlib
+          import shutil
+          import tarfile
+
+          runner_temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          archive = runner_temp / "opencode-quarantine/opencode-linux-x64.tar.gz"
+          destination = runner_temp / "opencode-build-context/opencode"
+          with tarfile.open(archive, "r:gz") as bundle:
+              candidates = [
+                  item for item in bundle.getmembers()
+                  if pathlib.PurePosixPath(item.name).name == "opencode"
+              ]
+              if len(candidates) != 1:
+                  raise SystemExit(f"expected one opencode executable, found {len(candidates)}")
+              member = candidates[0]
+              parts = pathlib.PurePosixPath(member.name).parts
+              if member.isdir() or not member.isfile() or member.issym() or member.islnk():
+                  raise SystemExit("OpenCode archive member is not a regular file")
+              if pathlib.PurePosixPath(member.name).is_absolute() or ".." in parts:
+                  raise SystemExit("unsafe archive member path")
+              source = bundle.extractfile(member)
+              if source is None:
+                  raise SystemExit("unable to read verified OpenCode executable")
+              with source, destination.open("xb") as target:
+                  shutil.copyfileobj(source, target, length=1024 * 1024)
+          if destination.stat().st_size < 1_000_000:
+              raise SystemExit("OpenCode executable is unexpectedly small")
+          destination.chmod(0o555)
+          digest = hashlib.sha256()
+          with destination.open("rb") as binary:
+              for chunk in iter(lambda: binary.read(1024 * 1024), b""):
+                  digest.update(chunk)
+          print(f"Extracted one verified executable; binary SHA-256: {digest.hexdigest()}")
+          PY
+
+      - name: Build immutable local OCI image with SBOM and provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx create --name opencode-eval-builder --use
+          docker buildx build \
+            --platform linux/amd64 \
+            --file .github/opencode-worker.Dockerfile \
+            --tag openfooty-opencode-eval:v2.5.1 \
+            --sbom=true \
+            --provenance=mode=max \
+            --metadata-file "${RUNNER_TEMP}/opencode-artifact/build-metadata.json" \
+            --output "type=oci,dest=${RUNNER_TEMP}/opencode-artifact/opencode-v2.5.1.oci.tar" \
+            "${RUNNER_TEMP}/opencode-build-context"
+
+          archive_sha="$(sha256sum "${RUNNER_TEMP}/opencode-artifact/opencode-v2.5.1.oci.tar" | awk '{print $1}')"
+          image_digest="$(jq -r '."containerimage.digest" // empty' "${RUNNER_TEMP}/opencode-artifact/build-metadata.json")"
+          test -n "${image_digest}" || { echo "::error::BuildKit did not report an image manifest digest"; exit 1; }
+          cat > "${RUNNER_TEMP}/opencode-artifact/build-record.txt" <<EOF
+          OpenCode version: v2.5.1
+          OpenCode archive SHA-256: 44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def
+          Base image: python:3.12.16-slim-bookworm
+          Base image platform: linux/amd64
+          Base image manifest: sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d
+          Build commit: ${GITHUB_SHA}
+          OCI archive SHA-256: ${archive_sha}
+          OCI image manifest digest: ${image_digest}
+          SBOM: BuildKit-generated OCI attestation (--sbom=true)
+          Provenance: BuildKit-generated (--provenance=mode=max)
+          Execution: NOT RUN
+          Hosted inference/provider calls: NONE
+          Image publication: NONE
+          EOF
+          sha256sum "${RUNNER_TEMP}/opencode-artifact/opencode-v2.5.1.oci.tar" > "${RUNNER_TEMP}/opencode-artifact/SHA256SUMS"
+
+      - name: Upload OCI image, SBOM/provenance attestations, and build record
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: opencode-v2.5.1-disposable-evaluation-image
+          path: ${{ runner.temp }}/opencode-artifact/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove quarantined release and build context
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "${RUNNER_TEMP}/opencode-quarantine"
+          rm -rf "${RUNNER_TEMP}/opencode-build-context"
