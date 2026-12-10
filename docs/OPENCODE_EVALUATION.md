@@ -20,8 +20,6 @@ Release metadata for this evaluation records v2.5.1 as published on 9 December 2
 
 Do not use a floating `latest` tag, an unpinned package install, or a mutable branch as the runtime source. Any new release is a new evaluation pin and requires a fresh provenance/security review.
 
-Do not use a floating `latest` tag, an unpinned package install, or a mutable branch as the runtime source. Any new release is a new evaluation pin and requires a fresh provenance/security review.
-
 ## Security finding: OpenCode is not its own sandbox
 
 The upstream [security threat model](https://github.com/anomalyco/opencode/security) explicitly says OpenCode does not sandbox the agent. Its permission system is a user-awareness/confirmation feature, not a security boundary; upstream recommends Docker or a VM for true isolation.
