@@ -65,6 +65,19 @@ class GitHubContentsLedgerStoreTests(unittest.TestCase):
                 self.store.save(self.snapshot, "old-blob-sha")
         request.assert_called_once()
 
+    def test_mutable_ledger_reads_are_never_served_from_cycle_cache(self):
+        class Response:
+            headers = Message()
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps({"type": "file", "content": "", "sha": "blob"}).encode()
+
+        with patch("openfooty_agents.integrations.github_ledger.urlopen", return_value=Response()) as request:
+            self.store._request("GET")
+            self.store._request("GET")
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(self.store.governor.snapshot()["cached_reads"], 0)
+
     def test_primary_rate_limit_403_is_classified_as_deferred_rate_limit(self):
         headers = Message()
         headers["X-RateLimit-Remaining"] = "0"
