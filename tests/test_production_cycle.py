@@ -800,6 +800,34 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(repeated[0]["status"], "already_registered")
         self.assertEqual(store.saves, 1)
 
+    def test_external_pr_intake_reports_safe_failure_stage(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+
+        class Store:
+            def load(self):
+                return SimpleNamespace(snapshot=LedgerSnapshot(()), blob_sha="ledger-blob")
+
+        class API:
+            def pages(self, path):
+                if path.endswith("/pulls?state=open&per_page=100"):
+                    return [{"number": 155}]
+                return []
+
+            def get(self, path):
+                if path.endswith("/pulls/155"):
+                    raise RuntimeError("github_api_http_403_forbidden")
+                raise AssertionError(path)
+
+        results = _register_external_review_candidates(
+            Store(), API(), Path("config/merge_policy.json"),
+        )
+        self.assertEqual(results[0]["status"], "registration_blocked")
+        self.assertEqual(results[0]["stage"], "pull_request_snapshot")
+        self.assertEqual(results[0]["reason"], "github_api_http_403_forbidden")
+
     def test_external_pr_intake_reports_drafts_and_non_main_dependencies(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
