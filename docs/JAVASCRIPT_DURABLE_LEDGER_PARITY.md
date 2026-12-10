@@ -1,6 +1,6 @@
 # JavaScript durable task ledger parity
 
-**Status:** JavaScript task-ledger and compare-and-swap parity slice implemented; local concurrency and recovery suite passes. Not connected to the Worker clock, Cloudflare Workflows, or any production dispatcher.
+**Status:** JavaScript task-ledger and compare-and-swap parity slice merged in PR #386; concurrency and recovery CI passes. A separate, unmerged branch now connects the Worker clock to a read-only shadow observer. No Cloudflare Workflow or production dispatcher is connected.
 
 ## State ownership
 
@@ -57,11 +57,11 @@ Local validation on Node.js 22: coordinator tests passed. A representative Unico
 
 - No live GitHub ledger write was performed by these tests; API behavior is mocked.
 - No task was claimed, retried, dispatched or settled in the operational ledger.
-- No Cloudflare Worker or Durable Object was deployed or activated.
+- No Cloudflare Worker or Durable Object was deployed or activated. The Worker integration is source-only on `clock-worker-ledger-shadow`.
 - No Cloudflare Workflow was created or started.
-- No production dispatch, scheduled execution, paid compute or model inference was enabled.
+- No production dispatch, Worker deployment, scheduled execution, paid compute or model inference was enabled. The Worker shadow branch does not claim tasks or write to the central ledger.
 - The deferred scheduled run was not edited or triggered.
-- The JavaScript ledger is not yet imported by clock/worker.js; integration waits until parity tests and independent review are complete.
+- The JavaScript ledger is imported by `clock/worker.js` only on `clock-worker-ledger-shadow`, where shadow mode can perform a read-only ledger observation. The adapter's `readOnly` flag rejects `save()` before any network request. This integration is not merged or deployed.
 - Updating this PR triggered the existing review-only workflow. Its log confirms Cloudflare and Gemini reviewer calls under the configured zero-cost confirmation gates; it submitted review feedback but did not merge or dispatch an engineering task.
 
 ## Credential and execution boundaries
