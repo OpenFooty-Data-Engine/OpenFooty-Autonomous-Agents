@@ -34,6 +34,9 @@ It will not silently delegate approval to an unverified bot identity.
   identity collision prevents approval.
 - Reviews are submitted against the exact current PR head. A new commit needs
   a fresh review.
+- If the standard Gemini text-review route fails with a transient service failure or a model-specific 404, the auditor may make one bounded attempt through the separately configured Gemini Live text adapter. This is still the Gemini provider lane, not a second independent reviewer.
+- The Live fallback is allowed only for the exact models in the owner's `GEMINI_FREE_MODELS` allowlist and only when zero-cost use is explicitly confirmed. Quota exhaustion (429), permission/authentication errors, refusals, and unknown failures do not trigger it.
+- Live output is parsed through the same strict review schema. Invalid or incomplete JSON fails closed. High-risk reviews still require both Cloudflare and Gemini passes; Live can only satisfy the Gemini pass.
 
 The model review is not the merge authority. The guarded merge gate separately
 checks the task-ledger checkpoint, exact-head required checks, tested/published
