@@ -76,7 +76,7 @@ jobs:
           PY
       # Submit independent reviews, then run the guarded exact-evidence merge gate.
       # The merge engine remains fail-closed and re-fetches all evidence before merging.
-      - name: Reconcile independent reviews and execute eligible guarded merges)
+      - name: Reconcile independent reviews and execute eligible guarded merges
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENFOOTY_MERGE_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN }}
