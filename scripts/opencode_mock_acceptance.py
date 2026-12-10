@@ -86,6 +86,9 @@ class MockState:
             _tool_names(payload)
             phase = _phase(payload)
             with self.lock:
+                expected = ("read", "edit", "final")
+                if self.request_count >= len(expected) or phase != expected[self.request_count]:
+                    raise ValueError("mock_request_sequence_invalid")
                 self.request_count += 1
                 self.phases.append(phase)
             if phase == "read":
@@ -175,7 +178,7 @@ def _server(state: MockState) -> ThreadingHTTPServer:
             if self.path != "/v1/models":
                 self._send(404, b"{}", "application/json")
                 return
-            if self.headers.get("Authorization"):
+            if any(self.headers.get(name) for name in ("Authorization", "api-key", "x-api-key")):
                 state.authorization_seen = True
                 state.errors.append("mock_models_unexpected_auth_header")
                 self._send(400, b"{}", "application/json")
