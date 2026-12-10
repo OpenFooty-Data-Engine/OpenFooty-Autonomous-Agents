@@ -39,12 +39,14 @@ class ProviderError(RuntimeError):
         self, provider: str, kind: FailureKind, status_code: int | None = None,
         *, retry_after_seconds: float | None = None,
         daily_quota_exhausted: bool = False,
+        transient_cooldown: bool = False,
     ):
         self.provider = provider
         self.kind = kind
         self.status_code = status_code
         self.retry_after_seconds = retry_after_seconds
         self.daily_quota_exhausted = daily_quota_exhausted
+        self.transient_cooldown = transient_cooldown
         super().__init__(f"{provider} request failed ({kind.value})")
 
 
