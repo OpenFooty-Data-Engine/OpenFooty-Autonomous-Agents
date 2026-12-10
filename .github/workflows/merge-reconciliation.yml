@@ -22,17 +22,10 @@ jobs:
     # The successful offline-check event wakes review immediately; scheduled
     # and manual dispatches recover any missed event without fragile PR hooks.
     if: >-
+      github.event_name != 'workflow_run' ||
       (
-        github.event_name != 'workflow_run' ||
-        (
-          github.event.workflow_run.conclusion == 'success' &&
-          github.event.workflow_run.event == 'pull_request'
-        )
-      ) &&
-      (
-        github.event_name != 'pull_request' ||
-        github.event.action != 'closed' ||
-        github.event.pull_request.merged == true
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'pull_request'
       )
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -84,7 +77,6 @@ jobs:
       # Review submission is deliberately separate from unattended merging.
       # The owner performs the final manual review and merge after CI passes.
       - name: Submit independent reviews for eligible open PRs (never merge)
-
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENFOOTY_MERGE_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN }}
