@@ -5,6 +5,7 @@ import { SANDBOX_REPOSITORY } from "./policy.js";
 import {
   applySandboxFailure,
   selectReadySandboxTasks,
+  validateSandboxPatchProposal,
 } from "./scheduler.js";
 
 const path = "tests/test_agent_sandbox.py";
@@ -28,6 +29,28 @@ function task(id, priority, overrides = {}) {
   };
 }
 
+function patchEnvelope(overrides = {}) {
+  return {
+    repository: SANDBOX_REPOSITORY,
+    baseSha: "b".repeat(40),
+    allowedPaths: [path],
+    changedPaths: [path],
+    patchSha256: "c".repeat(64),
+    resultTreeSha: "d".repeat(40),
+    ...overrides,
+  };
+}
+
+test("patch proposals must match the validated task paths and reconnaissance base", () => {
+  const running = task("proposal", 1, { status: "running", owner: "worker", reconnaissance_sha: "a".repeat(64), reconnaissance_base_sha: "b".repeat(40) });
+  const accepted = validateSandboxPatchProposal(running, patchEnvelope());
+  assert.equal(accepted.baseSha, running.reconnaissance_base_sha);
+  assert.equal(Object.isFrozen(accepted), true);
+  assert.throws(() => validateSandboxPatchProposal(running, patchEnvelope({ changedPaths: ["README.md"] })), /sandbox_path_allowlist_violation/);
+  assert.throws(() => validateSandboxPatchProposal(running, patchEnvelope({ baseSha: "e".repeat(40) })), /sandbox_patch_proposal_manifest_mismatch/);
+  assert.throws(() => validateSandboxPatchProposal(running, patchEnvelope({ allowedPaths: ["tests/test_agent_sandbox.py", "README.md"] })), /sandbox_path_allowlist_violation/);
+  assert.throws(() => validateSandboxPatchProposal(task("queued", 1), patchEnvelope()), /sandbox_patch_task_not_reconnoitered/);
+});
 test("selects the highest-priority sandbox task with deterministic task-id tie breaking", () => {
   const selected = selectReadySandboxTasks([
     task("z", 2),
