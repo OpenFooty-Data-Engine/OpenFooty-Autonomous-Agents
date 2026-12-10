@@ -759,7 +759,9 @@ def _append_external_review_candidate(snapshot, task: Task) -> tuple[Any, bool]:
     # An exact checkpoint already exists in any state. Do not duplicate or
     # revive an exhausted/blocked historical record on every scheduled pass.
     for prior, prior_checkpoint in same_pr:
-        if prior.checkpoint == task.checkpoint:
+        if prior.checkpoint == task.checkpoint and prior.status in (
+            TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED,
+        ):
             return snapshot, False
 
     # A live review record can move to a newer exact evidence generation.
@@ -819,14 +821,19 @@ def _safe_reconciliation_exception_reason(exc: Exception) -> str:
     return ""
 
 
-def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Path) -> list[dict[str, Any]]:
+def _register_external_review_candidates(
+    store, api: GitHubAPI, policy_path: Path, *,
+    include_merged: bool = False, allow_branch_update: bool = True,
+) -> list[dict[str, Any]]:
     """Create ledger checkpoints only from independently verifiable exact-head GitHub evidence.
 
     This is a review-only intake path: it never queues work for an execution agent.
-    A candidate must be open, non-draft, based on an allowed branch, have a
-    completed PR workflow tied to the current base SHA, and have every required
-    check successful on the exact head. High-risk PRs additionally require a
-    complete check inventory before registration.
+    Open candidates must be non-draft and based on the current allowed branch.
+    When include_merged is enabled, closed/merged candidates are checked against
+    the immutable PR-head parent rather than the moving current base branch.
+    All candidates require a completed PR workflow bound to that base and every
+    required check successful on the exact head. High-risk PRs additionally
+    require a complete check inventory before registration.
     """
     raw_policy = json.loads(Path(policy_path).read_text(encoding="utf-8"))
     repositories = tuple(raw_policy.get("review_intake_repositories", ()))
@@ -838,46 +845,73 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
             policy = load_merge_policy(str(policy_path), repository)
             owner, name = repository.split("/", 1)
             prefix = f"/repos/{owner}/{name}"
-            pull_requests = api.pages(f"{prefix}/pulls?state=open&base=main&per_page=100")
+            pull_state = "all" if include_merged else "open"
+            pull_requests = api.pages(f"{prefix}/pulls?state={pull_state}&base=main&per_page=100")
             for listed in pull_requests:
                 number = listed.get("number")
                 if isinstance(number, bool) or not isinstance(number, int) or number < 1:
                     continue
                 try:
                     pr = api.get(f"{prefix}/pulls/{number}")
-                    if (pr.get("state") != "open" or pr.get("draft") is True
-                        or pr.get("merged") is True or (pr.get("base") or {}).get("ref") != "main"
-                        or (pr.get("mergeable") is False)):
+                    is_merged = pr.get("state") == "closed" and pr.get("merged") is True
+                    is_open = pr.get("state") == "open" and pr.get("merged") is not True
+                    if pr.get("draft") is True or (pr.get("base") or {}).get("ref") != "main":
+                        continue
+                    if include_merged:
+                        if not (is_open or is_merged):
+                            continue
+                    elif not is_open:
+                        continue
+                    if not is_merged and pr.get("mergeable") is False:
                         continue
                     head = (pr.get("head") or {}).get("sha", "")
                     base = (pr.get("base") or {}).get("sha", "")
-                    if (not isinstance(head, str) or len(head) != 40
-                        or not isinstance(base, str) or len(base) != 40):
+                    if not isinstance(head, str) or len(head) != 40:
                         continue
-                    live_base = api.get(f"{prefix}/branches/main").get("commit", {}).get("sha", "")
-                    if not isinstance(live_base, str) or len(live_base) != 40:
-                        results.append({
-                            "repository": repository, "pull_request": number,
-                            "status": "current_base_unavailable",
-                        })
-                        continue
-                    if base != live_base:
-                        head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
-                        if head_repository == repository and pr.get("mergeable") is True:
-                            api.request(
-                                "PUT", f"{API}{prefix}/pulls/{number}/update-branch",
-                                {"expected_head_sha": head},
-                            )
+                    if is_merged:
+                        head_commit = api.get(f"{prefix}/commits/{head}").get("commit", {})
+                        parents = head_commit.get("parents", [])
+                        if (not isinstance(parents, list) or len(parents) != 1
+                            or not isinstance(parents[0], dict)):
                             results.append({
                                 "repository": repository, "pull_request": number,
-                                "status": "base_update_requested",
+                                "status": "invalid_merged_head_parent",
                             })
-                        else:
+                            continue
+                        base = parents[0].get("sha", "")
+                        if not isinstance(base, str) or len(base) != 40:
                             results.append({
                                 "repository": repository, "pull_request": number,
-                                "status": "waiting_for_current_base",
+                                "status": "invalid_merged_head_parent",
                             })
-                        continue
+                            continue
+                    else:
+                        if not isinstance(base, str) or len(base) != 40:
+                            continue
+                        live_base = api.get(f"{prefix}/branches/main").get("commit", {}).get("sha", "")
+                        if not isinstance(live_base, str) or len(live_base) != 40:
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "current_base_unavailable",
+                            })
+                            continue
+                        if base != live_base:
+                            head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
+                            if allow_branch_update and head_repository == repository and pr.get("mergeable") is True:
+                                api.request(
+                                    "PUT", f"{API}{prefix}/pulls/{number}/update-branch",
+                                    {"expected_head_sha": head},
+                                )
+                                results.append({
+                                    "repository": repository, "pull_request": number,
+                                    "status": "base_update_requested",
+                                })
+                            else:
+                                results.append({
+                                    "repository": repository, "pull_request": number,
+                                    "status": "waiting_for_current_base",
+                                })
+                            continue
                     existing = store.load().snapshot
                     matching = []
                     for task in existing.tasks:
@@ -914,7 +948,8 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                             for run in workflow_runs
                         )
                         head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
-                        if stale_base_run and head_repository == repository and pr.get("mergeable") is True:
+                        if (stale_base_run and allow_branch_update and head_repository == repository
+                            and pr.get("mergeable") is True):
                             api.request(
                                 "PUT", f"{API}{prefix}/pulls/{number}/update-branch",
                                 {"expected_head_sha": head},
@@ -1272,10 +1307,17 @@ def main(argv: list[str] | None = None) -> int:
             # but they cannot be dispatched or included in repair execution.
             repositories = tuple(sorted(set(policy["repositories"]) | REVIEW_ONLY_REPOSITORIES))
             store = GitHubContentsLedgerStore(token=ledger_token)
+            review_api = GitHubAPI(read_token)
+            policy_path = Path(__file__).resolve().parents[2] / "config" / "merge_policy.json"
+            intake = _register_external_review_candidates(
+                store, review_api, policy_path,
+                include_merged=True, allow_branch_update=False,
+            )
             evidence_reader = GitHubCompletionEvidenceReader(read_token)
             result = reconcile_review_once(store, evidence_reader, repositories=repositories)
             print(json.dumps({
                 "ok": True, "mode": "auditor_review_reconciliation_only",
+                "intake": intake,
                 "repositories_scanned": list(repositories),
                 "completed": list(result.completed_task_ids),
                 "pending": list(result.pending_task_ids),
