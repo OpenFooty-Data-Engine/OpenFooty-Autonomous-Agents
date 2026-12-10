@@ -47,3 +47,16 @@ A request-budget or cooldown failure blocks the affected reconciliation
 rather than relaxing any review, evidence, or merge requirement. The scheduled
 recovery cycle remains the retry mechanism after the provider's stated wait
 window.
+
+
+## Scheduled recovery caveat
+
+The reconciliation workflow keeps a 15-minute cadence but uses the offset
+minutes `7,22,37,52` to avoid the start-of-hour congestion called out in
+GitHub's Actions documentation. GitHub schedule events are best-effort: under
+high load they may be delayed or dropped. The workflow remains manually
+dispatchable, and its run history should be monitored; this cron adjustment
+reduces risk but is not an exactly-once or strict-SLA guarantee. If a strict
+deadline is required, add an independently operated external scheduler that
+dispatches the same idempotent workflow, rather than increasing GitHub API
+polling from inside the workflow.
