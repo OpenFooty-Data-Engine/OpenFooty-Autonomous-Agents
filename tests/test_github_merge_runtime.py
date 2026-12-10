@@ -385,7 +385,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"),
         ):
             result = execute_gate(
-                api, "owner/repo", 5, policy, True,
+                api, "owner/repo", 5, policy, True, ledger_token="ledger-token",
                 evidence_api=publisher_api, review_api=publisher_api,
             )
 
@@ -419,7 +419,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                    return_value=make_evidence()), \
              patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"):
             result = execute_gate(
-                api, "owner/repo", 5, policy, True,
+                api, "owner/repo", 5, policy, True, ledger_token="ledger-token",
                 evidence_api=publisher_api, review_api=publisher_api,
             )
         self.assertFalse(result["merged"])
@@ -451,7 +451,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                    side_effect=[make_evidence(), stale]), \
              patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"):
             result = execute_gate(
-                api, "owner/repo", 5, policy, True,
+                api, "owner/repo", 5, policy, True, ledger_token="ledger-token",
                 evidence_api=publisher_api, review_api=publisher_api,
             )
         self.assertFalse(result["merged"])
