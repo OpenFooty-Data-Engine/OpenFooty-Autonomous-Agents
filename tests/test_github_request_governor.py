@@ -44,6 +44,16 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         governor.reserve("primary")
         self.assertEqual(governor.snapshot()["rate_limit_events"], 1)
 
+    def test_http_date_retry_after_is_parsed(self):
+        now = [1000.0]
+        governor = GitHubRequestGovernor(clock=lambda: now[0])
+        delay = governor.record_rate_limit("primary", {
+            "Retry-After": "Thu, 01 Jan 1970 00:20:00 GMT",
+        })
+        self.assertEqual(delay, 200.0)
+        with self.assertRaisesRegex(RuntimeError, "cooldown_active"):
+            governor.reserve("primary")
+
     def test_cooldowns_restore_across_new_workflow_cycles(self):
         now = [1000.0]
         first_cycle = GitHubRequestGovernor(clock=lambda: now[0])
