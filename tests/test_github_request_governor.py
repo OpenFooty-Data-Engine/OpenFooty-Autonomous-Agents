@@ -36,7 +36,7 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "identity_request_budget_exhausted"):
             governor.reserve("jacksonader003-ship-it")
 
-        # Each other identity can still use its protected minimum.
+        # Other identities retain independent caps and can still make requests.
         governor.reserve("Cyber-Ghorst")
         governor.reserve("auditor")
         governor.reserve("merge")
@@ -44,18 +44,17 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         snapshot = governor.snapshot()
         self.assertEqual(snapshot["requests"], 9)
         self.assertEqual(snapshot["identity_budget_deferrals"], 1)
-        self.assertEqual(snapshot["identity_reserves_remaining"]["auditor"], 1)
-        self.assertEqual(snapshot["identity_reserves_remaining"]["merge"], 0)
-        self.assertEqual(snapshot["identity_reserves_remaining"]["ledger"], 0)
+        self.assertEqual(snapshot["identity_limits"]["jacksonader003-ship-it"], 5)
+        self.assertEqual(snapshot["identity_limits"]["Cyber-Ghorst"], 3)
 
-    def test_rate_limited_primary_releases_its_reserve_to_secondary_publisher(self):
+    def test_secondary_publisher_has_its_own_budget_during_primary_cooldown(self):
         governor = GitHubRequestGovernor(max_requests=10)
         governor.record_rate_limit("jacksonader003-ship-it", {"Retry-After": "90"})
-        for _ in range(6):
+        for _ in range(3):
             governor.reserve("Cyber-Ghorst")
-        with self.assertRaisesRegex(RuntimeError, "reserved_for_other_identities"):
+        with self.assertRaisesRegex(RuntimeError, "identity_request_budget_exhausted"):
             governor.reserve("Cyber-Ghorst")
-        self.assertEqual(governor.snapshot()["identity_role_requests"]["publisher_secondary"], 6)
+        self.assertEqual(governor.snapshot()["identity_role_requests"]["publisher_secondary"], 3)
 
     def test_merge_identity_has_its_own_hard_cap(self):
         governor = GitHubRequestGovernor(max_requests=10)
