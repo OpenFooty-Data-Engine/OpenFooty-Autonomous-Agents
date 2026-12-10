@@ -17,6 +17,14 @@ from typing import Any
 class GitHubRequestGovernor:
     """Bound requests and cache only successful GET responses for one cycle."""
 
+    _ROLE_IDENTITIES = {
+        "publisher_primary": {"jacksonader003-ship-it", "publisher", "primary"},
+        "publisher_secondary": {"cyber-ghorst", "secondary"},
+        "auditor": {"auditor"},
+        "merge": {"merge"},
+        "ledger": {"ledger"},
+    }
+
 
     def __init__(
         self,
@@ -54,6 +62,13 @@ class GitHubRequestGovernor:
             "merge": max(1, int(max_requests * 0.25)),
             "ledger": max(1, int(max_requests * 0.20)),
             "other": max(1, int(max_requests * 0.15)),
+        }
+        self._identity_reserves = {
+            "publisher_primary": int(max_requests * 0.20),
+            "publisher_secondary": int(max_requests * 0.10),
+            "auditor": int(max_requests * 0.20),
+            "merge": int(max_requests * 0.15),
+            "ledger": int(max_requests * 0.10),
         }
         self._identity_headers: dict[str, dict[str, str | int]] = {}
         self._publisher_failovers: list[dict[str, str]] = []
@@ -96,6 +111,23 @@ class GitHubRequestGovernor:
             self._metrics["budget_exhaustions"] += 1
             self._metrics["identity_budget_deferrals"] += 1
             raise RuntimeError("github_api_identity_request_budget_exhausted")
+        remaining = self.max_requests - self._requests
+        if remaining <= 0:
+            self._metrics["budget_exhaustions"] += 1
+            raise RuntimeError("github_api_request_budget_exhausted")
+        protected_for_others = sum(
+            max(0, reserve - self._role_requests.get(other_role, 0))
+            for other_role, reserve in self._identity_reserves.items()
+            if other_role != role
+            and not any(
+                now < self._cooldowns.get(candidate, 0.0)
+                for candidate in self._ROLE_IDENTITIES.get(other_role, set())
+            )
+        )
+        if remaining <= protected_for_others:
+            self._metrics["budget_exhaustions"] += 1
+            self._metrics["identity_budget_deferrals"] += 1
+            raise RuntimeError("github_api_request_budget_reserved_for_other_identities")
         self._requests += 1
         self._metrics["requests"] += 1
         self._identity_requests[identity] = self._identity_requests.get(identity, 0) + 1
@@ -223,6 +255,11 @@ class GitHubRequestGovernor:
             "identity_limits": {
                 identity: self._role_limits.get(self._budget_role(identity), self._role_limits["other"])
                 for identity in sorted(self._identity_requests)
+            },
+            "identity_reserves": dict(sorted(self._identity_reserves.items())),
+            "identity_reserves_remaining": {
+                role: max(0, reserve - self._role_requests.get(role, 0))
+                for role, reserve in sorted(self._identity_reserves.items())
             },
             "active_identity_cooldowns": sum(
                 1 for deadline in self._cooldowns.values() if deadline > self._clock()
