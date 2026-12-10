@@ -104,6 +104,36 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertEqual(api.active_login, "Cyber-Ghorst")
         self.assertEqual(calls, ["Bearer primary-token", "Bearer secondary-token", "Bearer secondary-token"])
 
+    def test_publisher_api_never_fails_over_for_permission_errors(self):
+        import urllib.error
+        from email.message import Message
+        from io import BytesIO
+        error = urllib.error.HTTPError(
+            "https://api.github.com/user", 403, "Forbidden", Message(),
+            BytesIO(b'{"message":"Resource not accessible by personal access token"}'),
+        )
+        api = PublisherGitHubAPI("primary-token", "secondary-token", opener=lambda *a, **k: (_ for _ in ()).throw(error))
+        with self.assertRaisesRegex(RuntimeError, "resource_not_accessible"):
+            api.verify_identity()
+        self.assertFalse(api.fallback_used)
+
+    def test_publisher_api_rejects_wrong_secondary_identity(self):
+        import urllib.error
+        from email.message import Message
+        from io import BytesIO
+        class Response:
+            headers = {}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return b'{"login":"someone-else"}'
+        def opener(request, timeout=30):
+            if request.get_header("Authorization") == "Bearer primary-token":
+                raise urllib.error.HTTPError("https://api.github.com/user", 403, "Forbidden", Message(), BytesIO(b'{"message":"API rate limit exceeded"}'))
+            return Response()
+        api = PublisherGitHubAPI("primary-token", "secondary-token", opener=opener)
+        with self.assertRaisesRegex(RuntimeError, "publisher_fallback_identity_mismatch"):
+            api.verify_identity()
+        self.assertFalse(api.fallback_used)
     def test_safe_merge_failure_preserves_request_id_without_response_body(self):
         error = RuntimeError(
             "github_api_http_403_forbidden;accepted_permissions=contents=write;"
