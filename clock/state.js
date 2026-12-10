@@ -27,15 +27,28 @@ function validTimestamp(value) {
 }
 
 function validateState(state) {
+  const statuses = new Set([
+    "idle", "claimed", "retry_wait", "accepted", "shadow", "blocked",
+  ]);
+  const numericFields = [
+    "last_slot_ms", "attempts", "lease_expires_ms", "retry_after_ms",
+    "missed_slots", "last_tick_at_ms", "last_success_at_ms",
+  ];
   if (
     !state ||
     state.schema_version !== CLOCK_SCHEMA_VERSION ||
-    !Number.isSafeInteger(state.last_slot_ms) ||
-    state.last_slot_ms < 0 ||
-    !Number.isSafeInteger(state.attempts) ||
-    state.attempts < 0 ||
-    !Number.isSafeInteger(state.missed_slots) ||
-    state.missed_slots < 0
+    !statuses.has(state.status) ||
+    numericFields.some((field) =>
+      !Number.isSafeInteger(state[field]) || state[field] < 0
+    ) ||
+    typeof state.last_tick_id !== "string" ||
+    typeof state.lease_owner !== "string" ||
+    typeof state.last_error_code !== "string" ||
+    (state.status !== "idle" && !state.last_tick_id) ||
+    (state.status === "claimed" && (
+      state.lease_owner !== state.last_tick_id || state.lease_expires_ms === 0
+    )) ||
+    (state.status === "retry_wait" && state.retry_after_ms === 0)
   ) {
     throw new TypeError("Clock state is malformed or uses an unsupported schema");
   }
