@@ -29,7 +29,7 @@ class FakeAPI:
         self.calls = []
 
     def get(self, path):
-        if path == "/repos/owner/repo":
+        if path.startswith("/repos/") and path.count("/") == 3:
             return {"default_branch": "main"}
         if "/pulls/7" in path:
             return {
@@ -138,7 +138,7 @@ class CentralPRAutomationTests(unittest.TestCase):
                     return [{"id": 12, "enforcement": "active"}]
                 return super().pages(path)
             def get(self, path):
-                if path == "/repos/owner/repo":
+                if path.startswith("/repos/") and path.count("/") == 3:
                     return {"default_branch": "main"}
                 if path.endswith("/rulesets/12"):
                     return {
