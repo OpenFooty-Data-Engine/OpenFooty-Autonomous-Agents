@@ -1295,13 +1295,15 @@ def _run_guarded_merge_reconciliation(
     """Audit PRs independently, then run the exact-head guarded merge gate."""
     if not target_token.strip():
         return [{"status": "skipped", "reason": "target_merge_credential_missing"}]
+    # One request governor is shared across ledger, publisher, auditor, and
+    # merge clients for this reconciliation cycle. Cooldowns are identity-scoped.
+    governor = GitHubRequestGovernor()
+    store.governor = governor
+    store.identity_label = "ledger"
     try:
         snapshot = store.load().snapshot
     except Exception as exc:  # noqa: BLE001 - report only fixed exception class
         return [{"status": "blocked", "reason": f"ledger_read_{type(exc).__name__}"}]
-    # One request governor is shared across publisher, auditor, and merge
-    # clients for this reconciliation cycle. Cooldowns remain identity-scoped.
-    governor = GitHubRequestGovernor()
     if publisher_api is not None:
         publisher_api.governor = governor
     # Use the verified publisher credential for PR discovery and branch updates.
