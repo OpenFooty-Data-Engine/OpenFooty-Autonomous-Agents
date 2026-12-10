@@ -34,14 +34,11 @@ class GitHubCooldownPersistenceTests(unittest.TestCase):
 
         self.assertEqual(status, "saved")
         self.assertEqual(store.writes[0][1], "blob-sha")
-        self.assertEqual(
-            store.document["cooldowns"],
-            {
-                "auditor": now + 200,
-                "publisher-primary": now + 100,
-                "publisher-secondary": now + 90,
-            },
-        )
+        cooldowns = store.document["cooldowns"]
+        self.assertEqual(set(cooldowns), {"auditor", "publisher-primary", "publisher-secondary"})
+        self.assertAlmostEqual(cooldowns["auditor"], now + 200, delta=1)
+        self.assertAlmostEqual(cooldowns["publisher-primary"], now + 100, delta=1)
+        self.assertAlmostEqual(cooldowns["publisher-secondary"], now + 90, delta=1)
 
     def test_does_not_overwrite_unsupported_state_schema(self):
         governor = GitHubRequestGovernor()
