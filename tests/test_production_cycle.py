@@ -390,8 +390,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 auditor_token="independent-auditor-token",
                 policy_path=Path("config/merge_policy.json"),
             )
-        self.assertEqual(result[0]["audit_id"], "audit-1")
-        self.assertFalse(result[0]["merged"])
+        self.assertEqual(result[-1]["audit_id"], "audit-1")
+        self.assertFalse(result[-1]["merged"])
         self.assertFalse(gate.call_args.kwargs["execute"])
         self.assertEqual(gate.call_args.kwargs["ledger_token"], "central-ledger-token")
 
@@ -456,8 +456,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 auditor_token="configured-but-unneeded-token",
                 policy_path=Path("config/merge_policy.json"),
             )
-        self.assertTrue(result[0]["merged"])
-        self.assertEqual(result[0]["autonomous_review"]["status"], "existing_exact_head_approval_only")
+        self.assertTrue(result[-1]["merged"])
+        self.assertEqual(result[-1]["autonomous_review"]["status"], "existing_exact_head_approval_only")
         audit.assert_not_called()
         self.assertTrue(gate.call_args.kwargs["execute"])
 
@@ -492,8 +492,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 auditor_token="",
                 policy_path=Path("config/merge_policy.json"),
             )
-        self.assertTrue(result[0]["merged"])
-        self.assertEqual(result[0]["autonomous_review"]["status"], "existing_exact_head_approval_only")
+        self.assertTrue(result[-1]["merged"])
+        self.assertEqual(result[-1]["autonomous_review"]["status"], "existing_exact_head_approval_only")
         self.assertTrue(gate.call_args.kwargs["execute"])
         audit.assert_not_called()
 
@@ -577,9 +577,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                         store, ledger_token="central-ledger-token", target_token="target-token",
                         auditor_token="", policy_path=Path("config/merge_policy.json"),
                     )
-                self.assertEqual(result[0]["status"], expected)
+                self.assertEqual(result[-1]["status"], expected)
                 self.assertFalse(gate.called)
-                self.assertEqual(result[0]["merged"], merged)
+                self.assertEqual(result[-1]["merged"], merged)
 
     def test_guarded_reconciliation_skips_draft_and_non_main_prs_before_auditing(self):
         from types import SimpleNamespace
@@ -623,7 +623,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                         store, ledger_token="central-ledger-token", target_token="target-token",
                         auditor_token="auditor-token", policy_path=Path("config/merge_policy.json"),
                     )
-                self.assertEqual(result[0]["status"], expected)
+                self.assertEqual(result[-1]["status"], expected)
                 audit.assert_not_called()
                 gate.assert_not_called()
 
