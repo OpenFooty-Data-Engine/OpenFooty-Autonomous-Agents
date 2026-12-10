@@ -408,6 +408,44 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertFalse(gate.call_args.kwargs["execute"])
         self.assertEqual(gate.call_args.kwargs["ledger_token"], "central-ledger-token")
 
+    def test_review_only_mode_submits_auditor_review_without_calling_merge_gate(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=48, tested_base_sha="a" * 40,
+            tested_tree_sha="b" * 40, required_checks=("unit-tests",),
+            auditor_logins=("trusted-auditor",),
+        ))
+        task = SimpleNamespace(task_id="task-review-only", status=TaskStatus.AWAITING_REVIEW, checkpoint=checkpoint)
+        store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
+        policy = SimpleNamespace(enabled=False, dry_run=True, auditor_logins=("trusted-auditor",))
+        review = {"status": "submitted", "decision": "approved", "head_sha": "d" * 40}
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"),
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates",
+                  return_value=[{"repository": REPOSITORY, "pull_request": 48, "status": "already_registered"}]),
+            patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
+            patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval", return_value=False),
+            patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value=review) as audit,
+            patch("openfooty_agents.coordinator.production_cycle.execute_gate") as gate,
+        ):
+            result = _run_guarded_merge_reconciliation(
+                store, ledger_token="central-ledger-token", target_token="publisher-token",
+                auditor_token="independent-auditor-token", review_token="publisher-token",
+                policy_path=Path("config/merge_policy.json"),
+                publisher_api=make_verified_publisher_api(),
+                allow_merge=False,
+            )
+        decision = next(item for item in result if item.get("task_id") == "task-review-only")
+        self.assertEqual(decision["status"], "review_submitted")
+        self.assertFalse(decision["merged"])
+        self.assertFalse(decision["merge_attempted"])
+        audit.assert_called_once()
+        gate.assert_not_called()
+
     def test_exact_head_auditor_preflight_requires_latest_independent_allowlisted_review(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.production_cycle import _has_exact_head_auditor_approval

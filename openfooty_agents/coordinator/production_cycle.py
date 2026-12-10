@@ -1348,9 +1348,10 @@ def _run_guarded_merge_reconciliation(
     review_token: str = "",
     secondary_review_token: str = "",
     publisher_api: PublisherGitHubAPI | None = None,
+    allow_merge: bool = True,
 ) -> list[dict[str, Any]]:
-    """Audit PRs independently, then run the exact-head guarded merge gate."""
-    if not target_token.strip():
+    """Audit exact PR heads; merge only when explicitly enabled by the caller."""
+    if allow_merge and not target_token.strip():
         return [{"status": "skipped", "reason": "target_merge_credential_missing"}]
     if not review_token.strip() and publisher_api is None:
         return [{"status": "skipped", "reason": "publisher_evidence_credential_missing"}]
@@ -1425,7 +1426,20 @@ def _run_guarded_merge_reconciliation(
     }
     candidates = select_merge_reconciliation_candidates(snapshot.tasks, eligible_open_prs)
     decisions: list[dict[str, Any]] = [{"review_intake": item} for item in intake]
-    api = GitHubAPI(target_token, governor=governor, identity_label="merge")
+    decisions.append({
+        "status": "review_queue_scan",
+        "eligible_open_pr_count": len(eligible_open_prs),
+        "ledger_candidate_count": len(candidates),
+        "review_only": not allow_merge,
+    })
+    if eligible_open_prs and not candidates:
+        decisions.append({
+            "status": "blocked",
+            "reason": "review_queue_invariant_violation",
+            "eligible_open_pr_count": len(eligible_open_prs),
+            "ledger_candidate_count": 0,
+        })
+    api = GitHubAPI(target_token or review_token, governor=governor, identity_label="merge")
     auditor_api = GitHubAPI(auditor_token, governor=governor, identity_label="auditor") if auditor_token.strip() else None
     expected_auditor = os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
     publisher_logins = tuple(filter(None, (
@@ -1437,7 +1451,7 @@ def _run_guarded_merge_reconciliation(
         try:
             checkpoint = decode_review_checkpoint(task.checkpoint)
             policy = load_merge_policy(str(policy_path), checkpoint.repository)
-            execute = policy.enabled is True and policy.dry_run is False
+            execute = allow_merge and policy.enabled is True and policy.dry_run is False
 
             # Ledger checkpoints can outlive their pull requests. Never ask for
             # reviews or attempt a merge on a PR that GitHub has already closed:
@@ -1521,30 +1535,33 @@ def _run_guarded_merge_reconciliation(
                         continue
 
             audit_result = None
-            if execute and _has_exact_head_auditor_approval(
+            if _has_exact_head_auditor_approval(
                 review_api, checkpoint.repository, checkpoint.pull_request, policy,
-                # Use the verified publisher identity for read-side independence
-                # checks; reserve the dedicated merge token for the final PUT.
                 merge_api=review_api,
                 executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
                 publisher_logins=publisher_logins,
             ):
-                # A valid existing approval is already the required independent
-                # review. Do not make it contingent on a second model call or
-                # on the reviewer token being available at reconciliation time.
-                audit_result = {"status": "existing_exact_head_approval_only"}
-            elif execute and auditor_api is not None:
+                audit_result = {"status": "existing_exact_head_approval_only", "decision": "approved"}
+            elif auditor_api is not None:
+                # Independent review is a separate responsibility from unattended
+                # merging. It must run even when merge execution is disabled/dry-run.
                 audit_result = audit_and_submit_review(
                     review_api, auditor_api, checkpoint.repository, checkpoint.pull_request,
                     policy, expected_auditor_login=expected_auditor,
                     executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
                     publisher_logins=publisher_logins,
                 )
-            elif execute:
+            else:
                 audit_result = {"status": "auditor_credential_unavailable"}
-            if audit_result and audit_result.get("decision") in {
-                "changes_requested", "request_changes",
-            }:
+            if audit_result.get("status") == "auditor_credential_unavailable":
+                decisions.append({
+                    "task_id": task.task_id, "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request, "status": "blocked",
+                    "reason": "auditor_credential_unavailable", "merged": False,
+                    "autonomous_review": audit_result,
+                })
+                continue
+            if audit_result.get("decision") in {"changes_requested", "request_changes"}:
                 decisions.append({
                     "task_id": task.task_id,
                     "repository": checkpoint.repository,
@@ -1552,6 +1569,15 @@ def _run_guarded_merge_reconciliation(
                     "status": "changes_requested_waiting_for_repair",
                     "merged": False,
                     "autonomous_review": audit_result,
+                })
+                continue
+            if not allow_merge:
+                decisions.append({
+                    "task_id": task.task_id, "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "review_submitted" if audit_result.get("status") == "submitted" else "review_already_present",
+                    "merged": False, "autonomous_review": audit_result,
+                    "merge_attempted": False,
                 })
                 continue
             result = execute_gate(
@@ -1613,16 +1639,19 @@ def main(argv: list[str] | None = None) -> int:
     # output in the controlled CLI so those diagnostics reach workflow logs.
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     arguments = list(sys.argv[1:] if argv is None else argv)
-    if arguments == ["--reconcile-merges-only"]:
+    if arguments in (["--reconcile-merges-only"], ["--review-open-prs-only"]):
+        review_only = arguments == ["--review-open-prs-only"]
         ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
         merge_token = os.environ.get("OPENFOOTY_MERGE_TOKEN", "").strip()
         auditor_token = os.environ.get("OPENFOOTY_AUDITOR_TOKEN", "").strip()
         publisher_token = os.environ.get("TARGET_REPOSITORY_PUBLISHER_TOKEN", "").strip()
         secondary_publisher_token = os.environ.get("CYBER_GHORST_PUBLISHER_TOKEN", "").strip()
-        if not ledger_token or not merge_token or not publisher_token:
-            print(json.dumps({"ok": False, "error": "central_ledger_merge_and_publisher_credentials_required"}))
+        if not ledger_token or (not review_only and not merge_token) or not publisher_token:
+            print(json.dumps({"ok": False, "error": "central_ledger_and_publisher_credentials_required" if review_only else "central_ledger_merge_and_publisher_credentials_required"}))
             return 2
-        configured = [ledger_token, merge_token, publisher_token]
+        configured = [ledger_token, publisher_token]
+        if merge_token and not review_only:
+            configured.append(merge_token)
         if secondary_publisher_token:
             configured.append(secondary_publisher_token)
         if auditor_token:
@@ -1642,10 +1671,11 @@ def main(argv: list[str] | None = None) -> int:
             publisher_api = None
             store = GitHubContentsLedgerStore(token=ledger_token)
             decisions = _run_guarded_merge_reconciliation(
-                store, ledger_token=ledger_token, target_token=merge_token,
+                store, ledger_token=ledger_token, target_token=merge_token or publisher_token,
                 auditor_token=auditor_token, review_token=publisher_token,
                 secondary_review_token=secondary_publisher_token, publisher_api=publisher_api,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
+                allow_merge=not review_only,
             )
             reconciliation_failed = any(
                 item.get("status") == "blocked"
@@ -1663,7 +1693,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps({
                 "ok": not reconciliation_failed,
-                "mode": "merge_reconciliation_only",
+                "mode": "open_pr_review_only" if review_only else "merge_reconciliation_only",
                 "executor_identity_verified": True,
                 "merge_decisions": decisions,
             }, sort_keys=True))
