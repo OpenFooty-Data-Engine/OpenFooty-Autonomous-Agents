@@ -267,7 +267,16 @@ test("adapter refuses arbitrary repositories and missing credentials", () => {
   assert.throws(() => new GitHubContentsLedgerStore({ token: "" }), /token is required/);
 });
 
-test("read-only ledger adapter refuses all writes before making a network request", async () => {\n  let calls = 0;\n  const store = new GitHubContentsLedgerStore({\n    token: "read-only-token", readOnly: true,\n    fetchImpl: async () => { calls += 1; throw new Error("network must not be called"); },\n  });\n  await assert.rejects(() => store.save({ tasks: [], claims: [] }, "expected-sha"), /Read-only ledger store cannot write/);\n  assert.equal(calls, 0);\n});\ntest("HTTP 409 is a CAS conflict while 422 is a validation error, not a conflict", async () => {
+test("read-only ledger adapter refuses all writes before making a network request", async () => {
+  let calls = 0;
+  const store = new GitHubContentsLedgerStore({
+    token: "read-only-token", readOnly: true,
+    fetchImpl: async () => { calls += 1; throw new Error("network must not be called"); },
+  });
+  await assert.rejects(() => store.save({ tasks: [], claims: [] }, "expected-sha"), /Read-only ledger store cannot write/);
+  assert.equal(calls, 0);
+});
+test("HTTP 409 is a CAS conflict while 422 is a validation error, not a conflict", async () => {
   const makeStore = (status) => new GitHubContentsLedgerStore({
     token: "test-token", fetchImpl: async () => response(status, { message: "failed" }),
   });
