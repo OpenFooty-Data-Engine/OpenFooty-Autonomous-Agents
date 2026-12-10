@@ -268,6 +268,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         ):
             result = execute_gate(
                 merge_api, "owner/repo", 5, policy, True,
+                ledger_token="central-ledger-token",
                 evidence_api=evidence_api, review_api=evidence_api,
             )
         self.assertFalse(result["merged"])
@@ -276,7 +277,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertIs(collect.call_args.kwargs["evidence_api"], evidence_api)
         persist.assert_called_once_with(evidence_api, "owner/repo", 5, audit_json)
 
-    def test_verified_publisher_fallback_handles_merge_token_forbidden(self):
+    def test_merge_token_failure_never_falls_back_to_publisher_identity(self):
         class FakeAPI:
             def __init__(self, fail=False):
                 self.calls = []
@@ -305,14 +306,14 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"),
         ):
             result = execute_gate(
-                merge_api, "owner/repo", 5, policy, True,
+                merge_api, "owner/repo", 5, policy, True, ledger_token="ledger-token",
                 evidence_api=evidence_api, review_api=publisher_api,
-                merge_fallback_api=publisher_api,
             )
-        self.assertTrue(result["merged"])
-        self.assertTrue(result["merge_credential_fallback"])
+        self.assertFalse(result["merged"])
+        self.assertTrue(result["merge_failed"])
+        self.assertEqual(result["failure"], "github_api_http_403_resource_not_accessible;accepted_permissions=pull_requests=write")
         self.assertEqual(sum(call[0] == "PUT" for call in merge_api.calls), 1)
-        self.assertEqual(sum(call[0] == "PUT" for call in publisher_api.calls), 1)
+        self.assertEqual(sum(call[0] == "PUT" for call in publisher_api.calls), 0)
         self.assertEqual(collect.call_count, 2)
 
     def test_non_execute_invocation_is_always_dry_run(self):
@@ -339,11 +340,15 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                 return ({"merged": True, "sha": "f" * 40}, {})
 
         api = FakeAPI()
+        publisher_api = FakeAPI()
         policy = make_policy(enabled=True, dry_run=False)
         with patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
                    return_value=make_evidence()) as collect, \
              patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"):
-            result = execute_gate(api, "owner/repo", 5, policy, True)
+            result = execute_gate(
+                api, "owner/repo", 5, policy, True, ledger_token="ledger-token",
+                evidence_api=publisher_api, review_api=publisher_api,
+            )
         self.assertTrue(result["merged"])
         self.assertEqual(collect.call_count, 2)
         merge_call = next(call for call in api.calls if call[0] == "PUT")
@@ -364,6 +369,7 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                 return ({}, {})
 
         api = FakeAPI()
+        publisher_api = FakeAPI()
         policy = make_policy(enabled=True, dry_run=False)
         initial = SimpleNamespace(should_merge=True, audit_id="initial-audit")
         fresh = SimpleNamespace(should_merge=True, audit_id="fresh-audit")
@@ -379,12 +385,15 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                   side_effect=[initial_json, fresh_json]),
             patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"),
         ):
-            result = execute_gate(api, "owner/repo", 5, policy, True)
+            result = execute_gate(
+                api, "owner/repo", 5, policy, True, ledger_token="ledger-token",
+                evidence_api=publisher_api, review_api=publisher_api,
+            )
 
         self.assertTrue(result["merged"])
         self.assertEqual(result["decision"]["decision"]["audit_id"], "fresh-audit")
         outcome = next(
-            call[2]["body"] for call in api.calls
+            call[2]["body"] for call in publisher_api.calls
             if call[0] == "POST" and "body" in call[2]
         )
         self.assertIn("fresh-audit", outcome)
@@ -405,17 +414,21 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                 return ({}, {})
 
         api = FakeAPI()
+        publisher_api = FakeAPI()
         policy = make_policy(enabled=True, dry_run=False)
         with patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
                    return_value=make_evidence()), \
              patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"):
-            result = execute_gate(api, "owner/repo", 5, policy, True)
+            result = execute_gate(
+                api, "owner/repo", 5, policy, True, ledger_token="ledger-token",
+                evidence_api=publisher_api, review_api=publisher_api,
+            )
         self.assertFalse(result["merged"])
         self.assertTrue(result["merge_failed"])
         self.assertEqual(result["failure"], "github_api_http_500_http_error")
         merge_calls = [call for call in api.calls if call[0] == "PUT"]
         self.assertEqual(len(merge_calls), 1)
-        outcome_comment = next(call[2]["body"] for call in api.calls if call[0] == "POST" and "body" in call[2])
+        outcome_comment = next(call[2]["body"] for call in publisher_api.calls if call[0] == "POST" and "body" in call[2])
         self.assertIn("github_api_http_500_http_error", outcome_comment)
         self.assertNotIn("private response body", outcome_comment)
 
@@ -432,12 +445,16 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                 return ({}, {})
 
         api = FakeAPI()
+        publisher_api = FakeAPI()
         policy = make_policy(enabled=True, dry_run=False)
         stale = replace(make_evidence(), head_sha="e" * 40)
         with patch("openfooty_agents.coordinator.github_merge_runtime.collect_evidence",
                    side_effect=[make_evidence(), stale]), \
              patch("openfooty_agents.coordinator.github_merge_runtime.persist_audit"):
-            result = execute_gate(api, "owner/repo", 5, policy, True)
+            result = execute_gate(
+                api, "owner/repo", 5, policy, True, ledger_token="ledger-token",
+                evidence_api=publisher_api, review_api=publisher_api,
+            )
         self.assertFalse(result["merged"])
         self.assertTrue(result["merge_blocked_after_refresh"])
         self.assertFalse(any(call[0] == "PUT" for call in api.calls))
