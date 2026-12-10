@@ -264,7 +264,10 @@ class GeminiLiveReviewFallbackTests(unittest.TestCase):
             provider="gemini", model="gemini-4-live",
             text='{"decision":"approve","summary":"No defects found","findings":[]}',
         )
-        with patch(
+        with patch.dict("os.environ", {
+            "GEMINI_FREE_MODELS": "gemini-4-live,gemini-3.8-live",
+            "GEMINI_ZERO_COST_CONFIRMED": "true",
+        }), patch(
             "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
             side_effect=ProviderError("gemini", FailureKind.TRANSIENT, 503),
         ), patch(
@@ -306,7 +309,10 @@ class GeminiLiveReviewFallbackTests(unittest.TestCase):
             provider="gemini", model="gemini-4-live",
             text='{"decision":"approve","summary":"Looks good","findings":[{"severity":"high"}]}',
         )
-        with patch(
+        with patch.dict("os.environ", {
+            "GEMINI_FREE_MODELS": "gemini-4-live,gemini-3.8-live",
+            "GEMINI_ZERO_COST_CONFIRMED": "true",
+        }), patch(
             "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
             side_effect=ProviderError("gemini", FailureKind.TRANSIENT, 503),
         ), patch(
