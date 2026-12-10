@@ -37,6 +37,11 @@ and dedicated merge client.
 
 ## Boundaries
 
+Both the scheduled coordinator and the manual guarded-merge CLI load and
+persist the same cooldown state. The manual workflow grants its short-lived
+`GITHUB_TOKEN` contents-write permission only for the private ledger branch;
+the publisher and dedicated merge tokens remain separate.
+
 The response cache exists only in memory for one coordinator cycle. Only
 small identity labels and reset deadlines persist between workflow runs; no
 response bodies,
