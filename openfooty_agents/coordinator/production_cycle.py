@@ -15,6 +15,7 @@ import hashlib
 import logging
 import sys
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -799,6 +800,23 @@ def _append_external_review_candidate(snapshot, task: Task) -> tuple[Any, bool]:
     return LedgerSnapshot(snapshot.tasks + (candidate,), snapshot.claims), True
 
 
+def _safe_reconciliation_exception_reason(exc: Exception) -> str:
+    """Retain fixed GitHub transport/HTTP reason codes without exposing payloads."""
+    if not isinstance(exc, RuntimeError):
+        return ""
+    code = str(exc).split(";", 1)[0]
+    if code in {
+        "github_api_transport_error",
+        "github_api_invalid_json",
+        "github_api_expected_list",
+        "github_graphql_error",
+    }:
+        return code
+    if re.fullmatch(r"github_api_http_[1-5][0-9]{2}_[a-z_]+", code):
+        return code
+    return ""
+
+
 def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Path) -> list[dict[str, Any]]:
     """Create ledger checkpoints only from independently verifiable exact-head GitHub evidence.
 
@@ -995,9 +1013,11 @@ def _register_external_review_candidates(store, api: GitHubAPI, policy_path: Pat
                         "task_id": task_id,
                     })
                 except Exception as exc:
+                    safe_reason = _safe_reconciliation_exception_reason(exc)
                     results.append({
                         "repository": repository, "pull_request": number,
-                        "status": "registration_blocked", "reason": type(exc).__name__,
+                        "status": "registration_blocked",
+                        "reason": safe_reason or type(exc).__name__,
                     })
         except Exception as exc:
             results.append({"repository": repository, "status": "repository_intake_blocked", "reason": type(exc).__name__})
