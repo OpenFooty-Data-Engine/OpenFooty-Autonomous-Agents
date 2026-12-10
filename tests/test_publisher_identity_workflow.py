@@ -7,7 +7,7 @@ class PublisherIdentityWorkflowTests(unittest.TestCase):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
         self.assertIn("OPENFOOTY_EXPECTED_TASK_EXECUTOR_LOGIN: jacksonader003-ship-it", workflow)
         self.assertIn("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN: Cyber-Ghorst", workflow)
-        self.assertIn("CYBER_GHORST_PUBLISHER_TOKEN: \${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}", workflow)
+        self.assertIn("CYBER_GHORST_PUBLISHER_TOKEN: ${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}", workflow)
         self.assertIn("rate limit", workflow)
         self.assertIn("Secondary publisher is unavailable or failed identity verification", workflow)
 
