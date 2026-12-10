@@ -30,8 +30,9 @@ and dedicated merge client.
   read-side evidence, publisher operations, or independent review. Publisher
   credentials are never used as a merge fallback; a failed dedicated merge
   request blocks safely and leaves the PR open.
-- Safe metrics are emitted with reconciliation results: request count,
-  remaining budget, cache hits/entries/invalidations, cooldown deferrals,
+- Safe metrics are emitted with reconciliation results: total and per-identity
+  request counts, last observed remaining/reset/Retry-After headers, cache
+  hits/entries/invalidations, cooldown deferrals, publisher failover identities,
   rate-limit events, and budget exhaustion.
 
 ## Boundaries
