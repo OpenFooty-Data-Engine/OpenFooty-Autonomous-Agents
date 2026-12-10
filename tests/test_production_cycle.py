@@ -41,6 +41,7 @@ def make_verified_publisher_api(state=None):
     api = Mock(spec=PublisherGitHubAPI)
     api.active_login = "jacksonader003-ship-it"
     api.get.return_value = state or {"state": "open", "merged": False}
+    api.pages.return_value = []
     return api
 
 
