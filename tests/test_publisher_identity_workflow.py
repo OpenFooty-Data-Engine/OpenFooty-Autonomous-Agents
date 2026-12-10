@@ -11,6 +11,12 @@ class PublisherIdentityWorkflowTests(unittest.TestCase):
         self.assertIn("rate limit", workflow)
         self.assertIn("Secondary publisher is unavailable or failed identity verification", workflow)
 
+    def test_permission_restrictions_are_checked_before_rate_limit_fallback(self):
+        workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
+        permission_check = workflow.index('if [[ "$message" == *"resource not accessible"*')
+        rate_limit_check = workflow.index('if [[ "$status" == "429"')
+        self.assertLess(permission_check, rate_limit_check)
+        self.assertIn("failover is not allowed", workflow)
     def test_authentication_failure_keeps_safe_github_diagnostics(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
         self.assertIn("--write-out '%{http_code}'", workflow)
