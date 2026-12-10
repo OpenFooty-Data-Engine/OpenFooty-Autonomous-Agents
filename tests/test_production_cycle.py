@@ -709,6 +709,38 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["merge_decisions"][0]["status"], "blocked")
 
+    def test_merge_only_cli_fails_when_changes_requested_need_repair(self):
+        import contextlib
+        from io import StringIO
+        from unittest.mock import patch
+        import os
+
+        output = StringIO()
+        with (
+            patch.dict(os.environ, {
+                "GITHUB_TOKEN": "central-ledger-token",
+                "OPENFOOTY_MERGE_TOKEN": "dedicated-merge-token",
+                "OPENFOOTY_AUDITOR_TOKEN": "dedicated-auditor-token",
+                "TARGET_REPOSITORY_PUBLISHER_TOKEN": "dedicated-publisher-token",
+            }, clear=True),
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore"),
+            patch(
+                "openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation",
+                return_value=[{
+                    "task_id": "external-pr-review-209",
+                    "status": "changes_requested_waiting_for_repair",
+                    "merged": False,
+                }],
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            api.return_value.get.return_value = {"login": "publisher-login"}
+            code = main(["--reconcile-merges-only"])
+
+        self.assertEqual(code, 1)
+        self.assertFalse(json.loads(output.getvalue())["ok"])
+
     def test_merge_only_cli_fails_when_review_intake_is_blocked(self):
         import contextlib
         from io import StringIO
