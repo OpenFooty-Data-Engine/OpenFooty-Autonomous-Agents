@@ -48,6 +48,7 @@ from openfooty_agents.providers.code_patch_agent import (
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.coordinator.github_merge_runtime import API, GitHubAPI, PublisherGitHubAPI, execute_gate, load_policy as load_merge_policy
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, persist_cooldown_state
 from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review
 from openfooty_agents.recon.scanner import scan_repository
 
@@ -1280,6 +1281,12 @@ def _configure_publisher_identity(publisher_token: str, secondary_publisher_toke
     return login
 
 
+def _persist_github_cooldown_state(state_store, governor) -> str:
+    """Compatibility wrapper for the shared cooldown persistence helper."""
+    return persist_cooldown_state(state_store, governor)
+
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -1289,28 +1296,61 @@ def _run_guarded_merge_reconciliation(
     policy_path: Path,
     review_token: str = "",
     secondary_review_token: str = "",
-    publisher_api: GitHubAPI | None = None,
+    publisher_api: PublisherGitHubAPI | None = None,
 ) -> list[dict[str, Any]]:
     """Audit PRs independently, then run the exact-head guarded merge gate."""
     if not target_token.strip():
         return [{"status": "skipped", "reason": "target_merge_credential_missing"}]
+    if not review_token.strip() and publisher_api is None:
+        return [{"status": "skipped", "reason": "publisher_evidence_credential_missing"}]
+    # One request governor is shared across ledger, publisher, auditor, and
+    # merge clients for this reconciliation cycle. Cooldowns are identity-scoped.
+    governor = GitHubRequestGovernor()
+    store.governor = governor
+    store.identity_label = "ledger"
+    cooldown_store = (
+        GitHubContentsLedgerStore(
+            token=ledger_token, path="state/github-api-cooldowns.json",
+            governor=governor, identity_label="ledger",
+        ) if isinstance(store, GitHubContentsLedgerStore) else None
+    )
+    cooldown_state_load = "loaded" if cooldown_store is not None else "skipped_non_github_ledger_store"
+    if cooldown_store is not None:
+        try:
+            cooldown_document, _ = cooldown_store.load_json_document()
+            if cooldown_document and cooldown_document.get("version") not in (None, 1):
+                cooldown_state_load = "unsupported_state_version"
+            else:
+                governor.load_cooldowns(cooldown_document.get("cooldowns", {}))
+        except Exception as exc:  # noqa: BLE001 - preserve only a fixed category
+            cooldown_state_load = f"failed_{type(exc).__name__}"
+    if publisher_api is not None:
+        publisher_api.governor = governor
+    # Read-side evidence and review always use the publisher identity; the
+    # dedicated merge credential is reserved for the final guarded PUT.
+    review_api = publisher_api or PublisherGitHubAPI(
+        review_token, secondary_review_token,
+        expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
+        expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
+        governor=governor,
+    )
+    if not isinstance(review_api, PublisherGitHubAPI):
+        raise RuntimeError("Publisher evidence client must enforce verified publisher identity and rate-limit-only failover")
+    try:
+        verified_login = review_api.active_login or review_api.verify_identity()
+        os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = verified_login
+    except Exception:
+        _persist_github_cooldown_state(cooldown_store, governor)
+        raise
     try:
         snapshot = store.load().snapshot
-    except Exception as exc:  # noqa: BLE001 - report only fixed exception class
-        return [{"status": "blocked", "reason": f"ledger_read_{type(exc).__name__}"}]
-    # Use the verified publisher credential for PR discovery and branch updates.
-    # Keep the dedicated merge credential isolated to the guarded merge operation.
-    review_api = publisher_api or (
-        PublisherGitHubAPI(
-            review_token, secondary_review_token,
-            expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
-            expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
-        ) if review_token.strip() and secondary_review_token.strip()
-        else GitHubAPI(review_token) if review_token.strip()
-        else GitHubAPI(target_token)
-    )
-    if isinstance(review_api, PublisherGitHubAPI):
-        os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = review_api.verify_identity()
+    except Exception as exc:  # noqa: BLE001 - report only fixed API failure class
+        state_status = _persist_github_cooldown_state(cooldown_store, governor)
+        return [{
+            "status": "blocked",
+            "reason": f"ledger_read_{type(exc).__name__}",
+            "cooldown_state": state_status,
+        }]
     intake = _register_external_review_candidates(store, review_api, policy_path)
     snapshot = store.load().snapshot
     candidates = [
@@ -1319,8 +1359,8 @@ def _run_guarded_merge_reconciliation(
         and task.checkpoint
     ]
     decisions: list[dict[str, Any]] = [{"review_intake": item} for item in intake]
-    api = GitHubAPI(target_token)
-    auditor_api = GitHubAPI(auditor_token) if auditor_token.strip() else None
+    api = GitHubAPI(target_token, governor=governor, identity_label="merge")
+    auditor_api = GitHubAPI(auditor_token, governor=governor, identity_label="auditor") if auditor_token.strip() else None
     expected_auditor = os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
     publisher_logins = tuple(filter(None, (
         os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip(),
@@ -1420,7 +1460,6 @@ def _run_guarded_merge_reconciliation(
                 api, checkpoint.repository, checkpoint.pull_request, policy,
                 execute=execute, ledger_token=ledger_token,
                 evidence_api=review_api, review_api=review_api,
-                merge_fallback_api=review_api,
             )
             decision = result["decision"]["decision"]
             decisions.append({
@@ -1439,7 +1478,7 @@ def _run_guarded_merge_reconciliation(
             # failures can be repaired without leaking provider or API content.
             detail = str(exc).strip()
             if "rate_limited" in detail:
-                safe_code = "publisher_rate_limited"
+                safe_code = "github_api_rate_limited"
             elif detail == "publisher_rate_limit_fallback_unavailable":
                 safe_code = "publisher_rate_limit_fallback_unavailable"
             else:
@@ -1454,6 +1493,12 @@ def _run_guarded_merge_reconciliation(
                 "reason": f"merge_gate_{type(exc).__name__}",
                 **({"reason_code": safe_code} if safe_code else {}),
             })
+    decisions.append({
+        "status": "github_cooldown_state",
+        "load": cooldown_state_load,
+        "persist": _persist_github_cooldown_state(cooldown_store, governor),
+    })
+    decisions.append({"status": "github_request_governor", "metrics": governor.snapshot()})
     return decisions
 
 
@@ -1480,21 +1525,6 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"ok": False, "error": "ledger_merge_publisher_and_optional_auditor_credentials_must_be_distinct"}))
             return 2
         try:
-            publisher_api = (
-                PublisherGitHubAPI(
-                    publisher_token, secondary_publisher_token,
-                    expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
-                    expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
-                ) if secondary_publisher_token else None
-            )
-            if publisher_api is not None:
-                publisher_login = publisher_api.verify_identity()
-            else:
-                publisher_profile = GitHubAPI(publisher_token).get("/user")
-                publisher_login = (publisher_profile or {}).get("login", "").strip()
-            if not publisher_login:
-                print(json.dumps({"ok": False, "error": "publisher_credential_identity_unavailable"}))
-                return 2
             configured_login = os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip()
             allowed_publisher_logins = {
                 (os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it").casefold(),
@@ -1503,7 +1533,7 @@ def main(argv: list[str] | None = None) -> int:
             if configured_login and configured_login.casefold() not in allowed_publisher_logins:
                 print(json.dumps({"ok": False, "error": "configured_executor_login_is_not_an_allowlisted_publisher"}))
                 return 2
-            os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = publisher_login
+            publisher_api = None
             store = GitHubContentsLedgerStore(token=ledger_token)
             decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=ledger_token, target_token=merge_token,
