@@ -119,46 +119,59 @@ export function selectReadySandboxTasks(
   return selected;
 }
 
+/** Return a detached copy so transitions never share mutable caller-owned arrays. */
+function cloneTask(task) {
+  return {
+    ...task,
+    work_items: task.work_items.map((item) => ({
+      ...item,
+      paths: [...item.paths],
+      acceptance_criteria: [...item.acceptance_criteria],
+    })),
+    acceptance_criteria: [...task.acceptance_criteria],
+    dependencies: [...task.dependencies],
+    attempt_history: [...task.attempt_history],
+  };
+}
+
 /** Preserve Python scheduler retry semantics without persisting model/error text. */
 export function applySandboxFailure(task, failureKind) {
   validateTask(task);
-  if (!SANDBOX_FAILURE_KINDS.includes(failureKind)) {
-    failureKind = "unknown";
-  }
-  const next = { ...task, dependencies: [...task.dependencies] };
-  if (failureKind === "cooldown") {
+  const kind = SANDBOX_FAILURE_KINDS.includes(failureKind) ? failureKind : "unknown";
+  const next = cloneTask(task);
+  if (kind === "cooldown") {
     next.status = "queued";
     next.owner = null;
     next.last_error = "A configured provider or GitHub API is temporarily rate limited or cooling down";
     return next;
   }
-  if (failureKind === "transient" || failureKind === "invalid_output") {
+  if (kind === "transient" || kind === "invalid_output") {
     next.attempts += 1;
     next.status = next.attempts >= next.max_attempts ? "failed" : "queued";
     next.owner = null;
-    next.last_error = failureKind;
+    next.last_error = kind;
     next.attempt_history = [
-      ...(Array.isArray(task.attempt_history) ? task.attempt_history : []),
-      `attempt=${next.attempts};failure=${failureKind}`,
+      ...next.attempt_history,
+      "attempt=" + next.attempts + ";failure=" + kind,
     ].slice(-20);
     return next;
   }
-  if (["quota_exhausted", "configuration", "permission", "unknown"].includes(failureKind)) {
+  if (["quota_exhausted", "configuration", "permission", "unknown"].includes(kind)) {
     next.status = "blocked";
     next.owner = null;
-    next.last_error = failureKind;
+    next.last_error = kind;
     next.attempt_history = [
-      ...(Array.isArray(task.attempt_history) ? task.attempt_history : []),
-      `attempt=${next.attempts};failure=${failureKind}`,
+      ...next.attempt_history,
+      "attempt=" + next.attempts + ";failure=" + kind,
     ].slice(-20);
     return next;
   }
   next.status = "failed";
   next.owner = null;
-  next.last_error = failureKind;
+  next.last_error = kind;
   next.attempt_history = [
-    ...(Array.isArray(task.attempt_history) ? task.attempt_history : []),
-    `attempt=${next.attempts};failure=${failureKind}`,
+    ...next.attempt_history,
+    "attempt=" + next.attempts + ";failure=" + kind,
   ].slice(-20);
   return next;
 }
