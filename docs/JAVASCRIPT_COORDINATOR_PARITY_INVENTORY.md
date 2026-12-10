@@ -93,3 +93,17 @@ The contract tests are wired into the control-plane repository's existing test w
 ## Current stage result
 
 Stage A is complete as a source-based inventory. Stage B has only the first pure policy/evidence primitives and tests. The implementation is intentionally not connected to GitHub, Gemini, the task ledger, a Workflow binding, or the clock. No existing scheduled workflow, deployment, credential, or production dispatch flag was changed.
+
+## Independent-review evidence quality finding
+
+The review process must distinguish repository file content from pull-request conversation metadata (title, body, injected UI footers, comments, and external tracking links). A review finding is actionable only when its repository path exists in the changed-file manifest and its cited line/range is verified against the exact head diff or file blob. A conversation footer must never be treated as source code or a source-file line.
+
+The JavaScript evidence primitive now requires:
+- CI evidence to identify the same exact head SHA as the current open PR;
+- tested base SHA to remain unchanged;
+- every configured required check to conclude `success`;
+- reviewer identity to belong to the configured independent auditor allowlist;
+- review state to be `APPROVED`; and
+- review commit SHA to equal the current PR head.
+
+This is still a contract primitive. The future GitHub evidence adapter must fetch paginated checks and reviews and populate these fields from GitHub's structured API responses, not from PR body text or model interpretation.
