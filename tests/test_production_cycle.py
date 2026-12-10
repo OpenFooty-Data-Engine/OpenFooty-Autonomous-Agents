@@ -657,8 +657,10 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
     def test_review_only_intake_registers_merged_pr_from_immutable_head_parent(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
-        from openfooty_agents.coordinator.scheduler import TaskStatus
-        from openfooty_agents.coordinator.review import decode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+        from openfooty_agents.coordinator.review import (
+            ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
+        )
 
         repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
         head, tested_base, live_base, tree = "d" * 40, "b" * 40, "e" * 40, "c" * 40
@@ -709,16 +711,39 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def request(self, *args, **kwargs):
                 raise AssertionError("Review-only intake must never update a PR branch")
 
+        old_checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=repository, pull_request=226,
+            tested_base_sha=tested_base, tested_tree_sha=tree,
+            required_checks=("unit-tests", "offline-runtime-acceptance"),
+            auditor_logins=("CyGhJa002",),
+        ))
+        blocked = Task(
+            task_id="external-pr-review-openfooty-autonomous-agents-226",
+            repository=repository, title="Historical review record for PR #226",
+            priority=1,
+            work_items=(WorkItem(
+                item_id="review-pr-226", title="Review PR #226",
+                paths=(".github/workflows/example.yml",),
+                acceptance_criteria=("Review exact evidence",),
+            ),),
+            acceptance_criteria=("Review-only ledger record",),
+            status=TaskStatus.BLOCKED, checkpoint=old_checkpoint,
+            role="evidence_review", max_attempts=1,
+        )
         store = Store()
+        store.snapshot = LedgerSnapshot((blocked,))
         results = _register_external_review_candidates(
             store, API(), Path("config/merge_policy.json"),
             include_merged=True, allow_branch_update=False,
         )
         self.assertEqual(results[0]["status"], "registered_for_independent_review")
         self.assertEqual(store.saves, 1)
-        self.assertEqual(len(store.snapshot.tasks), 1)
-        task = store.snapshot.tasks[0]
+        self.assertEqual(len(store.snapshot.tasks), 2)
+        self.assertEqual(store.snapshot.tasks[0], blocked)
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
+        task = store.snapshot.tasks[1]
         self.assertEqual(task.status, TaskStatus.AWAITING_REVIEW)
+        self.assertNotEqual(task.task_id, blocked.task_id)
         checkpoint = decode_review_checkpoint(task.checkpoint)
         self.assertEqual(checkpoint.pull_request, 226)
         self.assertEqual(checkpoint.tested_base_sha, tested_base)
