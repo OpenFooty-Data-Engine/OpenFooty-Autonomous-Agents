@@ -30,22 +30,26 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         self.assertEqual(governor.snapshot()["budget_exhaustions"], 1)
 
     def test_one_identity_cannot_consume_requests_reserved_for_other_roles(self):
-        governor = GitHubRequestGovernor(max_requests=10)
-        for _ in range(5):
+        governor = GitHubRequestGovernor(max_requests=180)
+        for _ in range(81):
             governor.reserve("jacksonader003-ship-it")
-        with self.assertRaisesRegex(RuntimeError, "identity_request_budget_exhausted"):
+        with self.assertRaisesRegex(RuntimeError, "reserved_for_other_identities"):
             governor.reserve("jacksonader003-ship-it")
 
-        # Other identities retain independent caps and can still make requests.
-        governor.reserve("Cyber-Ghorst")
-        governor.reserve("auditor")
-        governor.reserve("merge")
-        governor.reserve("ledger")
+        # The other identities retain their protected capacity, including the merger.
+        for _ in range(18):
+            governor.reserve("Cyber-Ghorst")
+        for _ in range(36):
+            governor.reserve("auditor")
+        for _ in range(18):
+            governor.reserve("ledger")
+        for _ in range(27):
+            governor.reserve("merge")
         snapshot = governor.snapshot()
-        self.assertEqual(snapshot["requests"], 9)
+        self.assertEqual(snapshot["requests"], 180)
         self.assertEqual(snapshot["identity_budget_deferrals"], 1)
-        self.assertEqual(snapshot["identity_limits"]["jacksonader003-ship-it"], 5)
-        self.assertEqual(snapshot["identity_limits"]["Cyber-Ghorst"], 3)
+        self.assertEqual(snapshot["identity_limits"]["jacksonader003-ship-it"], 90)
+        self.assertEqual(snapshot["identity_reserves_remaining"]["merge"], 0)
 
     def test_secondary_publisher_has_its_own_budget_during_primary_cooldown(self):
         governor = GitHubRequestGovernor(max_requests=10)
