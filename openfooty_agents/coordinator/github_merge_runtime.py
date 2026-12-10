@@ -380,12 +380,6 @@ def request_auditor_review(api: GitHubAPI, repository: str, number: int, policy:
     return missing
 
 
-def _is_github_forbidden_error(exc: Exception) -> bool:
-    """Recognize sanitized GitHub 403 diagnostics without matching other failures."""
-    detail = str(exc).split(";", 1)[0]
-    return detail == "github_api_http_403" or detail.startswith("github_api_http_403_")
-
-
 def _safe_merge_failure(exc: Exception) -> str:
     """Retain fixed GitHub categories and request IDs, never response bodies or secrets."""
     parts = str(exc).split(";")
@@ -404,6 +398,10 @@ def _safe_merge_failure(exc: Exception) -> str:
             value = re.sub(r"[^A-Za-z0-9:_-]", "", part.split("=", 1)[1])[:80]
             if value:
                 safe_parts.append(f"github_request_id={value}")
+        elif part.startswith("retry_after_seconds="):
+            value = part.split("=", 1)[1]
+            if value.isdigit():
+                safe_parts.append(f"retry_after_seconds={min(int(value), 21600)}")
         elif part in {"github_sso_header_present", "retry_after_present"}:
             safe_parts.append(part)
     return ";".join(safe_parts)
