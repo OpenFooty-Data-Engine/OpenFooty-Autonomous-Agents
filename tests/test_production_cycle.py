@@ -9,7 +9,7 @@ from openfooty_agents.coordinator.production_cycle import (
     _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
     _validate_sandbox_acceptance_patch,
-    select_sandbox_settled_tasks,
+    select_sandbox_settled_tasks, select_merge_reconciliation_candidates,
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
     _append_external_review_candidate, _safe_reconciliation_exception_reason,
@@ -48,6 +48,24 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         )
         selected = select_sandbox_settled_tasks(tasks, sandbox)
         self.assertEqual([task.task_id for task in selected], ["issue-138"])
+
+    def test_merge_reconciliation_skips_terminal_history_and_prioritizes_live_work(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        tasks = (
+            SimpleNamespace(task_id="old-completed", status=TaskStatus.COMPLETED, checkpoint="done", priority=1),
+            SimpleNamespace(task_id="old-pending", status=TaskStatus.AWAITING_REVIEW, checkpoint="live", priority=1),
+            SimpleNamespace(task_id="new-high-priority", status=TaskStatus.AWAITING_REVIEW, checkpoint="live", priority=2),
+            SimpleNamespace(task_id="blocked-history", status=TaskStatus.BLOCKED, checkpoint="old", priority=99),
+            SimpleNamespace(task_id="no-checkpoint", status=TaskStatus.AWAITING_REVIEW, checkpoint="", priority=99),
+        )
+
+        selected = select_merge_reconciliation_candidates(tasks)
+        self.assertEqual(
+            [task.task_id for task in selected],
+            ["new-high-priority", "old-pending"],
+        )
 
     def test_publisher_identity_is_verified_and_bound_for_auditor_exclusions(self):
         from unittest.mock import patch
@@ -438,7 +456,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             tested_tree_sha="b" * 40, required_checks=("unit-tests",),
             auditor_logins=("stale-owner-login",),
         ))
-        task = SimpleNamespace(task_id="task-2", status=TaskStatus.COMPLETED, checkpoint=checkpoint)
+        task = SimpleNamespace(task_id="task-2", status=TaskStatus.AWAITING_REVIEW, checkpoint=checkpoint)
         store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
         policy = SimpleNamespace(enabled=True, dry_run=False)
         result_payload = {"decision": {"decision": {
@@ -591,6 +609,40 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(reconcile.call_args.kwargs["target_token"], "dedicated-merge-token")
         self.assertEqual(reconcile.call_args.kwargs["auditor_token"], "dedicated-auditor-token")
 
+
+    def test_merge_only_cli_returns_failure_when_reconciliation_is_blocked(self):
+        import contextlib
+        from io import StringIO
+        from unittest.mock import patch
+        import os
+
+        output = StringIO()
+        with (
+            patch.dict(os.environ, {
+                "GITHUB_TOKEN": "central-ledger-token",
+                "OPENFOOTY_MERGE_TOKEN": "dedicated-merge-token",
+                "OPENFOOTY_AUDITOR_TOKEN": "dedicated-auditor-token",
+                "TARGET_REPOSITORY_PUBLISHER_TOKEN": "dedicated-publisher-token",
+            }, clear=True),
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore"),
+            patch(
+                "openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation",
+                return_value=[{
+                    "task_id": "external-pr-review-370",
+                    "status": "blocked",
+                    "reason_code": "github_api_request_budget_reserved_for_other_identities",
+                }],
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            api.return_value.get.return_value = {"login": "publisher-login"}
+            code = main(["--reconcile-merges-only"])
+
+        self.assertEqual(code, 1)
+        result = json.loads(output.getvalue())
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["merge_decisions"][0]["status"], "blocked")
 
     def test_external_pr_review_intake_registers_only_exact_head_verified_prs(self):
         from types import SimpleNamespace
