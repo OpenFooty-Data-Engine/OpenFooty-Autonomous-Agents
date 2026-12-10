@@ -1,0 +1,63 @@
+name: Verify OpenCode v2.5.1 release provenance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  attestations: read
+
+concurrency:
+  group: verify-opencode-v251-provenance
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download pinned release asset into quarantine
+        id: download
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/opencode-linux-x64.tar.gz"
+          curl --fail --location --silent --show-error --retry 3 \
+            "https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-x64.tar.gz" \
+            --output "${archive}"
+          actual="$(sha256sum "${archive}" | awk '{print $1}')"
+          expected="44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def"
+          if [[ "${actual}" != "${expected}" ]]; then
+            echo "::error::Pinned OpenCode archive digest mismatch"
+            exit 1
+          fi
+          echo "Pinned OpenCode v2.5.1 archive digest matches the reviewed release digest."
+
+      - name: Verify Sigstore Build Provenance and trusted workflow identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/opencode-linux-x64.tar.gz"
+          gh attestation verify "${archive}" \
+            --repo anomalyco/opencode \
+            --signer-workflow anomalyco/opencode/.github/workflows/release.yml \
+            --source-ref refs/heads/dev \
+            --source-digest c02dec9e3229ed24a4b9554a1e7af5385a83dd0c \
+            --predicate-type https://slsa.dev/provenance/v1 \
+            --deny-self-hosted-runners \
+            --format json > "${RUNNER_TEMP}/verified-attestation.json"
+          echo "OpenCode v2.5.1 Build Provenance verified for the pinned Linux x64 archive."
+          echo "Verified repository: anomalyco/opencode"
+          echo "Verified signer workflow: .github/workflows/release.yml"
+          echo "Verified source ref: refs/heads/dev"
+          echo "Verified source commit: c02dec9e3229ed24a4b9554a1e7af5385a83dd0c"
+          echo "No OpenCode executable was run."
+
+      - name: Remove quarantined release artifact and verification output
+        if: always()
+        shell: bash
+        run: |
+          rm -f "${RUNNER_TEMP}/opencode-linux-x64.tar.gz"
+          rm -f "${RUNNER_TEMP}/verified-attestation.json"
