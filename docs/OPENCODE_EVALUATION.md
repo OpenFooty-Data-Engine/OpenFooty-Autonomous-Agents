@@ -4,18 +4,21 @@
 
 ## Upstream pin and provenance
 
-Verified against the upstream GitHub repository and release metadata on 10 December 2026:
+Release metadata for this evaluation records v2.5.1 as published on 9 December 2026. This document records the observed release facts; it does not claim that v2.5.1 is the newest release at a later date:
 
 - Source: https://github.com/anomalyco/opencode
-- Release: [v2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1), published 9 December 2026; latest stable release observed during this preflight.
+- Selected release: [v2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1), published 9 December 2026.
 - Immutable release tag resolves to commit: `d98c6c183c72d0f9aa66108721b2a27c04936df2`.
 - Upstream `package.json`: version `2.5.1`, license `MIT`, package manager `bun@1.4.4`.
 - Upstream `LICENSE`: MIT License, copyright 2025 opencode.
 - Upstream `bun.lock` at tag `v2.5.1`: Git blob SHA `de3168dd6d5dcfb36d46cabc09488cbdff6cf304`. This pins the dependency lockfile identity; a future build must still verify the fetched lockfile and record the complete build/SBOM output.
 - Linux x64 release artifact: [opencode-linux-x64.tar.gz](https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-x64.tar.gz), 134,247,627 bytes; GitHub release metadata reports SHA-256 `44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def`.
-- Upstream checksum manifest: [SHA256SUMS](https://github.com/anomalyco/opencode/releases/download/v2.5.1/SHA256SUMS). A build must independently verify the selected archive against both the release asset digest and the manifest before adding it to an image.
+- Upstream checksum manifest: [SHA256SUMS](https://github.com/anomalyco/opencode/releases/download/v2.5.1/SHA256SUMS); GitHub release metadata reports its SHA-256 as `4a4b426ddb85581dd5e6ff4cc876e3855d132b925e2a96f91d67d129ba0cbf85`.
+- **Critical provenance limitation discovered during review:** the v2.5.1 release assets contain the archive and `SHA256SUMS`, but no detached signature, Sigstore bundle, or published artifact attestation was found. GitHub's API reports the release tag as a lightweight ref directly to commit `d98c6c183c72d0f9aa66108721b2a27c04936df2`; the commit verification status is `unsigned`. GitHub's asset digest is useful integrity metadata, but it is not an independently authenticated publisher signature. Therefore neither the checksum manifest nor the release binary currently has sufficient authenticated provenance for execution in this project.
 
-Do not use a floating `latest` tag, an unpinned package install, or a mutable branch as the runtime source. If a newer stable release appears, treat it as a new evaluation pin and repeat provenance/security review rather than silently updating this one.
+**Hard stop:** do not download, install, build an image containing, or execute the v2.5.1 release binary on the strength of these checksums alone. Resume only if upstream supplies a verifiable signature/attestation with an exact trusted workflow identity and source ref, or the project adopts a separately reviewed, reproducible source-build trust process anchored to an authenticated source identity. A signature must be verified before using the manifest; then verify the archive against that authenticated manifest. If the signature/attestation is absent or invalid, fail closed. Do not substitute the GitHub API digest for signature verification.
+
+Do not use a floating `latest` tag, an unpinned package install, or a mutable branch as the runtime source. Any new release is a new evaluation pin and requires a fresh provenance/security review.
 
 ## Security finding: OpenCode is not its own sandbox
 
@@ -38,7 +41,7 @@ Do not simply add OpenCode to this image and make the existing checkout writable
 
 ## Required architecture before implementation
 
-1. **Dedicated pinned image.** Build a separate image from the exact v2.5.1 Linux x64 artifact. Verify its SHA-256 before extraction. Record image digest, build inputs, package inventory/SBOM, license notices, and upstream commit. Do not install or update OpenCode at runtime.
+1. **Dedicated pinned image (blocked pending provenance).** Do not build or execute an image from the current v2.5.1 release artifact until its signed provenance limitation above is resolved. Once resolved, verify the signature/attestation first, then verify the archive checksum, and record image digest, build inputs, package inventory/SBOM, license notices, and upstream source identity. Do not install or update OpenCode at runtime.
 2. **Whole-process containment.** Launch the complete OpenCode process tree inside a disposable container/VM. Keep `--network none`, read-only root, unprivileged UID/GID, dropped capabilities, `no-new-privileges`, process/memory/CPU/time limits, and forced teardown on timeout. Never mount the Docker socket.
 3. **Task-only writable area.** Mount only one disposable task scratch checkout as writable. Keep all other mounts absent or read-only. Do not mount the runner workspace, home directory, SSH material, Git credentials, other repositories, or host paths. Put bounded output in a dedicated temporary output mount; destroy the container and scratch area after collection.
 4. **No trusted environment.** Pass an explicit minimal environment only. No GitHub read/write token, publisher token, merge token, auditor token, ledger credential, provider API key, or inherited host environment may enter the container. OpenCode must not publish, approve, merge, or mutate the task ledger.
@@ -50,7 +53,8 @@ Do not simply add OpenCode to this image and make the existing checkout writable
 
 ## Acceptance checklist
 
-- [ ] Exact upstream source, release, commit, license, lockfile and artifact checksums are verified during image build.
+- [ ] Authenticated release provenance (signed checksum manifest or artifact attestation) is verified against a pinned trusted signer/workflow identity and exact source ref before any artifact is used. The current v2.5.1 release does not meet this requirement.
+- [ ] Exact upstream source, release, commit, license, lockfile and artifact checksums are verified during image build after provenance authentication.
 - [ ] The entire OpenCode process tree is contained; no host process or filesystem escape is possible in the tested threat model.
 - [ ] No network egress, secrets, trusted credentials, host paths, Docker socket, or unrelated repository is available.
 - [ ] Only a bounded patch proposal can leave the disposable worker.
@@ -58,4 +62,4 @@ Do not simply add OpenCode to this image and make the existing checkout writable
 - [ ] Adversarial tests and same-task comparison are recorded.
 - [ ] Independent reviewer approves the integration PR's exact head.
 
-Until every item is proven, OpenCode remains an evaluation candidate only. Hermes evaluation, workforce expansion, production dispatch, and any live provider call remain out of scope.
+Until every item is proven—and the v2.5.1 provenance hard stop is resolved—OpenCode remains an evaluation candidate only and its release binary must not be executed. Hermes evaluation, workforce expansion, production dispatch, and any live provider call remain out of scope.
