@@ -67,6 +67,33 @@ def queued_task():
 
 
 class DispatchOnceTests(unittest.TestCase):
+    def test_dispatch_repository_filter_leaves_other_repositories_untouched(self):
+        outside = queued_task()
+        sandbox = replace(
+            queued_task(),
+            task_id="sandbox-task",
+            repository="OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
+        )
+        store = MemoryStore(LedgerSnapshot((outside, sandbox)))
+        dispatched = []
+
+        result = dispatch_once(
+            store,
+            lambda selected: (
+                dispatched.append(selected.task_id)
+                or ExecutionOutcome(False, FailureKind.TRANSIENT)
+            ),
+            owner="sandbox-worker", now=NOW, clock=lambda: NOW,
+            execution_repositories=("OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",),
+        )
+
+        self.assertEqual(dispatched, ["sandbox-task"])
+        self.assertEqual(result.status, "queued")
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.QUEUED)
+        self.assertEqual(store.snapshot.tasks[0].attempts, 0)
+        self.assertEqual(store.snapshot.tasks[1].attempts, 1)
+
+
     def test_dispatch_respects_paths_locked_by_an_active_task(self):
         active = claim_task(
             LedgerSnapshot((queued_task(),)), "task-1", "worker-b", NOW, 300,

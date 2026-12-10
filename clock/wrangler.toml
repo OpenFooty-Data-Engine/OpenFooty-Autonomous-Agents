@@ -1,0 +1,19 @@
+name = "openfooty-sandbox-clock"
+main = "worker.js"
+compatibility_date = "2026-12-11"
+
+[vars]
+CLOCK_MODE = "shadow"
+CLOCK_INTERVAL_MS = "300000"
+CLOCK_LEASE_MS = "30000"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[durable_objects.bindings]]
+name = "REPOSITORY_CLOCK"
+class_name = "RepositoryClock"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RepositoryClock"]

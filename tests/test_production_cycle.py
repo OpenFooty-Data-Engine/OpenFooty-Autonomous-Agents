@@ -7,7 +7,7 @@ import unittest
 from openfooty_agents.coordinator.github_merge_runtime import PublisherGitHubAPI
 from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
-    _build_reconnaissance_context, _summarize_task_outcome,
+    require_sandbox_only_policy, _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
     _validate_sandbox_acceptance_patch,
     select_sandbox_settled_tasks, select_merge_reconciliation_candidates,
@@ -171,6 +171,24 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         )
         self.assertFalse(sandbox["owner_signoff_required"])
         self.assertEqual(sandbox["owner_logins"], [])
+
+    def test_production_execution_policy_is_hard_restricted_to_sandbox(self):
+        raw = Path("config/runtime_policy.json").read_text(encoding="utf-8")
+        parsed = require_sandbox_only_policy(load_runtime_policy(raw))
+        sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+        self.assertEqual(set(parsed["repositories"]), {sandbox})
+
+        expanded = json.loads(raw)
+        expanded["repositories"][REPOSITORY] = policy()["repositories"][REPOSITORY]
+        with self.assertRaises(RuntimeConfigurationError):
+            require_sandbox_only_policy(load_runtime_policy(json.dumps(expanded)))
+
+        control_plane = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        expanded = json.loads(raw)
+        expanded["repositories"][control_plane] = policy()["repositories"][REPOSITORY]
+        with self.assertRaises(RuntimeConfigurationError):
+            require_sandbox_only_policy(load_runtime_policy(json.dumps(expanded)))
+
 
     def test_rejects_unapproved_repository_and_missing_auditor(self):
         invalid_repo = policy()

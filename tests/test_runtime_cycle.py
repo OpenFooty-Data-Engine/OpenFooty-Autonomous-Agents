@@ -259,6 +259,40 @@ class RuntimeCycleTests(unittest.TestCase):
                 )
 
 
+    def test_execution_scope_scans_and_dispatches_only_allowed_repository(self):
+        sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+        outside = task("outside-sandbox", 1)
+        inside = replace(task("sandbox-task", 2), repository=sandbox)
+        store = MemoryStore(LedgerSnapshot((outside, inside)))
+        scanned = []
+        dispatched = []
+
+        class Reader:
+            def read(self, **kwargs):
+                raise AssertionError("No review checkpoint should need reconciliation")
+
+        def scanner(selected):
+            scanned.append(selected.task_id)
+            return scan_report(repository=selected.repository)
+
+        def executor(selected):
+            dispatched.append(selected.task_id)
+            return ExecutionOutcome(False, FailureKind.TRANSIENT)
+
+        result = run_cycle(
+            store, executor, Reader(), scanner,
+            owner="sandbox-worker", now=NOW, clock=lambda: NOW,
+            execution_repositories=(sandbox,),
+        )
+        self.assertEqual(scanned, ["sandbox-task"])
+        self.assertEqual(dispatched, ["sandbox-task"])
+        self.assertEqual(result.dispatch.status, "queued")
+        self.assertEqual(
+            next(item for item in store.snapshot.tasks if item.task_id == "outside-sandbox").status,
+            TaskStatus.QUEUED,
+        )
+
+
     def test_repair_only_cycle_never_dispatches_ordinary_queued_work(self):
         ordinary = task("ordinary-task", 1)
         repair = replace(task("review-repair", 2), repair_of="root-task")
