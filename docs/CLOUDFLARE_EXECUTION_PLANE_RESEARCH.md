@@ -129,7 +129,3 @@ Read-only inspection of `OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox` on 11 De
 This is a strong fit for the proposed test-runner role. It is still a check result, not the full attestation currently produced by the Docker executor. The future coordinator must independently verify the exact current PR head SHA, inspect the complete changed-path set and Git tree, and read the required check conclusion for that same SHA before accepting the test gate. The model/publisher must never be able to alter the trusted workflow or its path policy.
 
 **Hardening before production reliance:** the sandbox workflow currently references `actions/checkout@v4` and `actions/setup-python@v5` by mutable version tags. Pin both to reviewed immutable commit SHAs, and review the pinned action source, before treating the workflow as a production trust boundary. This research did not modify the sandbox repository or its workflow.
-
-## Review finding disposition
-
-The first independent review reported an external signed “proof” URL at line 144 of this document. The checked-in file at the reviewed commit contains 117 lines and no such URL or proof footer; line 144 does not exist in the file. The external Codesmith tracker footer is injected into the GitHub PR conversation metadata, not part of this repository file. The finding is therefore not reproducible from the checked-in diff. It should be re-evaluated against the exact file diff rather than accepted as a source-code defect.
