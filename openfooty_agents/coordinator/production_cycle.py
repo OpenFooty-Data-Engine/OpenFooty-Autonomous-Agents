@@ -1284,6 +1284,8 @@ def _configure_publisher_identity(publisher_token: str, secondary_publisher_toke
 def _persist_github_cooldown_state(state_store, governor) -> str:
     """CAS-persist active identity cooldowns so scheduled runs do not re-probe early."""
     import time
+    if state_store is None:
+        return "skipped_non_github_ledger_store"
 
     def merge_deadlines(document):
         current = document.get("cooldowns", {}) if isinstance(document, dict) else {}
@@ -1355,19 +1357,22 @@ def _run_guarded_merge_reconciliation(
     governor = GitHubRequestGovernor()
     store.governor = governor
     store.identity_label = "ledger"
-    cooldown_store = GitHubContentsLedgerStore(
-        token=ledger_token, path="state/github-api-cooldowns.json",
-        governor=governor, identity_label="ledger",
+    cooldown_store = (
+        GitHubContentsLedgerStore(
+            token=ledger_token, path="state/github-api-cooldowns.json",
+            governor=governor, identity_label="ledger",
+        ) if isinstance(store, GitHubContentsLedgerStore) else None
     )
-    cooldown_state_load = "loaded"
-    try:
-        cooldown_document, _ = cooldown_store.load_json_document()
-        if cooldown_document and cooldown_document.get("version") not in (None, 1):
-            cooldown_state_load = "unsupported_state_version"
-        else:
-            governor.load_cooldowns(cooldown_document.get("cooldowns", {}))
-    except Exception as exc:  # noqa: BLE001 - preserve only a fixed category
-        cooldown_state_load = f"failed_{type(exc).__name__}"
+    cooldown_state_load = "loaded" if cooldown_store is not None else "skipped_non_github_ledger_store"
+    if cooldown_store is not None:
+        try:
+            cooldown_document, _ = cooldown_store.load_json_document()
+            if cooldown_document and cooldown_document.get("version") not in (None, 1):
+                cooldown_state_load = "unsupported_state_version"
+            else:
+                governor.load_cooldowns(cooldown_document.get("cooldowns", {}))
+        except Exception as exc:  # noqa: BLE001 - preserve only a fixed category
+            cooldown_state_load = f"failed_{type(exc).__name__}"
     if publisher_api is not None:
         publisher_api.governor = governor
     # Read-side evidence and review always use the publisher identity; the
