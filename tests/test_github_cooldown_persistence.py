@@ -64,6 +64,35 @@ class GitHubCooldownPersistenceTests(unittest.TestCase):
         self.assertEqual(restore_cooldowns(store, governor), "unsupported_state_version")
         self.assertEqual(governor.cooldown_snapshot(), {})
 
+    def test_restore_fails_closed_on_malformed_cooldown_payload(self):
+        malformed_documents = [
+            {"version": 1},
+            {"version": 1, "cooldowns": []},
+            {"version": 1, "cooldowns": {"publisher-primary": "later"}},
+            {"version": 1, "cooldowns": {"": time.time() + 120}},
+            {"version": 1, "cooldowns": {"publisher-primary": True}},
+        ]
+        for document in malformed_documents:
+            with self.subTest(document=document):
+                governor = GitHubRequestGovernor()
+                self.assertEqual(
+                    restore_cooldowns(_StateStore(document), governor),
+                    "unsupported_state_schema",
+                )
+                self.assertEqual(governor.cooldown_snapshot(), {})
+
+    def test_persist_refuses_to_overwrite_malformed_cooldown_payload(self):
+        governor = GitHubRequestGovernor()
+        for document in (
+            {"version": 1},
+            {"version": 1, "cooldowns": []},
+            {"version": 1, "cooldowns": {"publisher-primary": "later"}},
+        ):
+            with self.subTest(document=document):
+                store = _StateStore(document)
+                self.assertEqual(_persist_github_cooldown_state(store, governor), "unsupported_state_schema")
+                self.assertEqual(store.writes, [])
+
     def test_restore_fails_closed_when_state_store_is_unavailable(self):
         class UnavailableStore:
             def load_json_document(self):
