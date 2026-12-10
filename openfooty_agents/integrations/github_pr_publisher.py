@@ -81,20 +81,24 @@ class GitHubPullRequestPublisher:
         self._primary_token = token.strip()
         self._secondary_token = os.environ.get("CYBER_GHORST_PUBLISHER_TOKEN", "").strip()
         self._token = self._primary_token
+        self._alternate_token = ""
+        self._expected_login = ""
+        self._alternate_expected_login = ""
+        self._fallback_used = False
         self._timeout = timeout_seconds
 
     def _select_publisher_credential(self, task_id: str) -> None:
         """Select a stable per-task publisher identity and verify it before use."""
         if self._secondary_token and self._secondary_token == self._primary_token:
             raise PublishError("Publisher credentials must be distinct")
-        use_secondary = bool(self._secondary_token) and bool(hashlib.sha256(task_id.encode("utf-8")).digest()[0] & 1)
-        if use_secondary:
-            self._token = self._secondary_token
-            expected_login = "Cyber-Ghorst"
-        else:
-            self._token = self._primary_token
-            expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
+        self._token = self._primary_token
+        expected_login = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
+        self._alternate_token = self._secondary_token
+        self._alternate_expected_login = "Cyber-Ghorst"
         require_identity = os.environ.get("OPENFOOTY_REQUIRE_PUBLISHER_IDENTITY", "").casefold() == "true"
+        if not expected_login and require_identity:
+            expected_login = "jacksonader003-ship-it"
+        self._expected_login = expected_login
         if expected_login:
             self.verify_identity(expected_login)
         elif require_identity:
@@ -106,17 +110,18 @@ class GitHubPullRequestPublisher:
             raise PublishError("An explicit expected publisher login is required")
         profile = self._request("GET", "/user")
         login = profile.get("login")
-        if not isinstance(login, str) or login.casefold() != expected_login.casefold():
+        expected = self._expected_login or expected_login
+        if not isinstance(login, str) or login.casefold() != expected.casefold():
             raise PublishError("Publisher credential authenticated as an unexpected GitHub account")
         return login
 
-    def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
+    def _request_with_token(self, token: str, method: str, path: str, payload: dict | None = None) -> dict:
         request = Request(
             f"{_API_ROOT}{path}",
             data=None if payload is None else json.dumps(payload).encode("utf-8"),
             method=method,
             headers={
-                "Authorization": f"Bearer {self._token}",
+                "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28",
                 "User-Agent": "OpenFooty-Reviewable-PR-Publisher",
@@ -137,9 +142,15 @@ class GitHubPullRequestPublisher:
                 body = exc.read(2048).decode("utf-8", errors="replace").lower()
             except (OSError, AttributeError):
                 pass
+            permission_block = (
+                "resource not accessible" in body
+                or "saml" in body
+                or (headers is not None and bool(headers.get("X-GitHub-SSO")))
+                or ("ip address" in body and ("allow" in body or "block" in body))
+            )
             rate_limited = exc.code == 429 or (
-                exc.code == 403 and (
-                    bool(retry_header) or remaining == "0" or "secondary rate limit" in body
+                exc.code == 403 and not permission_block and (
+                    remaining == "0" or "secondary rate limit" in body
                     or "rate limit exceeded" in body
                 )
             )
@@ -170,6 +181,31 @@ class GitHubPullRequestPublisher:
         if not isinstance(result, (dict, list)):
             raise PublishError("GitHub returned a malformed publishing response")
         return result
+
+    def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
+        try:
+            return self._request_with_token(self._token, method, path, payload)
+        except PublishError as exc:
+            if (
+                exc.kind is not FailureKind.COOLDOWN
+                or not self._alternate_token
+                or self._fallback_used
+            ):
+                raise
+            # Verify the alternate account before retrying the exact same request.
+            profile = self._request_with_token(self._alternate_token, "GET", "/user")
+            login = profile.get("login")
+            if (
+                not isinstance(login, str)
+                or not self._alternate_expected_login
+                or login.casefold() != self._alternate_expected_login.casefold()
+            ):
+                raise PublishError("Alternate publisher identity verification failed") from None
+            self._token = self._alternate_token
+            self._expected_login = self._alternate_expected_login
+            os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = login
+            self._fallback_used = True
+            return self._request_with_token(self._token, method, path, payload)
 
     def publish_pull_request(
         self,

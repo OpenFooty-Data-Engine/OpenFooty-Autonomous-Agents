@@ -54,7 +54,10 @@ class GitHubAPI:
                 reason = "sso_authorization_required"
             elif "ip address" in message and ("allow" in message or "block" in message):
                 reason = "ip_allowlist_blocked"
-            elif "rate limit" in message or headers.get("Retry-After"):
+            elif (
+                exc.code == 429 or "rate limit" in message
+                or str(headers.get("X-RateLimit-Remaining", "")).strip() == "0"
+            ):
                 reason = "rate_limited"
             elif "outside collaborator" in message or "collaborator" in message:
                 reason = "collaborator_access_restriction"
@@ -71,8 +74,14 @@ class GitHubAPI:
                 detail += f";github_request_id={request_id}"
             if headers.get("X-GitHub-SSO"):
                 detail += ";github_sso_header_present"
+            remaining = str(headers.get("X-RateLimit-Remaining", "")).strip()
             if headers.get("Retry-After"):
                 detail += ";retry_after_present"
+            if remaining:
+                detail += f";rate_limit_remaining={remaining[:16]}"
+            reset = str(headers.get("X-RateLimit-Reset", "")).strip()
+            if reset.isdigit():
+                detail += f";rate_limit_reset={reset}"
             raise RuntimeError(detail) from None
         except (urllib.error.URLError, TimeoutError):
             raise RuntimeError("github_api_transport_error") from None
@@ -96,6 +105,70 @@ class GitHubAPI:
         data = self.request("POST", GRAPHQL, {"query": query, "variables": variables})[0]
         if data.get("errors"): raise RuntimeError("github_graphql_error")
         return data["data"]
+
+
+class PublisherGitHubAPI(GitHubAPI):
+    """Publisher API with identity-pinned, one-way rate-limit failover.
+
+    Only explicit GitHub rate-limit responses can activate the secondary
+    credential. Permission, SSO, identity, and transport failures do not.
+    The dedicated merge credential must not use this class.
+    """
+
+    def __init__(
+        self,
+        primary_token: str,
+        secondary_token: str = "",
+        opener=urllib.request.urlopen,
+        *,
+        expected_primary_login: str = "jacksonader003-ship-it",
+        expected_secondary_login: str = "Cyber-Ghorst",
+    ):
+        super().__init__(primary_token, opener=opener)
+        if secondary_token and secondary_token == primary_token:
+            raise ValueError("Publisher credentials must be distinct")
+        self.secondary_token = secondary_token.strip()
+        self.expected_primary_login = expected_primary_login
+        self.expected_secondary_login = expected_secondary_login
+        self.active_login = ""
+        self.fallback_used = False
+
+    @staticmethod
+    def _is_rate_limit_error(error: RuntimeError) -> bool:
+        message = str(error)
+        return "_rate_limited" in message or message.startswith("github_api_http_429_")
+
+    def _activate_secondary(self) -> None:
+        if self.fallback_used or not self.secondary_token:
+            raise RuntimeError("publisher_rate_limit_fallback_unavailable")
+        backup = GitHubAPI(self.secondary_token, opener=self.opener)
+        profile = backup.get("/user")
+        login = profile.get("login", "") if isinstance(profile, dict) else ""
+        if not isinstance(login, str) or login.casefold() != self.expected_secondary_login.casefold():
+            raise RuntimeError("publisher_fallback_identity_mismatch")
+        self.token = self.secondary_token
+        self.active_login = login
+        os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = login
+        self.fallback_used = True
+
+    def request(self, method: str, url: str, payload: dict | None = None):
+        try:
+            return super().request(method, url, payload)
+        except RuntimeError as exc:
+            if not self._is_rate_limit_error(exc) or self.fallback_used or not self.secondary_token:
+                raise
+            self._activate_secondary()
+            return super().request(method, url, payload)
+
+    def verify_identity(self) -> str:
+        profile = self.get("/user")
+        login = profile.get("login", "") if isinstance(profile, dict) else ""
+        expected = self.expected_secondary_login if self.fallback_used else self.expected_primary_login
+        if not isinstance(login, str) or login.casefold() != expected.casefold():
+            raise RuntimeError("publisher_identity_mismatch")
+        self.active_login = login
+        return login
+
 
 def load_policy(path: str, repository: str) -> MergePolicy:
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
