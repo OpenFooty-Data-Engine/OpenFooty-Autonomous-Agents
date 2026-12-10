@@ -39,15 +39,43 @@ function validateTask(task) {
       task.dependencies.includes(task.task_id) ||
       !Number.isSafeInteger(task.attempts) || task.attempts < 0 ||
       !Number.isSafeInteger(task.max_attempts) ||
-      task.max_attempts < 1 || task.max_attempts > 3 ||
-      task.attempts > task.max_attempts) {
+      task.max_attempts < 1 || task.attempts > task.max_attempts ||
+      !Array.isArray(task.acceptance_criteria) ||
+      task.acceptance_criteria.length === 0 ||
+      task.acceptance_criteria.some((item) => typeof item !== "string" || !item.trim()) ||
+      (task.owner !== null && task.owner !== undefined &&
+        (typeof task.owner !== "string" || !task.owner.trim())) ||
+      !Array.isArray(task.attempt_history) ||
+      task.attempt_history.length > 20 ||
+      task.attempt_history.some((item) =>
+        typeof item !== "string" || !item.trim() || item.length > 120)) {
     throw new TypeError("sandbox_task_schema_invalid");
   }
   const paths = taskPaths(task);
-  if (task.status === "running" &&
-      (!/^[0-9a-f]{64}$/.test(task.reconnaissance_sha || "") ||
-       !/^[0-9a-f]{40}$/.test(task.reconnaissance_base_sha || ""))) {
+  const scan = task.reconnaissance_sha || "";
+  const base = task.reconnaissance_base_sha || "";
+  if (Boolean(scan) !== Boolean(base) ||
+      (scan && !/^[0-9a-f]{64}$/.test(scan)) ||
+      (base && !/^[0-9a-f]{40}$/.test(base))) {
+    throw new TypeError("sandbox_task_reconnaissance_invalid");
+  }
+  if (task.status === "running" && (!scan || !base)) {
     throw new TypeError("sandbox_running_task_requires_reconnaissance");
+  }
+  const workItemIds = [];
+  for (const item of task.work_items) {
+    if (!item || typeof item.item_id !== "string" || !item.item_id.trim() ||
+        typeof item.title !== "string" || !item.title.trim() ||
+        !Array.isArray(item.acceptance_criteria) ||
+        item.acceptance_criteria.length === 0 ||
+        item.acceptance_criteria.some((value) =>
+          typeof value !== "string" || !value.trim())) {
+      throw new TypeError("sandbox_task_work_item_schema_invalid");
+    }
+    workItemIds.push(item.item_id);
+  }
+  if (new Set(workItemIds).size !== workItemIds.length) {
+    throw new TypeError("sandbox_task_duplicate_work_item_id");
   }
   return paths;
 }
