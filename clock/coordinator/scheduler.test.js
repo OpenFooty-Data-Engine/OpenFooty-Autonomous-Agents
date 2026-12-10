@@ -80,7 +80,7 @@ test("rejects duplicate allowed paths across task work items", () => {
       { item_id: "two", title: "two", paths: [path], acceptance_criteria: ["two"] },
     ],
   });
-  assert.throws(() => selectReadySandboxTasks([invalid]), /sandbox_path_allowlist_violation/);
+  assert.throws(() => selectReadySandboxTasks([invalid]), /sandbox_task_duplicate_paths/);
 });
 
 test("cooldown defers without consuming task attempts", () => {
