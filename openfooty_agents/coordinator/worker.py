@@ -228,6 +228,7 @@ def dispatch_once(
     clock: Callable[[], datetime] | None = None,
     heartbeat_interval_seconds: int | None = None,
     repair_only: bool = False,
+    execution_repositories: tuple[str, ...] | None = None,
 ) -> DispatchResult:
     """Claim, execute and settle one task using revalidated bounded CAS mutations.
 
@@ -244,6 +245,16 @@ def dispatch_once(
     if heartbeat_interval is None:
         heartbeat_interval = max(1, min(300, lease_seconds // 3))
     current_clock = clock or (lambda: datetime.now(timezone.utc))
+    allowed_repositories = None
+    if execution_repositories is not None:
+        if (
+            not isinstance(execution_repositories, tuple)
+            or not execution_repositories
+            or any(not isinstance(repo, str) or not repo.strip() for repo in execution_repositories)
+            or len(execution_repositories) != len(set(execution_repositories))
+        ):
+            raise ValueError("Execution repository scope must be a non-empty tuple of unique repository names")
+        allowed_repositories = frozenset(execution_repositories)
 
     def prepare(snapshot: LedgerSnapshot):
         claim_now = current_clock()
@@ -255,6 +266,7 @@ def dispatch_once(
         selection_pool = tuple(
             item for item in recovered.tasks
             if (item.repair_of is not None) == repair_only
+            and (allowed_repositories is None or item.repository in allowed_repositories)
         )
         ready_candidates = select_ready_tasks(
             selection_pool,
