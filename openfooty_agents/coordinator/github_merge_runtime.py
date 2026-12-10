@@ -1,6 +1,7 @@
 """Live GitHub evidence, durable PR audit, and guarded merge execution."""
 from __future__ import annotations
 import argparse
+import fnmatch
 from dataclasses import replace
 import json
 import os
@@ -293,6 +294,78 @@ def _safe_merge_failure(exc: Exception) -> str:
     return ";".join(safe_parts)
 
 
+
+def inspect_ruleset_merge_blockers(api: GitHubAPI, repository: str, base_branch: str) -> dict:
+    """Detect active ruleset update restrictions that cannot be bypassed by any actor.
+
+    This is a diagnostic preflight only. It never edits rulesets or bypasses
+    protection. If the token cannot inspect rulesets, the normal GitHub merge
+    endpoint remains authoritative and its sanitized failure is recorded.
+    """
+    owner, name = repository.split("/", 1)
+    if not callable(getattr(api, "pages", None)):
+        return {"inspection": "unavailable", "reason": "ruleset_api_not_supported"}
+    try:
+        rulesets = api.pages(f"/repos/{owner}/{name}/rulesets?includes_parents=true")
+    except RuntimeError as exc:
+        detail = str(exc).split(";", 1)[0]
+        status_code = getattr(exc, "status_code", None)
+        if status_code in {403, 404} or detail.startswith("github_api_http_403_") or detail.startswith("github_api_http_404_"):
+            return {"inspection": "unavailable", "reason": detail if detail.startswith("github_api_http_") else f"github_api_http_{status_code}_ruleset_inspection_unavailable"}
+        raise
+
+    if not callable(getattr(api, "get", None)):
+        return {"inspection": "unavailable", "reason": "ruleset_api_not_supported"}
+    repo_data = api.get(f"/repos/{owner}/{name}")
+    default_branch = str(repo_data.get("default_branch", ""))
+    branch_ref = f"refs/heads/{base_branch}"
+    blockers = []
+    inspected = []
+    for item in rulesets:
+        if not isinstance(item, dict) or item.get("enforcement") != "active":
+            continue
+        ruleset_id = item.get("id")
+        if not isinstance(ruleset_id, int):
+            continue
+        detail = api.get(f"/repos/{owner}/{name}/rulesets/{ruleset_id}")
+        conditions = detail.get("conditions") or {}
+        ref_condition = conditions.get("ref_name") or {}
+        includes = ref_condition.get("include") or ["~ALL"]
+        excludes = ref_condition.get("exclude") or []
+
+        def matches(pattern: str) -> bool:
+            if pattern == "~ALL":
+                return True
+            if pattern == "~DEFAULT_BRANCH":
+                return base_branch == default_branch
+            return fnmatch.fnmatchcase(branch_ref, pattern) or fnmatch.fnmatchcase(base_branch, pattern)
+
+        if not any(matches(pattern) for pattern in includes):
+            continue
+        if any(matches(pattern) for pattern in excludes):
+            continue
+        update_rule = any(
+            isinstance(rule, dict) and rule.get("type") == "update"
+            for rule in (detail.get("rules") or [])
+        )
+        if not update_rule:
+            continue
+        bypass_actors = detail.get("bypass_actors") or []
+        inspected.append({"id": ruleset_id, "name": str(detail.get("name", "")),
+                          "bypass_actor_count": len(bypass_actors)})
+        if not bypass_actors:
+            blockers.append({
+                "id": ruleset_id,
+                "name": str(detail.get("name", "")),
+                "reason": "active_update_rule_has_no_bypass_actors",
+            })
+    return {
+        "inspection": "complete",
+        "active_update_rules": inspected,
+        "blockers": blockers,
+    }
+
+
 def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, execute: bool, ledger_token: str | None = None, *, evidence_api: GitHubAPI | None = None, review_api: GitHubAPI | None = None, merge_fallback_api: GitHubAPI | None = None) -> dict:
     if execute and (not policy.enabled or policy.dry_run):
         raise RuntimeError("Execution refused: policy must explicitly set enabled=true and dry_run=false")
@@ -316,6 +389,22 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
         result["merge_blocked_after_refresh"] = True
         return result
     owner, name = repository.split("/", 1)
+    # Use the evidence credential for read-only ruleset inspection; it may have
+    # broader metadata visibility than the narrowly scoped merge credential.
+    preflight_api = evidence_api or api
+    preflight = inspect_ruleset_merge_blockers(preflight_api, repository, fresh.base_branch)
+    result["merge_preflight"] = preflight
+    if preflight.get("blockers"):
+        result.update(
+            merged=False,
+            merge_failed=True,
+            merge_blocked_by_ruleset=True,
+            failure="github_ruleset_update_restriction_no_bypass",
+        )
+        merge_sha = "blocked"
+        reviewer_api.request("POST", f"{API}/repos/{owner}/{name}/issues/{number}/comments", {
+            "body": "<!-- openfooty-merge-outcome:" + fresh_decision.audit_id + ":" + merge_sha + " -->\nOpenFooty guarded merge outcome: " + json.dumps(result, sort_keys=True)})
+        return result
     merge_payload = {"merge_method": effective.merge_method, "sha": fresh.head_sha}
     try:
         merged, _ = api.request("PUT", f"{API}/repos/{owner}/{name}/pulls/{number}/merge", merge_payload)
