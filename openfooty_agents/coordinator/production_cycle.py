@@ -959,6 +959,7 @@ def _register_external_review_candidates(
             policy = load_merge_policy(str(policy_path), repository)
             owner, name = repository.split("/", 1)
             prefix = f"/repos/{owner}/{name}"
+            stage = "pull_request_list"
             pull_state = "all" if include_merged else "open"
             # Include non-main and draft PRs in the inventory so they receive an
             # explicit waiting reason instead of disappearing from automation.
@@ -967,6 +968,7 @@ def _register_external_review_candidates(
                 number = listed.get("number")
                 if isinstance(number, bool) or not isinstance(number, int) or number < 1:
                     continue
+                stage = "pull_request_snapshot"
                 try:
                     pr = api.get(f"{prefix}/pulls/{number}")
                     is_merged = pr.get("state") == "closed" and pr.get("merged") is True
@@ -1027,6 +1029,7 @@ def _register_external_review_candidates(
                     else:
                         if not isinstance(base, str) or len(base) != 40:
                             continue
+                        stage = "base_branch_snapshot"
                         live_base = api.get(f"{prefix}/branches/main").get("commit", {}).get("sha", "")
                         if not isinstance(live_base, str) or len(live_base) != 40:
                             results.append({
@@ -1101,6 +1104,7 @@ def _register_external_review_candidates(
                         results.append({"repository": repository, "pull_request": number, "status": "ambiguous_existing_checkpoints"})
                         continue
 
+                    stage = "workflow_run_inventory"
                     runs = api.get(f"{prefix}/actions/runs?head_sha={head}&event=pull_request&per_page=100")
                     workflow_runs = runs.get("workflow_runs", [])
                     matching_base = any(
@@ -1144,6 +1148,7 @@ def _register_external_review_candidates(
                             results.append({"repository": repository, "pull_request": number, "status": "waiting_for_base_bound_workflow"})
                         continue
 
+                    stage = "check_run_inventory"
                     check_data = api.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
                     raw_checks = check_data.get("check_runs", [])
                     if (not isinstance(raw_checks, list) or not isinstance(check_data.get("total_count"), int)
@@ -1172,11 +1177,13 @@ def _register_external_review_candidates(
                         results.append({"repository": repository, "pull_request": number, "status": "required_checks_pending_or_failed"})
                         continue
 
+                    stage = "changed_file_inventory"
                     changed = api.pages(f"{prefix}/pulls/{number}/files?per_page=100")
                     paths = tuple(item.get("filename", "") for item in changed if isinstance(item.get("filename"), str))
                     if not paths or len(paths) != len(set(paths)):
                         results.append({"repository": repository, "pull_request": number, "status": "invalid_changed_file_inventory"})
                         continue
+                    stage = "head_tree_snapshot"
                     tree = api.get(f"{prefix}/commits/{head}").get("commit", {}).get("tree", {}).get("sha", "")
                     if not isinstance(tree, str) or len(tree) != 40:
                         results.append({"repository": repository, "pull_request": number, "status": "missing_head_tree"})
@@ -1223,6 +1230,7 @@ def _register_external_review_candidates(
                         role="evidence_review",
                         max_attempts=1,
                     )
+                    stage = "ledger_registration"
                     _, registered, _ = mutate_snapshot(
                         store, lambda snapshot: _append_external_review_candidate(snapshot, task),
                     )
@@ -1236,6 +1244,7 @@ def _register_external_review_candidates(
                     results.append({
                         "repository": repository, "pull_request": number,
                         "status": "registration_blocked",
+                        "stage": stage,
                         "reason": safe_reason or type(exc).__name__,
                     })
         except Exception as exc:
