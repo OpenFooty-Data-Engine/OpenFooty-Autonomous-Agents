@@ -9,6 +9,8 @@ import {
   LedgerConflictError,
   LedgerRateLimitError,
   LedgerStoreError,
+  assertCurrentReconnaissance,
+  assertExecutionBase,
   claimTask,
   checkpointClaim,
   createEmptySnapshot,
@@ -322,4 +324,39 @@ test("ledger error messages never expose authorization or response bodies", asyn
     assert.equal(error.message.includes("do-not-leak"), false);
     return true;
   });
+});
+
+
+test("reconnaissance report and checked-out base must match the task's pinned evidence", () => {
+  const task = makeTask();
+  const report = {
+    scan_id: SCAN,
+    git: { head_sha: BASE },
+    safe_project_context: { "README.md": "bounded project context" },
+  };
+  assert.equal(assertCurrentReconnaissance(task, report), true);
+  assert.equal(assertExecutionBase(task, BASE), true);
+  assert.throws(() => assertCurrentReconnaissance(task, {
+    ...report, git: { head_sha: "c".repeat(40) },
+  }), /does not match the claimed base commit/);
+  assert.throws(() => assertCurrentReconnaissance(task, {
+    ...report, scan_id: "d".repeat(64),
+  }), /does not match the claimed base commit/);
+  assert.throws(() => assertExecutionBase(task, "c".repeat(40)), /moved after reconnaissance/);
+  assert.throws(() => assertCurrentReconnaissance(task, {
+    scan_id: SCAN, git: { head_sha: BASE },
+  }), /does not match the claimed base commit/);
+});
+
+test("decoded and loaded snapshots are deeply immutable before a mutation callback runs", async () => {
+  const decoded = decodeSnapshot(encodeSnapshot({ tasks: [makeTask()], claims: [] }));
+  assert.equal(Object.isFrozen(decoded), true);
+  assert.equal(Object.isFrozen(decoded.tasks), true);
+  assert.equal(Object.isFrozen(decoded.tasks[0].work_items[0].paths), true);
+  const store = new MemoryCasStore({ tasks: [makeTask()], claims: [] });
+  await assert.rejects(() => mutateSnapshot(store, (snapshot) => {
+    snapshot.tasks[0].work_items[0].paths.push("README.md");
+    return { snapshot, value: "should never persist" };
+  }), TypeError);
+  assert.deepEqual(store.snapshot.tasks[0].work_items[0].paths, [PATH]);
 });

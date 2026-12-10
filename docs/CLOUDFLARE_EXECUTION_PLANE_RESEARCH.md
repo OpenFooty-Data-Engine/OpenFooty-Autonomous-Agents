@@ -49,6 +49,8 @@ Do not try to squeeze the current Docker executor into a Free Worker. Use Worker
 
 The five-minute clock fires 288 times/day. Do not create a Workflow instance for every empty tick. The clock should first perform a bounded queue/review preflight and create an instance only when actual sandbox work is due. This keeps Workflow step use proportional to real work rather than clock frequency. The 3,000-step/day allowance is a hard operational budget, not an unlimited background-agent allowance.
 
+A Cloudflare Cron Trigger still invokes the Worker scheduled handler on every configured tick. An “empty tick” means that the handler ran and its bounded preflight found no eligible task; it does not mean Cloudflare skipped the invocation or its request/CPU usage. The GitHub pull-request/push test workflow runs CI only and does not invoke the Cloudflare scheduled handler or production dispatcher.
+
 ## Gemini Live: supported role
 
 The model-specific Google documentation for `gemini-3.8-live` lists function calling as supported, but structured output and code execution as unsupported. The generic Live API supports bidirectional sessions and tool/function-call messages; the model-specific capability table must take precedence when deciding which tools a particular model supports.
@@ -106,14 +108,15 @@ The JavaScript port must not be considered ready until tests prove all of the fo
 
 **Stage E — independent review and merge parity:** port or reuse the evidence contract only after tests show exact SHA, exact tree, reviewer identity, and merge authorization are preserved. Keep manual merge authority until the independent path passes.
 
-**Stage F — owner-authorized cutover:** only after all stages pass, deploy the Worker/Workflow, configure least-privilege secrets, shadow-compare the clock, and request explicit owner authorization to activate. Do not modify the existing scheduled workflows before that authorization.
+**Stage F — owner-authorized cutover:** only after all stages pass, deploy the Worker/Workflow, configure least-privilege secrets, implement an observable shadow-run registry (tick ID, expected/observed execution, drift and duplicate suppression), shadow-compare the clock, and request explicit owner authorization to activate. The shadow registry and comparison instrumentation do not exist yet; this is a future acceptance requirement, not a current capability. Do not modify the existing scheduled workflows before that authorization.
 
 ## Current conclusion
 
 - **Feasible at $0:** durable clock, API orchestration, model calls within verified free quotas, GitHub PR creation, and durable polling/retries, subject to published Cloudflare/Gemini/GitHub quotas.
 - **Not feasible on Cloudflare Free alone:** running the existing Docker-based isolated test executor.
 - **Viable alternative:** let GitHub PR CI run the sandbox's trusted tests while Cloudflare orchestrates the lifecycle, after proving CI isolation and exact-head evidence. This still uses GitHub Actions for test execution, but removes GitHub Actions as the scheduler/coordinator.
-- **Not yet implemented:** JavaScript coordinator, Workflow binding, Live function-call adapter, Cloudflare deployment, secrets, and end-to-end acceptance.
+- **Implemented but isolated:** JavaScript version-1 durable task ledger/CAS adapter with concurrency and recovery tests. It is not imported by the Worker.
+- **Not yet implemented:** Worker-to-ledger integration, Workflow binding, Live function-call adapter, Cloudflare deployment, secrets, shadow-run instrumentation, and end-to-end acceptance.
 - **No production settings changed:** existing scheduled workflows and dispatch flags were not touched; the deferred scheduled run was not inspected.
 
 

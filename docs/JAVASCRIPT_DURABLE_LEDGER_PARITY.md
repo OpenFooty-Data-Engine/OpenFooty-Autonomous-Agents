@@ -21,6 +21,8 @@ clock/coordinator/ledger.js provides:
 - Lost-response reconciliation: after an ambiguous transport failure, read the current ledger and accept only an exact snapshot match. The client never blindly repeats a possibly committed write.
 - Claim, checkpoint, heartbeat renewal, settlement and expired-claim recovery.
 - Same-repository active path locks and stale-owner rejection.
+- Deep-frozen decoded/loaded snapshots so callbacks cannot mutate the source-of-truth task manifest in memory.
+- Exact reconnaissance binding helpers: the report scan ID and reported HEAD must match the task's stored evidence, and the actual checkout HEAD must be rechecked immediately before patch application.
 - Rate-limit classification separated from permission failures. Diagnostics do not persist response bodies or credentials.
 
 The serializer uses sorted compact JSON and Python-compatible ASCII escaping. UTC claim timestamps use an ISO offset (+00:00) accepted by the Python parser.
@@ -44,10 +46,12 @@ clock/coordinator/ledger.test.js exercises:
 13. HTTP conflict, validation, rate-limit and permission classification.
 14. Lost PUT response reconciliation and ambiguous outcome handling.
 15. Credential and response-body non-disclosure.
+16. Stale reconnaissance scan, parallel-branch HEAD drift and checkout-base mismatch rejection.
+17. Deep immutability of loaded snapshots and rejection of in-place mutation by a callback.
 
 The sandbox scheduler failure transition was also changed to return detached nested task data. Its tests now freeze caller-owned state and verify that a failure transition cannot mutate or share those arrays.
 
-Local validation on Node.js 22: **37/37 coordinator tests passed**. A representative Unicode-bearing task snapshot also matched Python json.dumps(sort_keys=True, separators=(",", ":")) output byte-for-byte.
+Local validation on Node.js 22: coordinator tests passed. A representative Unicode-bearing task snapshot also matched Python json.dumps(sort_keys=True, separators=(",", ":")) output byte-for-byte.
 
 ## Safety boundaries and deferred work
 
@@ -58,7 +62,17 @@ Local validation on Node.js 22: **37/37 coordinator tests passed**. A representa
 - No production dispatch, scheduled execution, paid compute or model inference was enabled.
 - The deferred scheduled run was not edited or triggered.
 - The JavaScript ledger is not yet imported by clock/worker.js; integration waits until parity tests and independent review are complete.
+- Updating this PR triggered the existing review-only workflow. Its log confirms Cloudflare and Gemini reviewer calls under the configured zero-cost confirmation gates; it submitted review feedback but did not merge or dispatch an engineering task.
+
+## Credential and execution boundaries
+
+- The future clock/Worker receives only a narrowly scoped central-ledger Contents credential. It must not receive publisher, auditor or merge credentials.
+- The independent verifier receives its own auditor identity and review permission only; it must not receive the merge credential.
+- The publisher/executor identity may create the sandbox proposal but cannot submit the independent review or merge it.
+- The final merge gate uses a separate merge identity and must independently verify the exact PR head, required checks and trusted auditor approval.
+- These are separate GitHub identities/tokens and secret scopes, not merely different environment-variable names. Workflow parameters and model prompts must never carry credentials.
+- The JavaScript scheduler module is stateless: queue and claim state are explicit snapshot inputs/outputs; there are no module-level mutable identity or claims maps.
 
 ## Release gate: repository visibility mismatch
 
-The repository API currently reports OpenFooty-Autonomous-Agents, OpenFooty-Agent-Sandbox and OpenFooty-Agent-Actions as public. The Python ledger adapter and project documentation describe the central task ledger as private, and the sandbox as an isolated/private execution target. Resolve that configuration/documentation mismatch before connecting any token-bearing runtime or making operational ledger writes. This implementation does not change repository visibility or include credentials.
+The repository API currently reports OpenFooty-Autonomous-Agents, OpenFooty-Agent-Sandbox and OpenFooty-Agent-Actions as public, while repository documentation describes the central ledger and sandbox as private. This is a verified configuration/documentation mismatch, not a claim that private visibility is a technical requirement for sandbox execution. The owner must decide whether to change visibility or correct the documentation before operational ledger writes. This implementation does not change repository visibility or include credentials.

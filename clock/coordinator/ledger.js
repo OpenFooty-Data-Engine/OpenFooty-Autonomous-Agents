@@ -211,7 +211,35 @@ export function validateSnapshot(snapshot) {
   return true;
 }
 
-export function createEmptySnapshot() { return { tasks: [], claims: [] }; }
+function deepFreeze(value) {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/** Bind a task to the exact scan report and base commit produced by trusted reconnaissance. */
+export function assertCurrentReconnaissance(task, report) {
+  validateTaskRecord(task);
+  if (!isRecord(report) || report.scan_id !== task.reconnaissance_sha ||
+      !isRecord(report.git) || report.git.head_sha !== task.reconnaissance_base_sha ||
+      !isRecord(report.safe_project_context)) {
+    throw new TypeError("Task reconnaissance does not match the claimed base commit");
+  }
+  return true;
+}
+
+/** Recheck the actual checkout immediately before patch application. */
+export function assertExecutionBase(task, actualBaseSha) {
+  validateTaskRecord(task);
+  if (!SHA40.test(actualBaseSha || "") || actualBaseSha !== task.reconnaissance_base_sha) {
+    throw new TypeError("Target repository moved after reconnaissance; retry with a fresh scan");
+  }
+  return true;
+}
+
+export function createEmptySnapshot() { return deepFreeze({ tasks: [], claims: [] }); }
 
 export function encodeSnapshot(snapshot) {
   validateSnapshot(snapshot);
@@ -277,7 +305,7 @@ export function decodeSnapshot(raw) {
   }));
   const snapshot = { tasks, claims };
   validateSnapshot(snapshot);
-  return snapshot;
+  return deepFreeze(snapshot);
 }
 
 function toDate(now) {
@@ -429,6 +457,7 @@ export async function mutateSnapshot(store, mutation, { maxAttempts = 8 } = {}) 
     const version = await store.load();
     if (!version || !nonEmpty(version.blobSha)) throw new LedgerTransportError("Ledger load omitted its blob SHA");
     validateSnapshot(version.snapshot);
+    deepFreeze(version.snapshot);
     const result = mutation(version.snapshot);
     if (!isRecord(result) || !own(result, "snapshot") || !own(result, "value")) {
       throw new TypeError("Ledger mutation must return { snapshot, value }");

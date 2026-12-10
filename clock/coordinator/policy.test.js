@@ -124,3 +124,26 @@ test("rejects stale head, changed base, failed checks, and stale reviewer approv
     ...validEvidence(), reviewState: "CHANGES_REQUESTED",
   }), /independent_review_not_bound_to_current_head/);
 });
+
+
+test("owner sign-off is an additional gate and cannot replace independent auditor approval", () => {
+  const requiredWithoutOwner = validPolicy();
+  requiredWithoutOwner.repositories[SANDBOX_REPOSITORY].owner_signoff_required = true;
+  requiredWithoutOwner.repositories[SANDBOX_REPOSITORY].owner_logins = [];
+  assert.throws(() => assertSandboxOnlyPolicy(requiredWithoutOwner), /sandbox_owner_signoff_policy_invalid/);
+
+  const requiredWithOwner = validPolicy();
+  requiredWithOwner.repositories[SANDBOX_REPOSITORY].owner_signoff_required = true;
+  requiredWithOwner.repositories[SANDBOX_REPOSITORY].owner_logins = ["trusted-owner"];
+  assert.doesNotThrow(() => assertSandboxOnlyPolicy(requiredWithOwner));
+
+  const optionalOwner = validPolicy();
+  optionalOwner.repositories[SANDBOX_REPOSITORY].owner_signoff_required = false;
+  optionalOwner.repositories[SANDBOX_REPOSITORY].owner_logins = [];
+  assert.doesNotThrow(() => assertSandboxOnlyPolicy(optionalOwner));
+
+  const evidence = validEvidence();
+  evidence.reviewerLogin = "trusted-owner";
+  evidence.expectedAuditorLogins = ["trusted-auditor"];
+  assert.throws(() => assertExactHeadEvidence(evidence), /independent_review_not_bound_to_current_head/);
+});

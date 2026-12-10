@@ -78,6 +78,8 @@ export function assertSandboxOnlyPolicy(policy) {
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 900) {
     throw new TypeError("sandbox_test_timeout_invalid");
   }
+  // This controls only the additional human-owner sign-off layer. It never waives
+  // exact-head checks, trusted independent auditor approval, or the separate merge gate.
   const ownerRequired = repositoryPolicy.owner_signoff_required ?? false;
   const ownerLogins = repositoryPolicy.owner_logins ?? [];
   if (typeof ownerRequired !== "boolean" ||
