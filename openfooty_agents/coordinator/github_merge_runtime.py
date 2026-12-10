@@ -401,7 +401,7 @@ def _safe_merge_failure(exc: Exception) -> str:
         elif part.startswith("retry_after_seconds="):
             value = part.split("=", 1)[1]
             if value.isdigit():
-                safe_parts.append(f"retry_after_seconds={min(int(value), 21600)}")
+                safe_parts.append(f"retry_after_seconds={min(int(value), 604800)}")
         elif part in {"github_sso_header_present", "retry_after_present"}:
             safe_parts.append(part)
     return ";".join(safe_parts)
