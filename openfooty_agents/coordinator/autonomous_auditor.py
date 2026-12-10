@@ -6,6 +6,7 @@ the guarded merge gate remains the final authority.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
@@ -250,13 +251,46 @@ def _safe_provider_failure(provider: str, exc: Exception) -> str:
     return provider + "_" + failure_class[:32]
 
 
+def _live_review_fallback_eligible(exc: Exception) -> bool:
+    """Allow only service/model-specific failures to reach the separate Live endpoint.
+
+    Quota exhaustion, permissions, credentials, refusals, and unknown failures
+    must not be bypassed by switching endpoints.
+    """
+    if isinstance(exc, ProviderError):
+        kind = getattr(exc.kind, "value", "")
+        return kind == "transient" or (
+            kind == "configuration" and exc.status_code == 404
+        )
+    return isinstance(exc, ValueError) and str(exc).startswith("auditor_model_invalid_")
+
+
 def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
-    response = generate_with_fallback(
-        (provider,), prompt, timeout_seconds=60, max_tokens=4096,
-        task="evidence_review" if provider == "gemini" else None,
-        response_mime_type="application/json", response_schema=_REVIEW_SCHEMA,
-    )
-    return response.model, _parse_review(response.text)
+    try:
+        response = generate_with_fallback(
+            (provider,), prompt, timeout_seconds=60, max_tokens=4096,
+            task="evidence_review" if provider == "gemini" else None,
+            response_mime_type="application/json", response_schema=_REVIEW_SCHEMA,
+        )
+        return response.model, _parse_review(response.text)
+    except Exception as exc:
+        if provider != "gemini" or not _live_review_fallback_eligible(exc):
+            raise
+        # Gemini Live is a separate API surface, not an independent provider.
+        # It may only fill the Gemini lane; high-risk reviews still require
+        # the distinct Cloudflare pass. The adapter enforces the owner's Live
+        # model allowlist and explicit zero-cost confirmation.
+        from openfooty_agents.providers.live_api import generate_live_text
+
+        live_prompt = (
+            prompt
+            + "\\n\\nReturn only a JSON object with exactly these keys: "
+            + "decision, summary, findings. decision must be approve or request_changes. "
+            + "Each finding must contain severity, path, line, detail. "
+            + "Use no markdown fences or commentary."
+        )
+        response = asyncio.run(generate_live_text(live_prompt, timeout_seconds=60))
+        return response.model, _parse_review(response.text)
 
 
 def audit_and_submit_review(
