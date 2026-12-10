@@ -30,9 +30,9 @@ function task(id, priority, overrides = {}) {
 
 test("selects the highest-priority sandbox task with deterministic task-id tie breaking", () => {
   const selected = selectReadySandboxTasks([
-    task("z", 2, { work_items: [{ paths: [path] }] }),
-    task("b", 1, { work_items: [{ paths: [path] }] }),
-    task("a", 1, { work_items: [{ paths: [path] }] }),
+    task("z", 2),
+    task("b", 1),
+    task("a", 1),
   ], { maxConcurrent: 1 });
   assert.deepEqual(selected.map((item) => item.task_id), ["a"]);
 });
@@ -56,12 +56,12 @@ test("running task locks its path and prevents overlapping dispatch", () => {
     reconnaissance_base_sha: "b".repeat(40),
     work_items: [{ paths: [path] }],
   });
-  const queued = task("queued", 2, { work_items: [{ paths: [path] }] });
+  const queued = task("queued", 2);
   assert.deepEqual(selectReadySandboxTasks([running, queued]), []);
 });
 
 test("rejects tasks whose model-controlled paths exceed sandbox policy", () => {
-  const invalid = task("invalid", 1, { work_items: [{ paths: ["README.md"] }] });
+  const invalid = task("invalid", 1, { work_items: [{ item_id: "invalid-work", title: "invalid", paths: ["README.md"], acceptance_criteria: ["tests pass"] }] });
   assert.throws(() => selectReadySandboxTasks([invalid]), /sandbox_path_allowlist_violation/);
 });
 
