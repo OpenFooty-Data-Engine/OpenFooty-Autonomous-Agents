@@ -1385,7 +1385,7 @@ def _run_guarded_merge_reconciliation(
     )
     if isinstance(review_api, PublisherGitHubAPI):
         try:
-            verified_login = review_api.active_login or review_api.verify_identity()
+            verified_login = review_api.verify_identity()
             os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = verified_login
         except Exception:
             _persist_github_cooldown_state(cooldown_store, governor)
