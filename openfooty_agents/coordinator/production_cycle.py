@@ -1637,7 +1637,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"ok": False, "error": "central_ledger_and_publisher_credentials_required" if review_only else "central_ledger_merge_and_publisher_credentials_required"}))
             return 2
         configured = [ledger_token, publisher_token]
-        if merge_token:
+        if merge_token and not review_only:
             configured.append(merge_token)
         if secondary_publisher_token:
             configured.append(secondary_publisher_token)
