@@ -1,4 +1,5 @@
 name: Agent Runtime Tests
+run-name: Agent Runtime Tests • PR #${{ github.event.pull_request.number || 'main' }} • ${{ github.sha }}
 
 on:
   pull_request:
