@@ -29,7 +29,7 @@ def add_member(archive, name, payload):
     archive.addfile(info, io.BytesIO(payload))
 
 
-def make_oci_archive(path, *, corrupt_blob=False, platform=("linux", "amd64")):
+def make_oci_archive(path, *, corrupt_blob=False, platform=("linux", "amd64"), include_attestation=False):
     layer = tar_bytes("synthetic.txt", b"hello openfooty")
     compressed_layer = gzip.compress(layer, mtime=0)
     config = json.dumps({
@@ -55,20 +55,38 @@ def make_oci_archive(path, *, corrupt_blob=False, platform=("linux", "amd64")):
         }],
     }, separators=(",", ":")).encode()
     manifest_digest = digest(manifest)
+    image_descriptor = {
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "digest": manifest_digest,
+        "size": len(manifest),
+    }
+    if platform is not None:
+        image_descriptor["platform"] = {"os": platform[0], "architecture": platform[1]}
+    descriptors = [image_descriptor]
+    blobs = {
+        "blobs/sha256/" + config_digest.split(":")[1]: config,
+        "blobs/sha256/" + layer_digest.split(":")[1]: compressed_layer,
+        "blobs/sha256/" + manifest_digest.split(":")[1]: manifest,
+    }
+    if include_attestation:
+        # BuildKit attestation descriptors are not runnable images.
+        attestation = b"{}"
+        attestation_digest = digest(attestation)
+        descriptors.append({
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": attestation_digest,
+            "size": len(attestation),
+            "platform": {"os": "unknown", "architecture": "unknown"},
+            "annotations": {
+                "vnd.docker.reference.type": "attestation-manifest",
+                "vnd.docker.reference.digest": manifest_digest,
+            },
+        })
+        blobs["blobs/sha256/" + attestation_digest.split(":")[1]] = attestation
     index = json.dumps({
         "schemaVersion": 2,
-        "manifests": [{
-            "mediaType": "application/vnd.oci.image.manifest.v1+json",
-            "digest": manifest_digest,
-            "size": len(manifest),
-            "platform": {"os": platform[0], "architecture": platform[1]},
-        }],
+        "manifests": descriptors,
     }, separators=(",", ":")).encode()
-    blobs = {
-        f"blobs/sha256/{config_digest.split(':')[1]}": config,
-        f"blobs/sha256/{layer_digest.split(':')[1]}": compressed_layer,
-        f"blobs/sha256/{manifest_digest.split(':')[1]}": manifest,
-    }
     with tarfile.open(path, "w") as archive:
         add_member(archive, "index.json", index)
         for name, content in blobs.items():
@@ -109,6 +127,14 @@ class OciToDockerArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "oci_expected_one_linux_amd64_manifest"):
                 convert(source, output, "openfooty-opencode-eval:v2.5.1")
 
+    def test_resolves_missing_platform_from_image_config_and_skips_buildkit_attestation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "image.oci.tar"
+            output = Path(directory) / "image.docker.tar"
+            make_oci_archive(source, platform=None, include_attestation=True)
+            result = convert(source, output, "openfooty-opencode-eval:v2.5.1")
+            self.assertEqual(result["layer_count"], 1)
+            self.assertTrue(output.is_file())
     def test_rejects_invalid_docker_tag(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "image.oci.tar"

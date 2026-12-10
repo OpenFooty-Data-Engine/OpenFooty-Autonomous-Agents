@@ -72,6 +72,82 @@ def _verify_all_oci_blobs(archive: tarfile.TarFile) -> None:
             raise ValueError("oci_blob_digest_mismatch")
 
 
+def _find_linux_amd64_manifests(
+    archive: tarfile.TarFile,
+    descriptors: list[dict[str, Any]],
+    *,
+    depth: int = 0,
+) -> list[dict[str, Any]]:
+    """Resolve runnable linux/amd64 image manifests, excluding BuildKit attestations.
+
+    OCI exporters may put nested indexes in the layout index, and some exporters
+    omit the descriptor platform even though the referenced image config carries
+    the authoritative os/architecture. Attestation manifests are deliberately
+    not runnable images and must never be selected.
+    """
+    if depth > 8:
+        raise ValueError("oci_index_nesting_limit_exceeded")
+
+    matches: list[dict[str, Any]] = []
+    for descriptor in descriptors:
+        if not isinstance(descriptor, dict):
+            raise ValueError("oci_index_descriptor_invalid")
+
+        annotations = descriptor.get("annotations") or {}
+        if not isinstance(annotations, dict):
+            raise ValueError("oci_descriptor_annotations_invalid")
+        if annotations.get("vnd.docker.reference.type") == "attestation-manifest":
+            continue
+        if descriptor.get("artifactType"):
+            continue
+
+        media_type = descriptor.get("mediaType", "")
+        digest = descriptor.get("digest")
+        if not isinstance(digest, str):
+            raise ValueError("oci_index_descriptor_digest_missing")
+
+        if media_type == "application/vnd.oci.image.index.v1+json":
+            nested = json.loads(_read_blob(archive, digest))
+            if nested.get("schemaVersion") != 2 or not isinstance(nested.get("manifests"), list):
+                raise ValueError("oci_nested_index_schema_invalid")
+            matches.extend(_find_linux_amd64_manifests(
+                archive, nested["manifests"], depth=depth + 1
+            ))
+            continue
+
+        if media_type not in {
+            "application/vnd.oci.image.manifest.v1+json",
+            "application/vnd.docker.distribution.manifest.v2+json",
+        }:
+            # Unknown/auxiliary descriptor types are not runnable image manifests.
+            continue
+
+        manifest = json.loads(_read_blob(archive, digest))
+        if manifest.get("artifactType") or manifest.get("subject"):
+            continue
+
+        platform = descriptor.get("platform")
+        if isinstance(platform, dict):
+            os_name = platform.get("os")
+            architecture = platform.get("architecture")
+            if os_name in (None, "", "unknown") or architecture in (None, "", "unknown"):
+                continue
+        else:
+            # OCI descriptor platform is optional. Resolve it from the image config
+            # rather than rejecting a valid single-platform image.
+            config_descriptor = manifest.get("config")
+            if not isinstance(config_descriptor, dict) or not isinstance(config_descriptor.get("digest"), str):
+                continue
+            config = json.loads(_read_blob(archive, config_descriptor["digest"]))
+            os_name = config.get("os")
+            architecture = config.get("architecture")
+
+        if os_name == "linux" and architecture == "amd64":
+            matches.append(descriptor)
+
+    return matches
+
+
 def convert(oci_archive: pathlib.Path, docker_archive: pathlib.Path, repo_tag: str) -> dict[str, Any]:
     repository, separator, tag = repo_tag.rpartition(":")
     repository_pattern = r"[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*"
@@ -89,14 +165,20 @@ def convert(oci_archive: pathlib.Path, docker_archive: pathlib.Path, repo_tag: s
         index = json.loads(index_source.read())
         if index.get("schemaVersion") != 2 or not isinstance(index.get("manifests"), list):
             raise ValueError("oci_index_schema_invalid")
-        candidates = [
-            item for item in index["manifests"]
-            if isinstance(item, dict)
-            and (item.get("platform") or {}).get("os") == "linux"
-            and (item.get("platform") or {}).get("architecture") == "amd64"
-        ]
+        candidates = _find_linux_amd64_manifests(source, index["manifests"])
         if len(candidates) != 1:
-            raise ValueError("oci_expected_one_linux_amd64_manifest")
+            summaries = [
+                {
+                    "media_type": item.get("mediaType"),
+                    "platform": item.get("platform"),
+                    "attestation": (item.get("annotations") or {}).get("vnd.docker.reference.type") == "attestation-manifest",
+                }
+                for item in index["manifests"] if isinstance(item, dict)
+            ]
+            raise ValueError(
+                "oci_expected_one_linux_amd64_manifest: "
+                f"found {len(candidates)}; top_level_descriptors={summaries}"
+            )
         image_descriptor = candidates[0]
         image_manifest = json.loads(_read_blob(source, image_descriptor["digest"]))
         if image_manifest.get("schemaVersion") != 2:
