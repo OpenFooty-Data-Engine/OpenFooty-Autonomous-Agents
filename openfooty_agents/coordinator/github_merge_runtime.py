@@ -397,7 +397,7 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
         )
         merge_sha = "blocked"
         reviewer_api.request("POST", f"{API}/repos/{owner}/{name}/issues/{number}/comments", {
-            "body": "<!-- openfooty-merge-outcome:" + fresh_decision.audit_id + ":" + merge_sha + " -->\\nOpenFooty guarded merge outcome: " + json.dumps(result, sort_keys=True)})
+            "body": "<!-- openfooty-merge-outcome:" + fresh_decision.audit_id + ":" + merge_sha + " -->\nOpenFooty guarded merge outcome: " + json.dumps(result, sort_keys=True)})
         return result
     merge_payload = {"merge_method": effective.merge_method, "sha": fresh.head_sha}
     try:
