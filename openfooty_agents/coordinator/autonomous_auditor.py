@@ -261,8 +261,10 @@ def _live_review_fallback_eligible(exc: Exception) -> bool:
     """
     if isinstance(exc, ProviderError):
         kind = getattr(exc.kind, "value", "")
-        return kind == "transient" or (
-            kind == "configuration" and exc.status_code == 404
+        return (
+            kind == "transient"
+            or (kind == "cooldown" and bool(exc.transient_cooldown))
+            or (kind == "configuration" and exc.status_code == 404)
         )
     return isinstance(exc, ValueError) and str(exc).startswith("auditor_model_")
 
