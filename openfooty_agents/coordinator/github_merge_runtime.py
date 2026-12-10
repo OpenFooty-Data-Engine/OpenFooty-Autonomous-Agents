@@ -56,6 +56,7 @@ class GitHubAPI:
             with self.opener(req, timeout=30) as response:
                 raw = response.read()
                 result = (json.loads(raw.decode()) if raw else None), response.headers
+                self.governor.observe_headers(self.identity_label, response.headers)
                 if cacheable:
                     self.governor.store(self.identity_label, url, result[0], response.headers)
                 return result
@@ -69,6 +70,7 @@ class GitHubAPI:
                 error_payload = {}
             message = str(error_payload.get("message", "")).casefold()
             headers = exc.headers or {}
+            self.governor.observe_headers(self.identity_label, headers)
             accepted = headers.get("X-Accepted-GitHub-Permissions", "")
             accepted = "".join(ch for ch in accepted if ch.isalnum() or ch in "_=,; -")[:160]
             if "resource not accessible" in message:
@@ -179,6 +181,7 @@ class PublisherGitHubAPI(GitHubAPI):
         login = profile.get("login", "") if isinstance(profile, dict) else ""
         if not isinstance(login, str) or login.casefold() != self.expected_secondary_login.casefold():
             raise RuntimeError("publisher_fallback_identity_mismatch")
+        self.governor.record_fallback(self.identity_label, login)
         self.token = self.secondary_token
         self.identity_label = login
         self.active_login = login
