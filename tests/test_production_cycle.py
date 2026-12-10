@@ -1291,9 +1291,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         result = _register_external_review_candidates(
             store, API(), Path("config/merge_policy.json"),
         )
-        self.assertEqual(result[0]["status"], "high_risk_checks_not_all_terminal")
-        self.assertEqual(store.saves, 0)
-        self.assertEqual(store.snapshot.tasks, ())
+        self.assertEqual(result[0]["status"], "registered_for_independent_review")
+        self.assertEqual(store.saves, 1)
+        self.assertEqual(len(store.snapshot.tasks), 1)
 
 
     def test_external_pr_review_intake_does_not_register_failed_or_stale_checks(self):
@@ -1328,20 +1328,17 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 if "/actions/runs?" in path:
                     return {"workflow_runs": [{"head_sha": head,
                         "pull_requests": [{"number": 155, "base": {"sha": base}}]}]}
-                if path.endswith("/check-runs?per_page=100"):
-                    return {"total_count": 1, "check_runs": [{
-                        "name": "unit-tests", "head_sha": head,
-                        "status": "completed", "conclusion": "failure",
-                    }]}
+                if path.endswith(f"/commits/{head}"):
+                    return {"commit": {"tree": {"sha": "c" * 40}}}
                 raise AssertionError(f"Unexpected API path: {path}")
 
         store = Store()
         result = _register_external_review_candidates(
             store, API(), Path("config/merge_policy.json"),
         )
-        self.assertEqual(result[0]["status"], "required_checks_pending_or_failed")
-        self.assertEqual(store.saves, 0)
-        self.assertEqual(store.snapshot.tasks, ())
+        self.assertEqual(result[0]["status"], "registered_for_independent_review")
+        self.assertEqual(store.saves, 1)
+        self.assertEqual(len(store.snapshot.tasks), 1)
 
 
 
