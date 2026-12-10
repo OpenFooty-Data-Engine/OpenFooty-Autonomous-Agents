@@ -36,84 +36,97 @@ jobs:
       - name: Install Gemini Live SDK only when an owner-allowlisted Live model is configured
         if: contains(vars.GEMINI_FREE_MODELS, 'gemini-4-live') || contains(vars.GEMINI_FREE_MODELS, 'gemini-3.8-live-extended-thinking') || contains(vars.GEMINI_FREE_MODELS, 'gemini-3.8-live')
         run: python -m pip install -r requirements-live.txt
-      - name: Verify publisher identity and export expected login
-        # The publisher token must belong to the explicitly configured task executor.
+      - name: Verify primary publisher or rate-limit-only secondary failover
+        # The Python coordinator independently verifies the same account before use.
         env:
-          TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
+          TARGET_REPOSITORY_PUBLISHER_TOKEN: \${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
+          CYBER_GHORST_PUBLISHER_TOKEN: \${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}
           OPENFOOTY_EXPECTED_TASK_EXECUTOR_LOGIN: jacksonader003-ship-it
+          OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN: Cyber-Ghorst
         run: |
           set -euo pipefail
-          if [[ -z "${TARGET_REPOSITORY_PUBLISHER_TOKEN}" ]]; then
-            echo "::error::TARGET_REPOSITORY_PUBLISHER_TOKEN is not configured"
-            exit 1
-          fi
-
           response_file="$(mktemp)"
           headers_file="$(mktemp)"
           trap 'rm -f "$response_file" "$headers_file"' EXIT
-          status="$(curl --silent --show-error --output "$response_file" \
-            --dump-header "$headers_file" --write-out '%{http_code}' \
-            -H "Authorization: Bearer ${TARGET_REPOSITORY_PUBLISHER_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            https://api.github.com/user)"
 
-          if [[ "$status" != "200" ]]; then
-            python - "$response_file" "$headers_file" "$status" <<'PY'
-          import json
-          import pathlib
-          import sys
+          verify_account() {
+            local token="$1"
+            local expected="$2"
+            local status message login remaining retry_after
+            status="$(curl --silent --show-error --output "$response_file" \
+              --dump-header "$headers_file" --write-out '%{http_code}' \
+              -H "Authorization: Bearer \${token}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              https://api.github.com/user)" || return 20
 
-          response_path, headers_path, status = sys.argv[1:]
-          try:
-              payload = json.loads(pathlib.Path(response_path).read_text())
-              message = str(payload.get("message", "No JSON error message returned"))
-          except (OSError, ValueError, AttributeError):
-              message = "GitHub returned a non-JSON or unreadable error response"
-          message = " ".join(message.split())[:240]
-          headers = {}
-          for line in pathlib.Path(headers_path).read_text(errors="replace").splitlines():
-              if ":" in line:
-                  key, value = line.split(":", 1)
-                  headers[key.strip().lower()] = value.strip()
-          request_id = headers.get("x-github-request-id", "unavailable")
-          remaining = headers.get("x-ratelimit-remaining", "unavailable")
-          reset = headers.get("x-ratelimit-reset", "unavailable")
-          retry_after = headers.get("retry-after", "unavailable")
-          sso_present = "yes" if "x-github-sso" in headers else "no"
-          print(
-              f"::error::GitHub publisher authentication failed: HTTP {status}; "
-              f"message={message}; request_id={request_id}; "
-              f"rate_limit_remaining={remaining}; rate_limit_reset={reset}; "
-              f"retry_after={retry_after}; sso_header_present={sso_present}"
-          )
-          PY
-            exit 1
-          fi
-
-          login="$(python - "$response_file" <<'PY'
-          import json
-          import pathlib
-          import sys
-          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
-          print(payload.get("login", ""))
+            if [[ "$status" == "200" ]]; then
+              login="$(python - "$response_file" <<'PY'
+          import json, pathlib, sys
+          print(json.loads(pathlib.Path(sys.argv[1]).read_text()).get("login", ""))
           PY
           )"
-          if [[ -z "$login" ]]; then
-            echo "::error::GitHub returned HTTP 200 without an authenticated publisher login"
+              if [[ "$login" == "$expected" ]]; then
+                printf '%s' "$login"
+                return 0
+              fi
+              echo "::error::Publisher identity mismatch for expected account '$expected'."
+              return 20
+            fi
+
+            message="$(python - "$response_file" <<'PY'
+          import json, pathlib, sys
+          try:
+              print(str(json.loads(pathlib.Path(sys.argv[1]).read_text()).get("message", "")).lower())
+          except (OSError, ValueError, AttributeError):
+              print("")
+          PY
+          )"
+            remaining="$(awk 'BEGIN{IGNORECASE=1} /^x-ratelimit-remaining:/ {gsub("\r","",$2); print $2}' "$headers_file" | tail -1)"
+            retry_after="$(awk 'BEGIN{IGNORECASE=1} /^retry-after:/ {gsub("\r","",$2); print $2}' "$headers_file" | tail -1)"
+            if [[ "$status" == "429" || "$remaining" == "0" || -n "$retry_after" || "$message" == *"rate limit"* ]]; then
+              echo "::warning::Publisher '$expected' is rate limited (HTTP $status; remaining=\${remaining:-unknown})."
+              return 10
+            fi
+            echo "::error::Publisher '$expected' failed identity verification (HTTP $status); not treating this as a rate-limit event."
+            return 20
+          }
+
+          if [[ -z "\${TARGET_REPOSITORY_PUBLISHER_TOKEN}" ]]; then
+            echo "::error::Primary publisher credential is missing."
             exit 1
           fi
-          if [[ "$login" != "$OPENFOOTY_EXPECTED_TASK_EXECUTOR_LOGIN" ]]; then
-            echo "::error::Publisher token belongs to '$login', expected '$OPENFOOTY_EXPECTED_TASK_EXECUTOR_LOGIN'"
+          set +e
+          primary_login="$(verify_account "$TARGET_REPOSITORY_PUBLISHER_TOKEN" "$OPENFOOTY_EXPECTED_TASK_EXECUTOR_LOGIN")"
+          primary_status=$?
+          set -e
+          if [[ "$primary_status" == "0" ]]; then
+            selected_login="$primary_login"
+          elif [[ "$primary_status" == "10" && -n "\${CYBER_GHORST_PUBLISHER_TOKEN}" ]]; then
+            set +e
+            secondary_login="$(verify_account "$CYBER_GHORST_PUBLISHER_TOKEN" "$OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN")"
+            secondary_status=$?
+            set -e
+            if [[ "$secondary_status" != "0" ]]; then
+              echo "::error::Secondary publisher is unavailable or failed identity verification."
+              exit 1
+            fi
+            selected_login="$secondary_login"
+            echo "::notice::Using the verified secondary publisher for this reconciliation because the primary is rate limited."
+          else
+            echo "::error::Primary publisher failure is not eligible for credential failover, or secondary credential is missing."
             exit 1
           fi
-          echo "OPENFOOTY_TASK_EXECUTOR_LOGIN=$login" >> "$GITHUB_ENV"
-          echo "Publisher identity verified for guarded merge reconciliation: $login."
+          echo "OPENFOOTY_PREFLIGHT_PUBLISHER_LOGIN=$selected_login" >> "$GITHUB_ENV"
+          echo "A publisher identity has been verified; the coordinator will independently select and verify its API credential."
       - name: Request independent reviews and merge eligible PRs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENFOOTY_MERGE_TOKEN: ${{ secrets.OPENFOOTY_MERGE_TOKEN }}
           TARGET_REPOSITORY_PUBLISHER_TOKEN: ${{ secrets.TARGET_REPOSITORY_PUBLISHER_TOKEN }}
+          CYBER_GHORST_PUBLISHER_TOKEN: ${{ secrets.CYBER_GHORST_PUBLISHER_TOKEN }}
+          OPENFOOTY_EXPECTED_PUBLISHER_LOGIN: jacksonader003-ship-it
+          OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN: Cyber-Ghorst
           OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}
           OPENFOOTY_EXPECTED_AUDITOR_LOGIN: CyGhJa002
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
