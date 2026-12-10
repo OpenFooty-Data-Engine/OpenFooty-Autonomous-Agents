@@ -272,10 +272,13 @@ class GeminiModelRouterTests(unittest.TestCase):
                         free_models=("gemini-3.8-flash", "gemini-3.6-flash"),
                     )
 
+            cooled = ledger.unavailable_until("gemini-3.8-flash")
+            unavailable_404 = ledger.unavailable_until("gemini-3.6-flash")
+
         self.assertEqual(calls, ["gemini-3.8-flash", "gemini-3.6-flash"])
         self.assertEqual(caught.exception.kind, FailureKind.COOLDOWN)
-        self.assertIsNotNone(ledger.unavailable_until("gemini-3.8-flash"))
-        self.assertIsNone(ledger.unavailable_until("gemini-3.6-flash"))
+        self.assertIsNotNone(cooled)
+        self.assertIsNone(unavailable_404)
 
     def test_all_model_not_found_404_fail_as_configuration_not_quota(self):
         from openfooty_agents.providers.http_adapters import ProviderConfig
