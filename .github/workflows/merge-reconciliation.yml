@@ -3,7 +3,7 @@ name: Automatic PR review and merge reconciliation
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_run:
     workflows: ["Network-Restricted Offline Runtime Acceptance"]
     types: [completed]
