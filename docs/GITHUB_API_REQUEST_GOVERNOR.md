@@ -6,9 +6,12 @@ and dedicated merge client.
 
 ## Controls
 
-- A cycle-wide hard budget of 180 actual HTTP requests. Cache hits do not
-  consume the budget. Exhaustion fails closed; it does not silently reset or
-  start another cycle.
+- A cycle-wide hard budget of 180 actual HTTP requests. Each identity also
+  has its own request cap (primary publisher 50%, secondary publisher 35%,
+  auditor 30%, merger 25%, ledger 20%, and other identities 15% of the cycle
+  budget); the shared global ceiling still applies across all identities.
+  Cache hits do not consume the budget. Exhaustion fails closed; it does not
+  silently reset or start another cycle.
 - A bounded LRU cache (128 entries) for successful evidence GET responses
   only. Cache keys include the verified logical identity and exact URL.
   Mutable central-ledger and cooldown-state GETs bypass this cache because
