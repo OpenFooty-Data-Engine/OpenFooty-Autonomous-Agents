@@ -377,11 +377,13 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         result_payload = {"decision": {"decision": {
             "eligible": False, "audit_id": "audit-1", "reasons": ["Unattended merging is not enabled"],
         }}, "merged": False}
-        with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
-            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 42, "status": "already_registered"}]), \
-             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
-             patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate, \
-             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}):
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 42, "status": "already_registered"}]),
+            patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
+            patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate,
+            patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}),
+        ):
             api.return_value.get.return_value = {"state": "open", "merged": False, "draft": False, "base": {"ref": "main"}}
             result = _run_guarded_merge_reconciliation(
                 store, ledger_token="central-ledger-token", target_token="target-token",
@@ -565,7 +567,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
                 with (
                     patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
-            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 45, "status": "already_registered"}]),
+                    patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 45, "status": "already_registered"}]),
                     patch("openfooty_agents.coordinator.production_cycle.load_merge_policy",
                           return_value=SimpleNamespace(enabled=True, dry_run=False)),
                     patch("openfooty_agents.coordinator.production_cycle.execute_gate") as gate,
@@ -611,7 +613,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 )
                 with (
                     patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
-            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 47, "status": "already_registered"}]),
+                    patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 47, "status": "already_registered"}]),
                     patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
                     patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
                     patch("openfooty_agents.coordinator.production_cycle.execute_gate") as gate,
