@@ -1,3 +1,5 @@
+import json
+import pathlib
 import unittest
 
 from scripts.opencode_mock_acceptance import CANARY, MODEL_ID, MockState, _phase, _tool_call
@@ -71,6 +73,36 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(call["type"], "function")
         self.assertEqual(call["function"]["name"], "edit")
         self.assertEqual(call["function"]["arguments"], '{"path":"app.py"}')
+
+    def test_system_config_allows_only_loopback_provider_and_workspace_read_edit(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
+        self.assertEqual(config["model"], "localmock/mock")
+        self.assertEqual(config["providers"]["localmock"]["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
+        self.assertIn(("provider.use", "*", "deny"), policies)
+        self.assertIn(("provider.use", "localmock", "allow"), policies)
+        self.assertIn(("tool.use", "*", "deny"), policies)
+        self.assertIn(("tool.use", "read:/workspace/*", "allow"), policies)
+        self.assertIn(("tool.use", "edit:/workspace/*", "allow"), policies)
+        for action in ("mcp.use", "skill.use", "plugin.use", "websearch.use", "integration.connect", "integration.use"):
+            self.assertIn((action, "*", "deny"), policies)
+
+    def test_execution_workflow_is_manual_dual_confirmed_and_network_isolated(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/opencode-mock-inference-acceptance.yml").read_text()
+        triggers = workflow.split("permissions:", 1)[0]
+        self.assertIn("workflow_dispatch:", triggers)
+        self.assertNotIn("pull_request:", triggers)
+        self.assertNotIn("schedule:", triggers)
+        self.assertIn("confirm_mock_only", triggers)
+        self.assertIn("confirm_no_provider_calls", triggers)
+        self.assertIn("inputs.confirm_mock_only == true && inputs.confirm_no_provider_calls == true", workflow)
+        self.assertIn("--network none", workflow)
+        self.assertIn("--read-only", workflow)
+        self.assertIn("--cap-drop ALL", workflow)
+        self.assertNotIn("secrets.", workflow)
+        self.assertNotIn("GITHUB_TOKEN", workflow)
 
 
 if __name__ == "__main__":
