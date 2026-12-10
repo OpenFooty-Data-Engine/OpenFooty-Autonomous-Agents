@@ -16,6 +16,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 import time
 
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
 from openfooty_agents.coordinator.ledger import (
     LedgerAccessError,
     LedgerConflictError,
@@ -59,6 +60,8 @@ class GitHubContentsLedgerStore:
         branch: str = DEFAULT_BRANCH,
         path: str = DEFAULT_PATH,
         timeout_seconds: int = 20,
+        governor: GitHubRequestGovernor | None = None,
+        identity_label: str = "ledger",
     ) -> None:
         if repository != DEFAULT_REPOSITORY:
             raise ValueError("Ledger writes are restricted to the private central repository")
@@ -78,6 +81,10 @@ class GitHubContentsLedgerStore:
         self.branch = branch
         self.path = path
         self.timeout_seconds = timeout_seconds
+        if not isinstance(identity_label, str) or not identity_label.strip():
+            raise ValueError("A non-empty ledger API identity label is required")
+        self.governor = governor or GitHubRequestGovernor()
+        self.identity_label = identity_label.strip()
 
     def _request(self, method: str, body: dict | None = None) -> dict:
         owner, name = self.repository.split("/", 1)
@@ -87,6 +94,14 @@ class GitHubContentsLedgerStore:
         )
         if method == "GET":
             endpoint += f"?ref={quote(self.branch, safe='')}"
+        cacheable = method == "GET"
+        if cacheable:
+            found, cached = self.governor.lookup(self.identity_label, endpoint)
+            if found:
+                return cached[0]
+        else:
+            self.governor.invalidate()
+        self.governor.reserve(self.identity_label)
         headers = {
             "Authorization": f"Bearer {self.token}",
             "Accept": "application/vnd.github+json",
@@ -101,6 +116,8 @@ class GitHubContentsLedgerStore:
         try:
             with urlopen(request, timeout=self.timeout_seconds) as response:
                 payload = json.loads(response.read().decode("utf-8"))
+                if cacheable:
+                    self.governor.store(self.identity_label, endpoint, payload, response.headers)
         except HTTPError as exc:
             if exc.code == 409:
                 raise LedgerConflictError(
@@ -120,6 +137,7 @@ class GitHubContentsLedgerStore:
                     "secondary rate limit" in body or "rate limit exceeded" in body
                 )
                 if rate_limited:
+                    self.governor.record_rate_limit(self.identity_label, headers)
                     delay = None
                     try:
                         delay = max(0.0, float(retry_header)) if retry_header else None
