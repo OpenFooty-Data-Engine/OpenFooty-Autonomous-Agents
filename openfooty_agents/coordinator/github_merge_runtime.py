@@ -144,8 +144,12 @@ def _is_control_plane_reconciliation_check(reader, prefix: str, check: dict) -> 
     run_id = parsed.path[len(expected_prefix):].split("/", 1)[0]
     if not run_id.isdigit():
         return False
-    run = reader.get(f"{prefix}/actions/runs/{run_id}")
-    return run.get("path") in _CONTROL_PLANE_RECONCILIATION_WORKFLOWS
+    try:
+        run = reader.get(f"{prefix}/actions/runs/{run_id}")
+    except Exception:
+        # If provenance cannot be verified, retain the check as blocking.
+        return False
+    return isinstance(run, dict) and run.get("path") in _CONTROL_PLANE_RECONCILIATION_WORKFLOWS
 
 
 def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, ledger_token: str | None = None, evidence_api: GitHubAPI | None = None) -> MergeEvidence:
