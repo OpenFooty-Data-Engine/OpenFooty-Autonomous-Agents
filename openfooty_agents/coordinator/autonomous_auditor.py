@@ -14,6 +14,7 @@ import re
 from urllib.parse import quote
 
 from openfooty_agents.coordinator.merge_gate import MergePolicy, _is_high_risk
+from openfooty_agents.providers.gemini_model_router import TASK_MODEL_ORDER
 from openfooty_agents.providers.http_adapters import ProviderError, generate_with_fallback
 from openfooty_agents.providers.role_routing import providers_for_role
 from openfooty_agents.contracts.role_contract import Role
@@ -262,7 +263,7 @@ def _live_review_fallback_eligible(exc: Exception) -> bool:
         return kind == "transient" or (
             kind == "configuration" and exc.status_code == 404
         )
-    return isinstance(exc, ValueError) and str(exc).startswith("auditor_model_invalid_")
+    return isinstance(exc, ValueError) and str(exc).startswith("auditor_model_")
 
 
 def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
@@ -289,8 +290,47 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
             + "Each finding must contain severity, path, line, detail. "
             + "Use no markdown fences or commentary."
         )
-        response = asyncio.run(generate_live_text(live_prompt, timeout_seconds=60))
-        return response.model, _parse_review(response.text)
+        allowed_live_models = {
+            item.strip()
+            for item in os.environ.get("GEMINI_FREE_MODELS", "").split(",")
+            if item.strip()
+        }
+        candidates = [
+            model for model in TASK_MODEL_ORDER["live_audio"]
+            if model in allowed_live_models
+        ]
+        if not candidates:
+            raise ProviderError("gemini", FailureKind.CONFIGURATION) from None
+        last_failure = None
+        for live_model in candidates:
+            try:
+                response = asyncio.run(generate_live_text(
+                    live_prompt, model=live_model, timeout_seconds=60,
+                ))
+                return response.model, _parse_review(response.text)
+            except Exception as live_exc:
+                retryable = (
+                    isinstance(live_exc, ProviderError)
+                    and (
+                        live_exc.kind in {
+                            FailureKind.TRANSIENT, FailureKind.QUOTA_EXHAUSTED,
+                            FailureKind.COOLDOWN, FailureKind.INVALID_OUTPUT,
+                        }
+                        or (
+                            live_exc.kind is FailureKind.CONFIGURATION
+                            and live_exc.status_code == 404
+                        )
+                    )
+                ) or (
+                    isinstance(live_exc, ValueError)
+                    and str(live_exc).startswith("auditor_model_")
+                )
+                if not retryable:
+                    raise
+                last_failure = live_exc
+        if last_failure is not None:
+            raise last_failure
+        raise ProviderError("gemini", FailureKind.CONFIGURATION) from None
 
 
 def audit_and_submit_review(
