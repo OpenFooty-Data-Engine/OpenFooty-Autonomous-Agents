@@ -957,10 +957,17 @@ def _register_external_review_candidates(
                     workflow_runs = runs.get("workflow_runs", [])
                     matching_base = any(
                         run.get("head_sha") == head
-                        and any(
-                            item.get("number") == number
-                            and (item.get("base") or {}).get("sha") == base
-                            for item in run.get("pull_requests", [])
+                        and (
+                            any(
+                                item.get("number") == number
+                                and (item.get("base") or {}).get("sha") == base
+                                for item in run.get("pull_requests", [])
+                            )
+                            # GitHub drops pull_requests association metadata from
+                            # workflow-run records after the PR is merged. For a
+                            # merged PR, the exact head SHA plus pull_request event
+                            # and immutable sole-parent check provide the binding.
+                            or (is_merged and run.get("event") == "pull_request")
                         )
                         for run in workflow_runs
                     )
