@@ -54,7 +54,11 @@ class GitHubAPI:
                 reason = "sso_authorization_required"
             elif "ip address" in message and ("allow" in message or "block" in message):
                 reason = "ip_allowlist_blocked"
-            elif "rate limit" in message or headers.get("Retry-After"):
+            elif (
+                exc.code == 429 or "rate limit" in message
+                or headers.get("Retry-After")
+                or str(headers.get("X-RateLimit-Remaining", "")).strip() == "0"
+            ):
                 reason = "rate_limited"
             elif "outside collaborator" in message or "collaborator" in message:
                 reason = "collaborator_access_restriction"
@@ -71,6 +75,7 @@ class GitHubAPI:
                 detail += f";github_request_id={request_id}"
             if headers.get("X-GitHub-SSO"):
                 detail += ";github_sso_header_present"
+            remaining = str(headers.get("X-RateLimit-Remaining", "")).strip()
             if headers.get("Retry-After"):
                 detail += ";retry_after_present"
             if remaining:
