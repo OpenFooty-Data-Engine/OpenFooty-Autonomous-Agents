@@ -117,6 +117,7 @@ class GitHubContentsLedgerStore:
         try:
             with urlopen(request, timeout=self.timeout_seconds) as response:
                 payload = json.loads(response.read().decode("utf-8"))
+                self.governor.observe_headers(self.identity_label, response.headers)
                 if cacheable:
                     self.governor.store(self.identity_label, endpoint, payload, response.headers)
         except HTTPError as exc:
@@ -126,6 +127,7 @@ class GitHubContentsLedgerStore:
                 ) from None
             if exc.code in (403, 429):
                 headers = exc.headers
+                self.governor.observe_headers(self.identity_label, headers)
                 retry_header = headers.get("Retry-After") if headers is not None else None
                 remaining = headers.get("X-RateLimit-Remaining") if headers is not None else None
                 reset = headers.get("X-RateLimit-Reset") if headers is not None else None
