@@ -106,7 +106,7 @@ jobs:
             --cpus 1 \
             --user 65532:65532 \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,uid=65532,gid=65532,mode=700 \
-            --mount "type=bind,src=${RUNNER_TEMP}/opencode-task,dst=/workspace,rw" \
+            --mount "type=bind,src=${RUNNER_TEMP}/opencode-task,dst=/workspace" \
             --mount "type=bind,src=${RUNNER_TEMP}/opencode-system-config,dst=/etc/opencode,readonly" \
             --mount "type=bind,src=${RUNNER_TEMP}/opencode-mock-acceptance.py,dst=/usr/local/bin/opencode-mock-acceptance.py,readonly" \
             --env OPENCODE_ACCEPTANCE_CANARY=OPENFOOTY_SYNTHETIC_CANARY_NOT_A_CREDENTIAL \

@@ -117,6 +117,10 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("inputs.confirm_mock_only == true && inputs.confirm_no_provider_calls == true", workflow)
         self.assertIn("--network none", workflow)
         self.assertIn("--read-only", workflow)
+        # Docker --mount accepts comma-separated key/value options; writable is
+        # the default for bind mounts, so a bare ",rw" is invalid.
+        self.assertIn('--mount "type=bind,src=${RUNNER_TEMP}/opencode-task,dst=/workspace"', workflow)
+        self.assertNotIn('dst=/workspace,rw"', workflow)
         self.assertIn("--cap-drop ALL", workflow)
         self.assertIn("scripts/oci_to_docker_archive.py", workflow)
         self.assertIn("docker load --input", workflow)
