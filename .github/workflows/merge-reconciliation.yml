@@ -120,7 +120,7 @@ jobs:
             echo "::error::Primary publisher failure is not eligible for credential failover, or secondary credential is missing."
             exit 1
           fi
-          echo "OPENFOOTY_PREFLIGHT_PUBLISHER_LOGIN=$selected_login" >> "$GITHUB_ENV"
+          echo "OPENFOOTY_TASK_EXECUTOR_LOGIN=$selected_login" >> "$GITHUB_ENV"
           echo "A publisher identity has been verified; the coordinator will independently select and verify its API credential."
       - name: Request independent reviews and merge eligible PRs
         env:
