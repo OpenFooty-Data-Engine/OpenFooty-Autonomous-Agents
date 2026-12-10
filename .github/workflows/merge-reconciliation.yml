@@ -2,6 +2,9 @@ name: Automatic PR review and guarded merge reconciliation
 
 on:
   workflow_dispatch:
+  # Re-run the guarded gate immediately after an independent/human review.
+  pull_request_review:
+    types: [submitted]
   # GitHub repeatedly creates zero-job startup_failure runs for this workflow
   # on pull_request events in this repository. The scheduled full inventory is
   # therefore the reliable dispatcher; it discovers every open PR, not only
