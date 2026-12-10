@@ -8,9 +8,20 @@ import {
 } from "./state.js";
 
 const interval = 300_000;
-const slot1 = Date.UTC(2026, 11, 11, 0, 0, 0);
+const slot1 = Date.UTC(2020, 0, 1, 0, 0, 0);
 const slot2 = slot1 + interval;
 const slot4 = slot1 + interval * 3;
+
+test("invalid or missing scheduled timestamps are rejected", () => {
+  assert.throws(
+    () => claimDueTick(createInitialClockState(), undefined, slot1 + 100),
+    /positive integer timestamps/,
+  );
+  assert.throws(
+    () => claimDueTick(createInitialClockState(), "300000", slot1 + 100),
+    /positive integer timestamps/,
+  );
+});
 
 test("first scheduled slot is claimed with a deterministic sandbox tick id", () => {
   const result = claimDueTick(createInitialClockState(), slot1, slot1 + 100);
