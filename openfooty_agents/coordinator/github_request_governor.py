@@ -273,7 +273,7 @@ def _validated_cooldown_document(document: Any) -> dict[str, Any]:
         raise ValueError("unsupported cooldown state document")
     if not document:
         return {}
-    if document.get("version") != 1:
+    if type(document.get("version")) is not int or document.get("version") != 1:
         raise ValueError("unsupported cooldown state version")
     cooldowns = document.get("cooldowns")
     if not isinstance(cooldowns, dict):
