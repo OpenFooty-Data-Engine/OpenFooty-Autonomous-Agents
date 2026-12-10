@@ -820,6 +820,49 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(repeated[0]["status"], "already_registered")
         self.assertEqual(store.saves, 1)
 
+    def test_external_pr_intake_identifies_forbidden_base_branch_update(self):
+        from unittest.mock import patch
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        head, old_base, live_main = "d" * 40, "b" * 40, "c" * 40
+
+        class Store:
+            def load(self):
+                return SimpleNamespace(snapshot=LedgerSnapshot(()), blob_sha="ledger-blob")
+
+        class API:
+            def pages(self, path):
+                if path.endswith("/pulls?state=open&per_page=100"):
+                    return [{"number": 155}]
+                return []
+
+            def get(self, path):
+                if path.endswith("/pulls/155"):
+                    return {
+                        "state": "open", "draft": False, "merged": False,
+                        "mergeable": True,
+                        "base": {"ref": "main", "sha": old_base},
+                        "head": {"sha": head, "repo": {"full_name": repository}},
+                    }
+                if path.endswith("/branches/main"):
+                    return {"commit": {"sha": live_main}}
+                raise AssertionError(path)
+
+            def request(self, method, path, body=None):
+                raise RuntimeError("github_api_http_403_forbidden")
+
+        with patch(
+            "openfooty_agents.coordinator.production_cycle._close_pr_when_changes_are_already_on_main",
+            return_value=None,
+        ):
+            results = _register_external_review_candidates(
+                Store(), API(), Path("config/merge_policy.json"),
+            )
+
+        self.assertEqual(results[0]["status"], "registration_blocked")
+        self.assertEqual(results[0]["stage"], "branch_update")
+        self.assertEqual(results[0]["reason"], "github_api_http_403_forbidden")
+
     def test_external_pr_intake_reports_safe_failure_stage(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
