@@ -821,6 +821,100 @@ def _safe_reconciliation_exception_reason(exc: Exception) -> str:
     return ""
 
 
+def _close_pr_when_changes_are_already_on_main(
+    api: GitHubAPI, prefix: str, number: int, head_sha: str,
+    base_sha: str, live_main_sha: str,
+) -> dict[str, Any] | None:
+    """Close only when every PR-changed path has the identical final blob on main.
+
+    This deliberately prefers false negatives over false positives: incomplete
+    file/tree inventories, divergent bases, renames with a surviving old path,
+    or any content mismatch leave the PR open for normal reconciliation.
+    """
+    changed = api.pages(f"{prefix}/pulls/{number}/files?per_page=100")
+    if not changed or any(not isinstance(item, dict) for item in changed):
+        return None
+    paths = [item.get("filename") for item in changed]
+    if any(not isinstance(path, str) or not path or path.startswith("/") or ".." in path.split("/") for path in paths):
+        return None
+    if len(paths) != len(set(paths)):
+        return None
+
+    # Only auto-close when the PR's original base is an ancestor of current main.
+    comparison = api.get(f"{prefix}/compare/{base_sha}...{live_main_sha}")
+    merge_base = (comparison.get("merge_base_commit") or {}).get("sha")
+    if merge_base != base_sha or comparison.get("status") not in {"ahead", "identical"}:
+        return None
+
+    head_commit = api.get(f"{prefix}/commits/{head_sha}")
+    main_commit = api.get(f"{prefix}/commits/{live_main_sha}")
+    head_tree_sha = ((head_commit.get("commit") or {}).get("tree") or {}).get("sha", "")
+    main_tree_sha = ((main_commit.get("commit") or {}).get("tree") or {}).get("sha", "")
+    if not all(isinstance(value, str) and len(value) == 40 for value in (head_tree_sha, main_tree_sha)):
+        return None
+    head_tree = api.get(f"{prefix}/git/trees/{head_tree_sha}?recursive=1")
+    main_tree = api.get(f"{prefix}/git/trees/{main_tree_sha}?recursive=1")
+    if head_tree.get("truncated") is not False or main_tree.get("truncated") is not False:
+        return None
+    head_entries = head_tree.get("tree")
+    main_entries = main_tree.get("tree")
+    if not isinstance(head_entries, list) or not isinstance(main_entries, list):
+        return None
+    head_files = {item.get("path"): item for item in head_entries if isinstance(item, dict)}
+    main_files = {item.get("path"): item for item in main_entries if isinstance(item, dict)}
+    if len(head_files) != len(head_entries) or len(main_files) != len(main_entries):
+        return None
+
+    for item in changed:
+        path = item["filename"]
+        status = item.get("status")
+        head_entry, main_entry = head_files.get(path), main_files.get(path)
+        if status == "removed":
+            if head_entry is not None or main_entry is not None:
+                return None
+        elif status in {"added", "modified", "renamed", "changed", "copied"}:
+            if (
+                not isinstance(head_entry, dict) or not isinstance(main_entry, dict)
+                or head_entry.get("type") != "blob" or main_entry.get("type") != "blob"
+                or head_entry.get("sha") != main_entry.get("sha")
+            ):
+                return None
+        else:
+            return None
+        previous = item.get("previous_filename")
+        if status == "renamed" and (not isinstance(previous, str) or previous in main_files):
+            return None
+
+    # Revalidate both moving references immediately before the state-changing call.
+    current_main = (api.get(f"{prefix}/branches/main").get("commit") or {}).get("sha")
+    current_pr = api.get(f"{prefix}/pulls/{number}")
+    if (
+        current_main != live_main_sha
+        or current_pr.get("state") != "open"
+        or (current_pr.get("head") or {}).get("sha") != head_sha
+        or (current_pr.get("base") or {}).get("ref") != "main"
+    ):
+        return None
+    closed, _ = api.request(
+        "PATCH", f"{API}{prefix}/pulls/{number}", {"state": "closed"},
+    )
+    if not isinstance(closed, dict) or closed.get("state") != "closed":
+        return None
+    # A comment is explanatory only; failure to post it must not undo closure.
+    try:
+        api.request(
+            "POST", f"{API}{prefix}/issues/{number}/comments",
+            {"body": (
+                "Automatically closed as superseded: every file changed by this PR "
+                "has the identical final content on the current main branch. "
+                f"Verified main commit: {live_main_sha}. No PR changes were merged by this action."
+            )},
+        )
+    except Exception:  # noqa: BLE001 - closure is already confirmed by GitHub
+        pass
+    return {"status": "closed_as_already_present_on_main", "main_sha": live_main_sha, "changed_files": paths}
+
+
 def _register_external_review_candidates(
     store, api: GitHubAPI, policy_path: Path, *,
     include_merged: bool = False, allow_branch_update: bool = True,
@@ -908,6 +1002,15 @@ def _register_external_review_candidates(
                             })
                             continue
                         if base != live_base:
+                            superseded = _close_pr_when_changes_are_already_on_main(
+                                api, prefix, number, head, base, live_base,
+                            )
+                            if superseded is not None:
+                                results.append({
+                                    "repository": repository, "pull_request": number,
+                                    **superseded,
+                                })
+                                continue
                             head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
                             if allow_branch_update and head_repository == repository and pr.get("mergeable") is True:
                                 api.request(
