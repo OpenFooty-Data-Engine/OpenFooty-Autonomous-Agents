@@ -1302,10 +1302,8 @@ def _run_guarded_merge_reconciliation(
     governor = GitHubRequestGovernor()
     store.governor = governor
     store.identity_label = "ledger"
-    try:
-        snapshot = store.load().snapshot
-    except Exception as exc:  # noqa: BLE001 - report only fixed exception class
-        return [{"status": "blocked", "reason": f"ledger_read_{type(exc).__name__}"}]
+    if publisher_api is not None:
+        publisher_api.governor = governor
     # Read-side evidence and review always use the publisher identity; the
     # dedicated merge credential is reserved for the final guarded PUT.
     review_api = publisher_api or PublisherGitHubAPI(
@@ -1317,6 +1315,10 @@ def _run_guarded_merge_reconciliation(
     if isinstance(review_api, PublisherGitHubAPI):
         verified_login = review_api.active_login or review_api.verify_identity()
         os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = verified_login
+    try:
+        snapshot = store.load().snapshot
+    except Exception as exc:  # noqa: BLE001 - report only fixed exception class
+        return [{"status": "blocked", "reason": f"ledger_read_{type(exc).__name__}"}]
     intake = _register_external_review_candidates(store, review_api, policy_path)
     snapshot = store.load().snapshot
     candidates = [
