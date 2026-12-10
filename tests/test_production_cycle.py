@@ -821,7 +821,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(store.saves, 1)
 
     def test_external_pr_intake_identifies_forbidden_base_branch_update(self):
+        from types import SimpleNamespace
         from unittest.mock import patch
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
 
         repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
         head, old_base, live_main = "d" * 40, "b" * 40, "c" * 40
