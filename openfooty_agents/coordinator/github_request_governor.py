@@ -41,7 +41,11 @@ class GitHubRequestGovernor:
             "budget_exhaustions": 0,
             "cooldown_deferrals": 0,
             "rate_limit_events": 0,
+            "publisher_fallbacks": 0,
         }
+        self._identity_requests: dict[str, int] = {}
+        self._identity_headers: dict[str, dict[str, str | int]] = {}
+        self._publisher_failovers: list[dict[str, str]] = []
 
     def lookup(self, identity: str, url: str, *, fresh: bool = False):
         if fresh:
@@ -65,6 +69,37 @@ class GitHubRequestGovernor:
             raise RuntimeError("github_api_request_budget_exhausted")
         self._requests += 1
         self._metrics["requests"] += 1
+        self._identity_requests[identity] = self._identity_requests.get(identity, 0) + 1
+
+    def observe_headers(self, identity: str, headers: Any) -> None:
+        """Retain only safe rate-limit metadata, never response content or credentials."""
+        if not isinstance(identity, str) or not identity.strip() or headers is None:
+            return
+        observed: dict[str, str | int] = {}
+        remaining = headers.get("X-RateLimit-Remaining")
+        reset = headers.get("X-RateLimit-Reset")
+        retry_after = headers.get("Retry-After")
+        if remaining is not None and str(remaining).strip().isdigit():
+            observed["rate_limit_remaining"] = int(str(remaining).strip())
+        if reset is not None and str(reset).strip().isdigit():
+            observed["rate_limit_reset"] = int(str(reset).strip())
+        if retry_after is not None:
+            safe_retry = "".join(
+                char for char in str(retry_after)
+                if char.isalnum() or char in " ,:+-"
+            )[:64]
+            if safe_retry:
+                observed["retry_after"] = safe_retry
+        if observed:
+            current = self._identity_headers.setdefault(identity, {})
+            current.update(observed)
+
+    def record_fallback(self, primary_identity: str, secondary_identity: str) -> None:
+        self._metrics["publisher_fallbacks"] += 1
+        self._publisher_failovers.append({
+            "primary": primary_identity,
+            "secondary": secondary_identity,
+        })
 
     def store(self, identity: str, url: str, payload: Any, headers: Any) -> None:
         key = (identity, url)
@@ -85,6 +120,7 @@ class GitHubRequestGovernor:
 
     def record_rate_limit(self, identity: str, headers: Any) -> float:
         """Record Retry-After/reset as an identity-local cooldown; never sleep."""
+        self.observe_headers(identity, headers)
         delay = None
         retry_after = headers.get("Retry-After") if headers is not None else None
         if retry_after:
@@ -133,7 +169,17 @@ class GitHubRequestGovernor:
             if deadline > now
         }
 
-    def snapshot(self) -> dict[str, int]:
+    def snapshot(self) -> dict[str, Any]:
+        identities = {}
+        all_identities = set(self._identity_requests) | set(self._identity_headers) | set(self._cooldowns)
+        for identity in sorted(all_identities):
+            identities[identity] = {
+                "requests": self._identity_requests.get(identity, 0),
+                **self._identity_headers.get(identity, {}),
+            }
+            deadline = self._cooldowns.get(identity)
+            if deadline is not None and deadline > self._clock():
+                identities[identity]["cooldown_until"] = int(deadline)
         return {
             **self._metrics,
             "request_budget": self.max_requests,
@@ -142,4 +188,6 @@ class GitHubRequestGovernor:
             "active_identity_cooldowns": sum(
                 1 for deadline in self._cooldowns.values() if deadline > self._clock()
             ),
+            "identities": identities,
+            "publisher_failovers": list(self._publisher_failovers),
         }
