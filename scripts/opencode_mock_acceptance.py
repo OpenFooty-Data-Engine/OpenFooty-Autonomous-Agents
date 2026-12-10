@@ -6,6 +6,7 @@ import json
 import os
 import signal
 import socket
+import selectors
 import subprocess
 import threading
 import time
@@ -301,18 +302,44 @@ def main() -> int:
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             start_new_session=True,
         )
+        stdout_buffer = bytearray()
+        stderr_buffer = bytearray()
+        selector = selectors.DefaultSelector()
+        assert process.stdout is not None and process.stderr is not None
+        os.set_blocking(process.stdout.fileno(), False)
+        os.set_blocking(process.stderr.fileno(), False)
+        selector.register(process.stdout, selectors.EVENT_READ, stdout_buffer)
+        selector.register(process.stderr, selectors.EVENT_READ, stderr_buffer)
+        deadline = time.monotonic() + 75
         try:
-            stdout, stderr = process.communicate(timeout=75)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGTERM)
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError("opencode_execution_timeout")
+                events = selector.select(timeout=min(0.5, remaining))
+                for key, _ in events:
+                    chunk = os.read(key.fileobj.fileno(), 65536)
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                        key.fileobj.close()
+                        continue
+                    buffer = key.data
+                    if len(buffer) + len(chunk) > MAX_OUTPUT_BYTES:
+                        raise RuntimeError("opencode_output_size_exceeded")
+                    buffer.extend(chunk)
+        except Exception:
             try:
-                stdout, stderr = process.communicate(timeout=3)
+                os.killpg(process.pid, signal.SIGTERM)
+                process.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
-                stdout, stderr = process.communicate()
-            raise RuntimeError("opencode_execution_timeout")
-        if len(stdout) > MAX_OUTPUT_BYTES or len(stderr) > MAX_OUTPUT_BYTES:
-            raise RuntimeError("opencode_output_size_exceeded")
+                process.wait()
+            raise
+        finally:
+            selector.close()
+        process.wait(timeout=3)
+        stdout = bytes(stdout_buffer)
+        stderr = bytes(stderr_buffer)
         report["opencode_exit_code"] = process.returncode
         report["stdout_bytes"] = len(stdout)
         report["stderr_bytes"] = len(stderr)
