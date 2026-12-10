@@ -195,6 +195,20 @@ class GitHubRequestGovernor:
         }
 
 
+def restore_cooldowns(state_store, governor: GitHubRequestGovernor) -> str:
+    """Restore persisted cooldowns or return a fixed fail-closed diagnostic."""
+    if state_store is None:
+        return "skipped_no_state_store"
+    try:
+        document, _ = state_store.load_json_document()
+        if document and document.get("version") not in (None, 1):
+            return "unsupported_state_version"
+        governor.load_cooldowns(document.get("cooldowns", {}))
+        return "loaded"
+    except Exception as exc:  # noqa: BLE001 - expose only a fixed exception category
+        return f"failed_{type(exc).__name__}"
+
+
 def persist_cooldown_state(state_store, governor: GitHubRequestGovernor) -> str:
     """CAS-persist active identity cooldowns for the next coordinator cycle."""
     if state_store is None:
