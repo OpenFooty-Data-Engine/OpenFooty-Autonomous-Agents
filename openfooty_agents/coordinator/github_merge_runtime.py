@@ -18,15 +18,35 @@ from openfooty_agents.coordinator.merge_gate import (
 )
 from openfooty_agents.coordinator.review import decode_review_checkpoint
 from openfooty_agents.coordinator.scheduler import TaskStatus
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
 from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
 API = "https://api.github.com"
 GRAPHQL = "https://api.github.com/graphql"
 
 class GitHubAPI:
-    def __init__(self, token: str, opener=urllib.request.urlopen):
+    def __init__(
+        self, token: str, opener=urllib.request.urlopen, *,
+        governor: GitHubRequestGovernor | None = None,
+        identity_label: str = "default",
+    ):
         if not token: raise ValueError("GITHUB_TOKEN is required")
+        if not isinstance(identity_label, str) or not identity_label.strip():
+            raise ValueError("A non-empty GitHub API identity label is required")
         self.token, self.opener = token, opener
-    def request(self, method: str, url: str, payload: dict | None = None):
+        self.governor = governor or GitHubRequestGovernor()
+        self.identity_label = identity_label.strip()
+    def request(self, method: str, url: str, payload: dict | None = None, *, fresh: bool = False):
+        method = method.upper()
+        cacheable = method == "GET"
+        if cacheable:
+            found, cached = self.governor.lookup(self.identity_label, url, fresh=fresh)
+            if found:
+                return cached
+        else:
+            # Any attempted mutation invalidates cycle-local read state. This is
+            # deliberately conservative when GitHub's outcome is ambiguous.
+            self.governor.invalidate()
+        self.governor.reserve(self.identity_label)
         body = None if payload is None else json.dumps(payload).encode()
         req = urllib.request.Request(url, data=body, method=method, headers={
             "Accept": "application/vnd.github+json", "Authorization": f"Bearer {self.token}",
@@ -35,7 +55,10 @@ class GitHubAPI:
         try:
             with self.opener(req, timeout=30) as response:
                 raw = response.read()
-                return (json.loads(raw.decode()) if raw else None), response.headers
+                result = (json.loads(raw.decode()) if raw else None), response.headers
+                if cacheable:
+                    self.governor.store(self.identity_label, url, result[0], response.headers)
+                return result
         except urllib.error.HTTPError as exc:
             # Keep diagnostics useful without ever recording response bodies wholesale.
             # GitHub's error message and accepted-permission header distinguish
@@ -66,6 +89,9 @@ class GitHubAPI:
             else:
                 reason = "http_error"
             detail = f"github_api_http_{exc.code}_{reason}"
+            if reason == "rate_limited":
+                delay = self.governor.record_rate_limit(self.identity_label, headers)
+                detail += f";retry_after_seconds={int(delay)}"
             if accepted:
                 detail += f";accepted_permissions={accepted}"
             request_id = str(headers.get("X-GitHub-Request-Id", ""))
@@ -87,12 +113,12 @@ class GitHubAPI:
             raise RuntimeError("github_api_transport_error") from None
         except (json.JSONDecodeError, UnicodeDecodeError):
             raise RuntimeError("github_api_invalid_json") from None
-    def get(self, path: str):
-        return self.request("GET", API + path)[0]
-    def pages(self, path: str) -> list[dict]:
+    def get(self, path: str, *, fresh: bool = False):
+        return self.request("GET", API + path, fresh=fresh)[0]
+    def pages(self, path: str, *, fresh: bool = False) -> list[dict]:
         rows, url = [], API + path
         while url:
-            page, headers = self.request("GET", url)
+            page, headers = self.request("GET", url, fresh=fresh)
             if not isinstance(page, list): raise RuntimeError("github_api_expected_list")
             rows.extend(page)
             url = ""
@@ -123,8 +149,12 @@ class PublisherGitHubAPI(GitHubAPI):
         *,
         expected_primary_login: str = "jacksonader003-ship-it",
         expected_secondary_login: str = "Cyber-Ghorst",
+        governor: GitHubRequestGovernor | None = None,
     ):
-        super().__init__(primary_token, opener=opener)
+        super().__init__(
+            primary_token, opener=opener, governor=governor,
+            identity_label=expected_primary_login,
+        )
         if secondary_token and secondary_token == primary_token:
             raise ValueError("Publisher credentials must be distinct")
         self.secondary_token = secondary_token.strip()
@@ -141,12 +171,16 @@ class PublisherGitHubAPI(GitHubAPI):
     def _activate_secondary(self) -> None:
         if self.fallback_used or not self.secondary_token:
             raise RuntimeError("publisher_rate_limit_fallback_unavailable")
-        backup = GitHubAPI(self.secondary_token, opener=self.opener)
-        profile = backup.get("/user")
+        backup = GitHubAPI(
+            self.secondary_token, opener=self.opener, governor=self.governor,
+            identity_label=self.expected_secondary_login,
+        )
+        profile = backup.get("/user", fresh=True)
         login = profile.get("login", "") if isinstance(profile, dict) else ""
         if not isinstance(login, str) or login.casefold() != self.expected_secondary_login.casefold():
             raise RuntimeError("publisher_fallback_identity_mismatch")
         self.token = self.secondary_token
+        self.identity_label = login
         self.active_login = login
         os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = login
         self.fallback_used = True
@@ -161,7 +195,7 @@ class PublisherGitHubAPI(GitHubAPI):
             return super().request(method, url, payload)
 
     def verify_identity(self) -> str:
-        profile = self.get("/user")
+        profile = self.get("/user", fresh=True)
         login = profile.get("login", "") if isinstance(profile, dict) else ""
         expected = self.expected_secondary_login if self.fallback_used else self.expected_primary_login
         if not isinstance(login, str) or login.casefold() != expected.casefold():
@@ -191,10 +225,14 @@ def load_policy(path: str, repository: str) -> MergePolicy:
         high_risk_prefixes=tuple(raw.get("high_risk_prefixes", [])),
         merge_method=raw.get("merge_method", "squash"))
 
-def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, ledger_token: str | None = None, evidence_api: GitHubAPI | None = None) -> MergeEvidence:
+def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, ledger_token: str | None = None, evidence_api: GitHubAPI | None = None, *, fresh: bool = False) -> MergeEvidence:
+    # A fresh pass is used immediately before merging. Clear any same-cycle
+    # reads before collecting the complete evidence set again.
+    reader = evidence_api or api
+    if fresh and isinstance(reader, GitHubAPI):
+        reader.governor.invalidate()
     # Read PR/check/review evidence with the publisher credential; reserve the
     # dedicated merge credential for the final merge request only.
-    reader = evidence_api or api
     owner, name = repository.split("/", 1)
     prefix = f"/repos/{owner}/{name}"
     ledger = GitHubContentsLedgerStore(token=ledger_token or api.token).load().snapshot
@@ -453,7 +491,7 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
     result = {"decision": json.loads(audit), "merged": False}
     if not execute or not decision.should_merge: return result
     # Re-fetch every evidence source immediately before merging to close the race.
-    fresh = collect_evidence(api, repository, number, effective, ledger_token=ledger_token, evidence_api=evidence_api)
+    fresh = collect_evidence(api, repository, number, effective, ledger_token=ledger_token, evidence_api=evidence_api, fresh=True)
     fresh_decision = evaluate_merge(fresh, effective)
     fresh_audit = serialize_merge_audit(fresh_decision)
     persist_audit(reviewer_api, repository, number, fresh_audit)
@@ -465,6 +503,8 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
     # Use the evidence credential for read-only ruleset inspection; it may have
     # broader metadata visibility than the narrowly scoped merge credential.
     preflight_api = evidence_api or api
+    if isinstance(preflight_api, GitHubAPI):
+        preflight_api.governor.invalidate()
     preflight = inspect_ruleset_merge_blockers(preflight_api, repository, fresh.base_branch)
     result["merge_preflight"] = preflight
     if preflight.get("blockers"):
