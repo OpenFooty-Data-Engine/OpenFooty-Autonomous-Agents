@@ -1,8 +1,7 @@
 import unittest
 import time
 
-from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, restore_cooldowns
-from openfooty_agents.coordinator.production_cycle import _persist_github_cooldown_state
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, persist_cooldown_state, restore_cooldowns
 
 
 class _StateStore:
@@ -30,7 +29,7 @@ class GitHubCooldownPersistenceTests(unittest.TestCase):
             "cooldowns": {"auditor": now + 200, "expired-old": now - 100},
         })
 
-        status = _persist_github_cooldown_state(store, governor)
+        status = persist_cooldown_state(store, governor)
 
         self.assertEqual(status, "saved")
         self.assertEqual(store.writes[0][1], "blob-sha")
