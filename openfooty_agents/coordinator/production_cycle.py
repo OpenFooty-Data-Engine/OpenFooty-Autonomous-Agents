@@ -1281,6 +1281,20 @@ def _configure_publisher_identity(publisher_token: str, secondary_publisher_toke
     return login
 
 
+def _load_github_cooldown_state(state_store, governor) -> str:
+    """Restore cooldowns or return a fixed fail-closed diagnostic."""
+    if state_store is None:
+        return "skipped_no_state_store"
+    try:
+        document, _ = state_store.load_json_document()
+        if document and document.get("version") not in (None, 1):
+            return "unsupported_state_version"
+        governor.load_cooldowns(document.get("cooldowns", {}))
+        return "loaded"
+    except Exception as exc:  # noqa: BLE001 - expose only a fixed exception category
+        return f"failed_{type(exc).__name__}"
+
+
 def _persist_github_cooldown_state(state_store, governor) -> str:
     """Compatibility wrapper for the shared cooldown persistence helper."""
     return persist_cooldown_state(state_store, governor)
@@ -1314,16 +1328,16 @@ def _run_guarded_merge_reconciliation(
             governor=governor, identity_label="ledger",
         ) if isinstance(store, GitHubContentsLedgerStore) else None
     )
-    cooldown_state_load = "loaded" if cooldown_store is not None else "skipped_non_github_ledger_store"
-    if cooldown_store is not None:
-        try:
-            cooldown_document, _ = cooldown_store.load_json_document()
-            if cooldown_document and cooldown_document.get("version") not in (None, 1):
-                cooldown_state_load = "unsupported_state_version"
-            else:
-                governor.load_cooldowns(cooldown_document.get("cooldowns", {}))
-        except Exception as exc:  # noqa: BLE001 - preserve only a fixed category
-            cooldown_state_load = f"failed_{type(exc).__name__}"
+    cooldown_state_load = (
+        _load_github_cooldown_state(cooldown_store, governor)
+        if cooldown_store is not None else "skipped_non_github_ledger_store"
+    )
+    if cooldown_state_load not in ("loaded", "skipped_non_github_ledger_store"):
+        return [{
+            "status": "blocked",
+            "reason": "github_cooldown_state_unavailable",
+            "cooldown_state": cooldown_state_load,
+        }]
     if publisher_api is not None:
         publisher_api.governor = governor
     # Read-side evidence and review always use the publisher identity; the
