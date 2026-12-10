@@ -14,11 +14,13 @@ and dedicated merge client.
   URL. Central task-ledger and cooldown-state reads are never cached because
   concurrent workflow runs can mutate them; these reads still consume the
   shared request budget.
-- Per-role request ceilings and reserved capacity prevent one publisher,
-  auditor, ledger, or merge client from exhausting the entire cycle budget.
-  Unused reserves are released when a role reaches its ceiling or its verified
-  identity is in cooldown, allowing the healthy secondary publisher to recover
-  capacity after primary rate limiting.
+- Per-identity request ceilings (primary publisher 50%, secondary publisher
+  35%, auditor 30%, merger 25%, ledger 20%, other identities 15% of the cycle
+  budget) and protected minimum reserves (20%, 10%, 20%, 15%, and 10%,
+  respectively) prevent one client from exhausting the entire cycle budget.
+  A role's unused reserve is released after it has consumed its minimum or
+  while its verified identity is in cooldown, allowing the healthy secondary
+  publisher to recover capacity after primary rate limiting.
 - Any attempted mutation invalidates the shared cache. This includes ledger
   compare-and-swap writes, PR comments, reviewer requests, PR state changes,
   and merge operations.
@@ -49,9 +51,11 @@ and dedicated merge client.
 ## Boundaries
 
 Both the scheduled coordinator and the manual guarded-merge CLI load and
-persist the same cooldown state. The manual workflow grants its short-lived
-`GITHUB_TOKEN` contents-write permission only for the private ledger branch;
-the publisher and dedicated merge tokens remain separate.
+persist the same cooldown state. The manual workflow grants its short-lived `GITHUB_TOKEN` repository
+contents-write permission; coordinator code uses it only for the fixed
+cooldown-state path on the private `agent-ledger` branch. GitHub token
+permissions are repository-scoped, not branch-scoped. Publisher and dedicated
+merge credentials remain separate.
 
 The response cache exists only in memory for one coordinator cycle. Only
 small identity labels and reset deadlines persist between workflow runs; no
