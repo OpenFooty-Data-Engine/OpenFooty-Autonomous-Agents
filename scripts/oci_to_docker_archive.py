@@ -7,6 +7,7 @@ import gzip
 import hashlib
 import json
 import pathlib
+import shutil
 import tarfile
 import tempfile
 from typing import Any
@@ -42,11 +43,11 @@ def _read_blob(archive: tarfile.TarFile, digest: str, limit: int = 8_000_000) ->
 def _verify_all_oci_blobs(archive: tarfile.TarFile) -> None:
     seen = set()
     for member in archive.getmembers():
-        if not member.isfile():
-            continue
         if member.name.startswith("/") or ".." in pathlib.PurePosixPath(member.name).parts:
             raise ValueError("oci_archive_unsafe_path")
-        if not member.name.startswith("blobs/sha256/"):
+        if not (member.isfile() or member.isdir()):
+            raise ValueError("oci_archive_special_file_rejected")
+        if not member.isfile() or not member.name.startswith("blobs/sha256/"):
             continue
         name = member.name.rsplit("/", 1)[-1]
         if len(name) != 64 or any(char not in "0123456789abcdef" for char in name) or name in seen:
@@ -147,7 +148,7 @@ def convert(oci_archive: pathlib.Path, docker_archive: pathlib.Path, repo_tag: s
                 chain_hex = chain.split(":", 1)[1]
                 layer_dir = temp / chain_hex
                 layer_dir.mkdir()
-                (layer_dir / "layer.tar").write_bytes(output.read_bytes())
+                shutil.copyfile(output, layer_dir / "layer.tar")
                 (layer_dir / "VERSION").write_text("1.0", encoding="utf-8")
                 metadata = {"id": chain, "created": (config.get("created") or "1970-01-01T00:00:00Z")}
                 if previous_chain is not None:
