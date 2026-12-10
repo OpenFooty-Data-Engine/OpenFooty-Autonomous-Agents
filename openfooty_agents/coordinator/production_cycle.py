@@ -47,7 +47,7 @@ from openfooty_agents.providers.code_patch_agent import (
 )
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
-from openfooty_agents.coordinator.github_merge_runtime import API, GitHubAPI, execute_gate, load_policy as load_merge_policy
+from openfooty_agents.coordinator.github_merge_runtime import API, GitHubAPI, PublisherGitHubAPI, execute_gate, load_policy as load_merge_policy
 from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review
 from openfooty_agents.recon.scanner import scan_repository
 
@@ -1253,12 +1253,20 @@ def _has_exact_head_auditor_approval(
     )
 
 
-def _configure_publisher_identity(publisher_token: str) -> str:
-    """Verify the publisher token and bind its identity to auditor independence checks."""
+def _configure_publisher_identity(publisher_token: str, secondary_publisher_token: str = "") -> str:
+    """Verify the active publisher identity, using backup only on rate limits."""
     if not isinstance(publisher_token, str) or not publisher_token.strip():
         raise RuntimeConfigurationError("A target-repository publisher credential is required")
-    profile = GitHubAPI(publisher_token).get("/user") or {}
-    login = profile.get("login", "")
+    if secondary_publisher_token.strip():
+        api = PublisherGitHubAPI(
+            publisher_token, secondary_publisher_token,
+            expected_primary_login=os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "jacksonader003-ship-it"),
+            expected_secondary_login=os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "Cyber-Ghorst"),
+        )
+        login = api.verify_identity()
+    else:
+        profile = GitHubAPI(publisher_token).get("/user") or {}
+        login = profile.get("login", "")
     if not isinstance(login, str) or not login.strip():
         raise RuntimeConfigurationError("Publisher credential identity is unavailable")
     expected = os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
