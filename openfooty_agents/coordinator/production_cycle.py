@@ -1271,7 +1271,7 @@ def _configure_publisher_identity(publisher_token: str, secondary_publisher_toke
         raise RuntimeConfigurationError("Publisher credential identity is unavailable")
     expected = (
         (os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst").strip()
-        if secondary_publisher_token and api.fallback_used
+        if secondary_publisher_token.strip() and api.fallback_used
         else os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip()
     )
     if expected and expected.casefold() != login.casefold():
