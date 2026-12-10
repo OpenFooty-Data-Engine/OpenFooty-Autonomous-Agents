@@ -1112,79 +1112,14 @@ def _register_external_review_candidates(
                         results.append({"repository": repository, "pull_request": number, "status": "ambiguous_existing_checkpoints"})
                         continue
 
-                    stage = "workflow_run_inventory"
-                    runs = api.get(f"{prefix}/actions/runs?head_sha={head}&event=pull_request&per_page=100")
-                    workflow_runs = runs.get("workflow_runs", [])
-                    matching_base = any(
-                        run.get("head_sha") == head
-                        and (
-                            any(
-                                item.get("number") == number
-                                and (item.get("base") or {}).get("sha") == base
-                                for item in run.get("pull_requests", [])
-                            )
-                            # GitHub drops pull_requests association metadata from
-                            # workflow-run records after the PR is merged. For a
-                            # merged PR, the exact head SHA plus pull_request event
-                            # and immutable sole-parent check provide the binding.
-                            or (is_merged and run.get("event") == "pull_request")
-                        )
-                        for run in workflow_runs
-                    )
-                    if not matching_base:
-                        stale_base_run = any(
-                            run.get("head_sha") == head
-                            and any(
-                                item.get("number") == number
-                                and (item.get("base") or {}).get("sha") != base
-                                for item in run.get("pull_requests", [])
-                            )
-                            for run in workflow_runs
-                        )
-                        head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
-                        if (stale_base_run and allow_branch_update and head_repository == repository
-                            and pr.get("mergeable") is True):
-                            stage = "branch_update"
-                            api.request(
-                                "PUT", f"{API}{prefix}/pulls/{number}/update-branch",
-                                {"expected_head_sha": head},
-                            )
-                            results.append({
-                                "repository": repository, "pull_request": number,
-                                "status": "base_update_requested",
-                            })
-                        else:
-                            results.append({"repository": repository, "pull_request": number, "status": "waiting_for_base_bound_workflow"})
-                        continue
-
-                    stage = "check_run_inventory"
-                    check_data = api.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
-                    raw_checks = check_data.get("check_runs", [])
-                    if (not isinstance(raw_checks, list) or not isinstance(check_data.get("total_count"), int)
-                        or check_data["total_count"] != len(raw_checks)):
-                        results.append({"repository": repository, "pull_request": number, "status": "incomplete_check_inventory"})
-                        continue
-                    validation_checks = [
-                        item for item in raw_checks
-                        if isinstance(item, dict)
-                        and not is_control_plane_reconciliation_check(api, prefix, item)
-                    ]
-                    latest_checks = {}
-                    for item in sorted(
-                        validation_checks,
-                        key=lambda item: item.get("completed_at") or item.get("started_at") or item.get("created_at") or "",
-                        reverse=True,
-                    ):
-                        latest_checks.setdefault(item.get("name", ""), item)
-                    if any(
-                        name not in latest_checks
-                        or latest_checks[name].get("head_sha") != head
-                        or latest_checks[name].get("status") != "completed"
-                        or latest_checks[name].get("conclusion") != "success"
-                        for name in policy.required_checks
-                    ):
-                        results.append({"repository": repository, "pull_request": number, "status": "required_checks_pending_or_failed"})
-                        continue
+                    # Register every eligible open PR for independent review as soon
+                    # as its exact head/tree can be inspected. CI completion is
+                    # deliberately NOT an intake prerequisite: the auditor can
+                    # review while checks are queued/running/failed. The guarded
+                    # merge gate independently requires a complete, successful
+                    # exact-head check inventory and a base-bound workflow run.
+                    # This prevents an open PR from disappearing from review
+                    # automation merely because CI has not finished yet.
 
                     stage = "changed_file_inventory"
                     changed = api.pages(f"{prefix}/pulls/{number}/files?per_page=100")
