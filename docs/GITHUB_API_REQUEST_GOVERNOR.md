@@ -9,8 +9,10 @@ and dedicated merge client.
 - A cycle-wide hard budget of 180 actual HTTP requests. Cache hits do not
   consume the budget. Exhaustion fails closed; it does not silently reset or
   start another cycle.
-- A bounded LRU cache (128 entries) for successful GET responses only.
-  Cache keys include the verified logical identity and exact URL.
+- A bounded LRU cache (128 entries) for successful evidence GET responses
+  only. Cache keys include the verified logical identity and exact URL.
+  Mutable central-ledger and cooldown-state GETs bypass this cache because
+  other workflow runs can update those documents concurrently.
 - Any attempted mutation invalidates the shared cache. This includes ledger
   compare-and-swap writes, PR comments, reviewer requests, PR state changes,
   and merge operations.
