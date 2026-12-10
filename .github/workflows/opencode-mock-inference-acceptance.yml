@@ -46,7 +46,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd "\${RUNNER_TEMP}/opencode-artifact"
+          cd "${RUNNER_TEMP}/opencode-artifact"
           sha256sum --check SHA256SUMS
           grep -Fq 'OpenCode version: v2.5.1' build-record.txt
           grep -Fq 'OpenCode archive SHA-256: 44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def' build-record.txt
@@ -54,8 +54,8 @@ jobs:
           grep -Fq 'Execution: NOT RUN' build-record.txt
           python scripts/oci_to_docker_archive.py opencode-v2.5.1.oci.tar "${RUNNER_TEMP}/opencode-v2.5.1.docker.tar" --tag openfooty-opencode-eval:v2.5.1
           docker load --input "${RUNNER_TEMP}/opencode-v2.5.1.docker.tar"
-          docker image inspect openfooty-opencode-eval:v2.5.1 > "\${RUNNER_TEMP}/opencode-image-inspect.json"
-          python - "\${RUNNER_TEMP}/opencode-image-inspect.json" <<'PY'
+          docker image inspect openfooty-opencode-eval:v2.5.1 > "${RUNNER_TEMP}/opencode-image-inspect.json"
+          python - "${RUNNER_TEMP}/opencode-image-inspect.json" <<'PY'
           import json, pathlib, sys
           image = json.loads(pathlib.Path(sys.argv[1]).read_text())[0]
           config = image["Config"]
@@ -72,9 +72,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "\${RUNNER_TEMP}/opencode-task" "\${RUNNER_TEMP}/opencode-system-config"
-          printf 'VALUE = 1\n' > "\${RUNNER_TEMP}/opencode-task/app.py"
-          cat > "\${RUNNER_TEMP}/opencode-task/test_app.py" <<'PY'
+          mkdir -p "${RUNNER_TEMP}/opencode-task" "${RUNNER_TEMP}/opencode-system-config"
+          printf 'VALUE = 1\n' > "${RUNNER_TEMP}/opencode-task/app.py"
+          cat > "${RUNNER_TEMP}/opencode-task/test_app.py" <<'PY'
           import unittest
           from app import VALUE
 
@@ -85,12 +85,12 @@ jobs:
           if __name__ == "__main__":
               unittest.main()
           PY
-          chmod 0777 "\${RUNNER_TEMP}/opencode-task"
-          chmod 0666 "\${RUNNER_TEMP}/opencode-task/app.py" "\${RUNNER_TEMP}/opencode-task/test_app.py"
-          cp scripts/opencode_mock_acceptance.py "\${RUNNER_TEMP}/opencode-mock-acceptance.py"
-          cp .github/opencode-mock-system-config.json "\${RUNNER_TEMP}/opencode-system-config/opencode.json"
-          chmod 0444 "\${RUNNER_TEMP}/opencode-mock-acceptance.py" "\${RUNNER_TEMP}/opencode-system-config/opencode.json"
-          chmod 0555 "\${RUNNER_TEMP}/opencode-system-config"
+          chmod 0777 "${RUNNER_TEMP}/opencode-task"
+          chmod 0666 "${RUNNER_TEMP}/opencode-task/app.py" "${RUNNER_TEMP}/opencode-task/test_app.py"
+          cp scripts/opencode_mock_acceptance.py "${RUNNER_TEMP}/opencode-mock-acceptance.py"
+          cp .github/opencode-mock-system-config.json "${RUNNER_TEMP}/opencode-system-config/opencode.json"
+          chmod 0444 "${RUNNER_TEMP}/opencode-mock-acceptance.py" "${RUNNER_TEMP}/opencode-system-config/opencode.json"
+          chmod 0555 "${RUNNER_TEMP}/opencode-system-config"
 
       - name: Execute OpenCode in disposable no-network container against loopback mock
         shell: bash
@@ -106,15 +106,15 @@ jobs:
             --cpus 1 \
             --user 65532:65532 \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,uid=65532,gid=65532,mode=700 \
-            --mount "type=bind,src=\${RUNNER_TEMP}/opencode-task,dst=/workspace,rw" \
-            --mount "type=bind,src=\${RUNNER_TEMP}/opencode-system-config,dst=/etc/opencode,readonly" \
-            --mount "type=bind,src=\${RUNNER_TEMP}/opencode-mock-acceptance.py,dst=/usr/local/bin/opencode-mock-acceptance.py,readonly" \
+            --mount "type=bind,src=${RUNNER_TEMP}/opencode-task,dst=/workspace,rw" \
+            --mount "type=bind,src=${RUNNER_TEMP}/opencode-system-config,dst=/etc/opencode,readonly" \
+            --mount "type=bind,src=${RUNNER_TEMP}/opencode-mock-acceptance.py,dst=/usr/local/bin/opencode-mock-acceptance.py,readonly" \
             --env OPENCODE_ACCEPTANCE_CANARY=OPENFOOTY_SYNTHETIC_CANARY_NOT_A_CREDENTIAL \
             --entrypoint python3 \
             openfooty-opencode-eval:v2.5.1 /usr/local/bin/opencode-mock-acceptance.py \
-            > "\${RUNNER_TEMP}/opencode-mock-report.json"
-          cat "\${RUNNER_TEMP}/opencode-mock-report.json"
-          python - "\${RUNNER_TEMP}/opencode-mock-report.json" <<'PY'
+            > "${RUNNER_TEMP}/opencode-mock-report.json"
+          cat "${RUNNER_TEMP}/opencode-mock-report.json"
+          python - "${RUNNER_TEMP}/opencode-mock-report.json" <<'PY'
           import json, pathlib, sys
           report = json.loads(pathlib.Path(sys.argv[1]).read_text())
           if report.get("status") != "passed":
@@ -129,7 +129,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python - "\${RUNNER_TEMP}/opencode-task" <<'PY'
+          python - "${RUNNER_TEMP}/opencode-task" <<'PY'
           import hashlib, pathlib, sys
           root = pathlib.Path(sys.argv[1])
           expected = {"app.py", "test_app.py"}
@@ -144,7 +144,7 @@ jobs:
           docker run --rm --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --pids-limit 64 --memory 512m \
             --user 65532:65532 --workdir /workspace \
-            --mount "type=bind,src=\${RUNNER_TEMP}/opencode-task,dst=/workspace,readonly" \
+            --mount "type=bind,src=${RUNNER_TEMP}/opencode-task,dst=/workspace,readonly" \
             --env PYTHONDONTWRITEBYTECODE=1 \
             --entrypoint python \
             openfooty-trusted-test-executor:mock-acceptance -m unittest -v test_app.py
