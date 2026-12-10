@@ -18,8 +18,10 @@ and dedicated merge client.
   fresh reads. Ruleset preflight is also performed after cache invalidation.
   Cached evidence can never satisfy the final merge check.
 - GitHub `Retry-After` and primary rate-limit reset headers create a
-  cooldown for the affected identity. The coordinator defers instead of
-  sleeping in a hosted runner or repeatedly probing the exhausted identity.
+  cooldown for the affected identity. Cooldown deadlines are CAS-persisted in
+  `state/github-api-cooldowns.json` on the private `agent-ledger` branch, so
+  later scheduled runs restore the deadline and avoid probing that identity
+  before reset. The coordinator defers instead of sleeping in a hosted runner.
 - Cooldowns are identity-scoped, while the request budget is shared. A
   verified `jacksonader003-ship-it` primary may fail over to the verified
   `Cyber-Ghorst` secondary only on an explicit rate-limit response. A
@@ -32,8 +34,9 @@ and dedicated merge client.
 
 ## Boundaries
 
-The cache exists only in memory for one coordinator cycle. It is never shared
-between workflow runs, repositories, or processes. No response bodies,
+The response cache exists only in memory for one coordinator cycle. Only
+small identity labels and reset deadlines persist between workflow runs; no
+response bodies,
 tokens, or raw authorization headers are included in metrics. No live quota is
 exhausted to test failover; unit tests simulate the relevant GitHub responses.
 
