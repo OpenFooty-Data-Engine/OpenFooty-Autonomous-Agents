@@ -149,7 +149,7 @@ class GitHubPullRequestPublisher:
                 pass
             rate_limited = exc.code == 429 or (
                 exc.code == 403 and (
-                    bool(retry_header) or remaining == "0" or "secondary rate limit" in body
+                    remaining == "0" or "secondary rate limit" in body
                     or "rate limit exceeded" in body
                 )
             )
