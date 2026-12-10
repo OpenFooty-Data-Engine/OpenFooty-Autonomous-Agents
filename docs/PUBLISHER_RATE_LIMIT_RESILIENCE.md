@@ -39,3 +39,19 @@ The dedicated merge credential remains separate and is never used as a publisher
 ## Safety boundaries
 
 This change does not grant new repository permissions, create tokens, expose secrets, change branch protection, approve reviews, merge PRs, enable production dispatch, or alter the independent reviewer quorum. A publisher account can publish a PR but cannot act as its own independent reviewer.
+
+
+## Reconciliation request-volume controls
+
+The reconciliation workflow uses one event-driven wake-up after the
+Network-Restricted Offline Runtime Acceptance workflow succeeds for a pull
+request. It does not separately wake on every PR synchronization and on both
+parallel CI workflow completions. Failed, manual, and main-branch offline runs
+do not wake event-driven reconciliation.
+
+A 15-minute scheduled pass remains as recovery for missed events, delayed
+checks, or transient service interruptions, and manual dispatch remains
+available to an operator. The concurrency group remains serialized and does
+not cancel an active reconciliation. The coordinator still verifies all
+required checks for the exact PR head before review or merge; reducing trigger
+volume does not relax acceptance requirements.
