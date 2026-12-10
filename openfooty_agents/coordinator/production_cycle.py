@@ -48,6 +48,7 @@ from openfooty_agents.providers.code_patch_agent import (
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.coordinator.github_merge_runtime import API, GitHubAPI, PublisherGitHubAPI, execute_gate, load_policy as load_merge_policy
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
 from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review
 from openfooty_agents.recon.scanner import scan_repository
 
@@ -1298,6 +1299,11 @@ def _run_guarded_merge_reconciliation(
         snapshot = store.load().snapshot
     except Exception as exc:  # noqa: BLE001 - report only fixed exception class
         return [{"status": "blocked", "reason": f"ledger_read_{type(exc).__name__}"}]
+    # One request governor is shared across publisher, auditor, and merge
+    # clients for this reconciliation cycle. Cooldowns remain identity-scoped.
+    governor = GitHubRequestGovernor()
+    if publisher_api is not None:
+        publisher_api.governor = governor
     # Use the verified publisher credential for PR discovery and branch updates.
     # Keep the dedicated merge credential isolated to the guarded merge operation.
     review_api = publisher_api or (
@@ -1305,9 +1311,10 @@ def _run_guarded_merge_reconciliation(
             review_token, secondary_review_token,
             expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
             expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
+            governor=governor,
         ) if review_token.strip() and secondary_review_token.strip()
-        else GitHubAPI(review_token) if review_token.strip()
-        else GitHubAPI(target_token)
+        else GitHubAPI(review_token, governor=governor, identity_label="publisher") if review_token.strip()
+        else GitHubAPI(target_token, governor=governor, identity_label="merge")
     )
     if isinstance(review_api, PublisherGitHubAPI):
         os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = review_api.verify_identity()
@@ -1319,8 +1326,8 @@ def _run_guarded_merge_reconciliation(
         and task.checkpoint
     ]
     decisions: list[dict[str, Any]] = [{"review_intake": item} for item in intake]
-    api = GitHubAPI(target_token)
-    auditor_api = GitHubAPI(auditor_token) if auditor_token.strip() else None
+    api = GitHubAPI(target_token, governor=governor, identity_label="merge")
+    auditor_api = GitHubAPI(auditor_token, governor=governor, identity_label="auditor") if auditor_token.strip() else None
     expected_auditor = os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
     publisher_logins = tuple(filter(None, (
         os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip(),
@@ -1454,6 +1461,7 @@ def _run_guarded_merge_reconciliation(
                 "reason": f"merge_gate_{type(exc).__name__}",
                 **({"reason_code": safe_code} if safe_code else {}),
             })
+    decisions.append({"status": "github_request_governor", "metrics": governor.snapshot()})
     return decisions
 
 
