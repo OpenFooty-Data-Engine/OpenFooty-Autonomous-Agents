@@ -110,13 +110,27 @@ The JavaScript port must not be considered ready until tests prove all of the fo
 
 **Stage F — owner-authorized cutover:** only after all stages pass, deploy the Worker/Workflow, configure least-privilege secrets, implement an observable shadow-run registry (tick ID, expected/observed execution, drift and duplicate suppression), shadow-compare the clock, and request explicit owner authorization to activate. The shadow registry and comparison instrumentation do not exist yet; this is a future acceptance requirement, not a current capability. Do not modify the existing scheduled workflows before that authorization.
 
+## Stage C0 — Worker-to-ledger shadow read
+
+The first integration slice now exists on the `clock-worker-ledger-shadow` branch:
+
+- In `CLOCK_MODE=shadow`, the Durable Object can optionally read the central task ledger using `CLOCK_LEDGER_READ_TOKEN`.
+- The token is intended to be a dedicated, least-privilege **Contents: read-only** credential. It is not the Python ledger writer, publisher, auditor, or merge credential.
+- The JavaScript ledger adapter has an explicit `readOnly` mode. Its `save()` method rejects before any network request.
+- The observer validates the complete ledger snapshot, applies the fixed sandbox task/path policy, and records a read-only readiness snapshot. It does not claim tasks, renew leases, increment attempts, write to the GitHub ledger, or call an executor.
+- The public health response exposes aggregate counts and status only; selected task IDs remain in Durable Object storage and are not returned by the health endpoint.
+- If the read token is absent, the observation is `not_configured`; API or schema failures are recorded as fixed error codes. No failure falls through to dispatch.
+- CI covers the observer and the adapter's no-write guarantee. This branch is not merged or deployed, and no Cloudflare secret has been configured.
+
+This is deliberately **not** the Workflow binding. It proves that the clock can observe the durable task ledger without becoming a writer or executor. The next step is to test the Worker-to-ledger read in a controlled shadow environment, then design Workflow instance IDs, duplicate handling, idempotent steps, and durable retry/sleep semantics separately.
+
 ## Current conclusion
 
 - **Feasible at $0:** durable clock, API orchestration, model calls within verified free quotas, GitHub PR creation, and durable polling/retries, subject to published Cloudflare/Gemini/GitHub quotas.
 - **Not feasible on Cloudflare Free alone:** running the existing Docker-based isolated test executor.
 - **Viable alternative:** let GitHub PR CI run the sandbox's trusted tests while Cloudflare orchestrates the lifecycle, after proving CI isolation and exact-head evidence. This still uses GitHub Actions for test execution, but removes GitHub Actions as the scheduler/coordinator.
-- **Implemented but isolated:** JavaScript version-1 durable task ledger/CAS adapter with concurrency and recovery tests. It is not imported by the Worker.
-- **Not yet implemented:** Worker-to-ledger integration, Workflow binding, Live function-call adapter, Cloudflare deployment, secrets, shadow-run instrumentation, and end-to-end acceptance.
+- **Implemented and merged:** JavaScript version-1 durable task ledger/CAS adapter, sandbox policy/scheduler, patch-proposal manifest binding, and concurrency/recovery tests (PR #386). The adapter is now imported by the Worker only on the separate, unmerged shadow-read branch described above.
+- **Not yet implemented:** Cloudflare Workflow binding, Live function-call adapter, Cloudflare deployment, configured secrets, production shadow-run comparison registry, and end-to-end acceptance. Worker-to-ledger shadow reading exists only as an unmerged prototype.
 - **No production settings changed:** existing scheduled workflows and dispatch flags were not touched; the deferred scheduled run was not inspected.
 
 
@@ -136,6 +150,6 @@ This is a strong fit for the proposed test-runner role. It is still a check resu
 ## Follow-up hardening and prototype status
 
 - The sandbox CI action references were pinned to the resolved immutable upstream commit SHAs in a separate sandbox PR: [OpenFooty-Agent-Sandbox PR #4](https://github.com/OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox/pull/4). Its `sandbox-tests` job passed on head `b5f664432fc05caf8b1771341cfdd2aa845ecadc`; the PR remains open pending review/merge.
-- The control-plane prototype now contains pure JavaScript policy/evidence and sandbox scheduler modules under `clock/coordinator/`. Its tests are part of the control-plane PR CI. These functions do not yet call GitHub, Gemini, or the Durable Object.
+- The control-plane prototype now contains pure JavaScript policy/evidence and sandbox scheduler modules under `clock/coordinator/`. PR #386 merged these into `main`. The new shadow observer reads a supplied ledger snapshot but does not call Gemini or execute tasks.
 - The prototype deliberately hard-codes the sandbox repository and the one allowed test path. The scheduler port does not yet implement the durable ledger, claim persistence, repository reads, patch application, PR publication, review, merge, or provider quota governor.
-- This remains an isolated prototype on the PR branch. It is not deployed and has no production credentials or dispatch capability.
+- The Worker-to-ledger integration remains an isolated prototype on `clock-worker-ledger-shadow`. It is not deployed and has no configured ledger secret, Workflow binding, or production dispatch capability.
