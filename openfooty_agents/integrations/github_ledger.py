@@ -8,6 +8,7 @@ reload and revalidate leases, task state and path locks before bounded retries.
 from __future__ import annotations
 
 import base64
+import binascii
 from dataclasses import dataclass
 import json
 import os
@@ -216,7 +217,7 @@ class GitHubContentsLedgerStore:
         try:
             raw = base64.b64decode(payload["content"], validate=False).decode("utf-8")
             document = json.loads(raw)
-        except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError, binascii.Error):
             raise LedgerStoreError("Auxiliary state document failed structural validation") from None
         blob_sha = payload.get("sha")
         if not isinstance(document, dict) or not isinstance(blob_sha, str) or not blob_sha:
