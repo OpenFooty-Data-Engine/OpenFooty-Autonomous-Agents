@@ -12,6 +12,9 @@ import tarfile
 import tempfile
 from typing import Any
 
+MAX_LAYER_UNCOMPRESSED_BYTES = 512_000_000
+MAX_TOTAL_UNCOMPRESSED_BYTES = 1_000_000_000
+
 
 def _digest_bytes(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
@@ -110,6 +113,7 @@ def convert(oci_archive: pathlib.Path, docker_archive: pathlib.Path, repo_tag: s
         docker_layers = []
         chain_ids = []
         previous_chain = None
+        total_uncompressed_bytes = 0
         with tempfile.TemporaryDirectory(prefix="opencode-oci-convert-") as temporary:
             temp = pathlib.Path(temporary)
             for index, (descriptor, diff_id) in enumerate(zip(layers, diff_ids)):
@@ -140,6 +144,9 @@ def convert(oci_archive: pathlib.Path, docker_archive: pathlib.Path, repo_tag: s
                         if not chunk:
                             break
                         byte_count += len(chunk)
+                        total_uncompressed_bytes += len(chunk)
+                        if byte_count > MAX_LAYER_UNCOMPRESSED_BYTES or total_uncompressed_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES:
+                            raise ValueError("oci_uncompressed_layer_size_limit_exceeded")
                         digest.update(chunk)
                         target.write(chunk)
                 if _digest_bytes_from_hex(digest.hexdigest()) != diff_id:
@@ -182,7 +189,7 @@ def convert(oci_archive: pathlib.Path, docker_archive: pathlib.Path, repo_tag: s
             "repo_tag": repo_tag,
             "config_digest": "sha256:" + config_digest,
             "layer_count": len(layers),
-            "uncompressed_layer_bytes": sum(path.stat().st_size for path in temp.glob("layer-*.tar")),
+            "uncompressed_layer_bytes": total_uncompressed_bytes,
         }
 
 
