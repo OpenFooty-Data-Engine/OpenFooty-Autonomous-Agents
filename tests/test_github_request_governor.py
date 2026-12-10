@@ -1,0 +1,56 @@
+import unittest
+
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
+
+
+class GitHubRequestGovernorTests(unittest.TestCase):
+    def test_cache_is_identity_scoped_and_fresh_reads_bypass_it(self):
+        governor = GitHubRequestGovernor()
+        governor.store("publisher-a", "/pull/1", {"state": "open"}, {"ETag": "one"})
+        self.assertEqual(governor.lookup("publisher-a", "/pull/1")[0], True)
+        self.assertEqual(governor.lookup("publisher-b", "/pull/1"), (False, None))
+        self.assertEqual(governor.lookup("publisher-a", "/pull/1", fresh=True), (False, None))
+        self.assertEqual(governor.snapshot()["cached_reads"], 1)
+
+    def test_mutation_invalidation_clears_all_cached_identities(self):
+        governor = GitHubRequestGovernor()
+        governor.store("publisher-a", "/pull/1", {}, {})
+        governor.store("merge", "/pull/1", {}, {})
+        governor.invalidate()
+        self.assertEqual(governor.snapshot()["cache_entries"], 0)
+        self.assertEqual(governor.snapshot()["cache_invalidations"], 1)
+
+    def test_request_budget_is_shared_and_fails_closed(self):
+        governor = GitHubRequestGovernor(max_requests=2)
+        governor.reserve("publisher")
+        governor.reserve("merge")
+        with self.assertRaisesRegex(RuntimeError, "request_budget_exhausted"):
+            governor.reserve("auditor")
+        self.assertEqual(governor.snapshot()["requests"], 2)
+        self.assertEqual(governor.snapshot()["budget_exhaustions"], 1)
+
+    def test_rate_limit_cooldown_is_scoped_to_identity_and_reset_aware(self):
+        now = [1000.0]
+        governor = GitHubRequestGovernor(clock=lambda: now[0])
+        delay = governor.record_rate_limit("primary", {
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": "1120",
+        })
+        self.assertEqual(delay, 120.0)
+        with self.assertRaisesRegex(RuntimeError, "cooldown_active"):
+            governor.reserve("primary")
+        governor.reserve("secondary")
+        now[0] = 1121.0
+        governor.reserve("primary")
+        self.assertEqual(governor.snapshot()["rate_limit_events"], 1)
+
+    def test_retry_after_is_honoured_and_bounded(self):
+        now = [1000.0]
+        governor = GitHubRequestGovernor(clock=lambda: now[0])
+        self.assertEqual(governor.record_rate_limit("primary", {"Retry-After": "999999"}), 21600.0)
+        with self.assertRaisesRegex(RuntimeError, "cooldown_active"):
+            governor.reserve("primary")
+
+
+if __name__ == "__main__":
+    unittest.main()
