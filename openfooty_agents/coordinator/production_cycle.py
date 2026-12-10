@@ -869,7 +869,7 @@ def _register_external_review_candidates(
                     if not isinstance(head, str) or len(head) != 40:
                         continue
                     if is_merged:
-                        head_commit = api.get(f"{prefix}/commits/{head}").get("commit", {})
+                        head_commit = api.get(f"{prefix}/commits/{head}")
                         parents = head_commit.get("parents", [])
                         if (not isinstance(parents, list) or len(parents) != 1
                             or not isinstance(parents[0], dict)):
