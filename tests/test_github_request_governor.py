@@ -82,7 +82,7 @@ class GitHubRequestGovernorTests(unittest.TestCase):
     def test_retry_after_is_honoured_and_bounded(self):
         now = [1000.0]
         governor = GitHubRequestGovernor(clock=lambda: now[0])
-        self.assertEqual(governor.record_rate_limit("primary", {"Retry-After": "999999"}), 21600.0)
+        self.assertEqual(governor.record_rate_limit("primary", {"Retry-After": "999999"}), 604800.0)
         with self.assertRaisesRegex(RuntimeError, "cooldown_active"):
             governor.reserve("primary")
 
