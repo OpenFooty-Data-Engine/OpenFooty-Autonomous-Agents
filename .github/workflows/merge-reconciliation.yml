@@ -2,11 +2,10 @@ name: Automatic PR review and guarded merge reconciliation
 
 on:
   workflow_dispatch:
-  # Wake immediately for every new/updated/reopened PR in this repository.
-  # This workflow checks out trusted main-branch code only; it never executes PR code.
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-  # Periodic inventory is the recovery path for missed/approval-gated events.
+  # GitHub repeatedly creates zero-job startup_failure runs for this workflow
+  # on pull_request events in this repository. The scheduled full inventory is
+  # therefore the reliable dispatcher; it discovers every open PR, not only
+  # the PR that caused a workflow event.
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_run:
