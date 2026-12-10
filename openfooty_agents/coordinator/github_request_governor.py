@@ -57,7 +57,7 @@ class GitHubRequestGovernor:
         self._role_requests: dict[str, int] = {}
         self._role_limits = {
             "publisher_primary": max(1, int(max_requests * 0.50)),
-            "publisher_secondary": max(1, int(max_requests * 0.35)),
+            "publisher_secondary": max(1, int(max_requests * 0.60)),
             "auditor": max(1, int(max_requests * 0.30)),
             "merge": max(1, int(max_requests * 0.25)),
             "ledger": max(1, int(max_requests * 0.20)),
