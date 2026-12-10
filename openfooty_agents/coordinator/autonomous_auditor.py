@@ -284,7 +284,7 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
 
         live_prompt = (
             prompt
-            + "\\n\\nReturn only a JSON object with exactly these keys: "
+            + "\n\nReturn only a JSON object with exactly these keys: "
             + "decision, summary, findings. decision must be approve or request_changes. "
             + "Each finding must contain severity, path, line, detail. "
             + "Use no markdown fences or commentary."
