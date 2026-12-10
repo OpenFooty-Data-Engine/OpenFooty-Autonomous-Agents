@@ -59,7 +59,7 @@ class GitHubRequestGovernor:
         deadline = self._cooldowns.get(identity, 0.0)
         if now < deadline:
             self._metrics["cooldown_deferrals"] += 1
-            raise RuntimeError("github_api_rate_limit_cooldown_active")
+            raise RuntimeError("github_api_rate_limited_cooldown_active")
         if self._requests >= self.max_requests:
             self._metrics["budget_exhaustions"] += 1
             raise RuntimeError("github_api_request_budget_exhausted")
