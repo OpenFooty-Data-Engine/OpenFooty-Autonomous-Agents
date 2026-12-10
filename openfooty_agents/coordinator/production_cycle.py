@@ -1855,7 +1855,7 @@ def main(argv: list[str] | None = None) -> int:
                 owner=owner, now=datetime.now(timezone.utc),
                 lease_seconds=1800, heartbeat_interval_seconds=300,
                 repair_only=review_repairs_only,
-                review_repositories=(tuple(sorted(runtime_policy["repositories"])) if review_repairs_only else None),
+                review_repositories=tuple(sorted(runtime_policy["repositories"])),
                 execution_repositories=(SANDBOX_PROFILE.repository,),
             )
             # Repair-only cycles must not intake, audit, or merge unrelated PRs.
