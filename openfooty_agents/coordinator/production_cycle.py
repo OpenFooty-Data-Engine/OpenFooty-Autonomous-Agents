@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 from typing import Any
 
-from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
     resolve_scoped_path,
@@ -124,6 +124,8 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
         raise RuntimeConfigurationError("At least one target repository policy is required")
     if set(repositories) - ALLOWED_REPOSITORIES:
         raise RuntimeConfigurationError("Runtime policy includes an unapproved repository")
+    if set(repositories) & REVIEW_ONLY_REPOSITORIES:
+        raise RuntimeConfigurationError("Runtime policy assigns an execution profile to a review-only repository")
     for repository, policy in repositories.items():
         if not isinstance(policy, dict) or set(policy) - {
             "required_checks", "trusted_test_commands", "command_timeout_seconds",
@@ -1265,7 +1267,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         try:
             policy = load_runtime_policy(policy_raw)
-            repositories = tuple(sorted(policy["repositories"]))
+            # Review-only repositories are deliberately separate from execution
+            # profiles. Their evidence can settle existing review ledger records,
+            # but they cannot be dispatched or included in repair execution.
+            repositories = tuple(sorted(set(policy["repositories"]) | REVIEW_ONLY_REPOSITORIES))
             store = GitHubContentsLedgerStore(token=ledger_token)
             evidence_reader = GitHubCompletionEvidenceReader(read_token)
             result = reconcile_review_once(store, evidence_reader, repositories=repositories)

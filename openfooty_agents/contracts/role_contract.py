@@ -82,6 +82,12 @@ ALLOWED_REPOSITORIES = frozenset({
     # Review-only intake scope; no executor access profile is defined for this repo.
     "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
 })
+
+# Repositories in this set may be inspected for exact-head review evidence only.
+# They must never receive a runtime execution profile or enter repair dispatch.
+REVIEW_ONLY_REPOSITORIES = frozenset({
+    "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
+})
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
 

@@ -157,7 +157,8 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     ):
         latest_checks.setdefault(item.get("name", ""), item)
     checks = tuple(MergeCheck(item.get("name", ""), item.get("head_sha", ""),
-                              item.get("status", ""), item.get("conclusion") or "")
+                              item.get("status", ""), item.get("conclusion") or "",
+                              item.get("completed_at") or "")
                    for item in latest_checks.values())
     check_inventory_complete = (
         isinstance(raw_checks, list)
