@@ -48,6 +48,15 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         self.assertEqual(snapshot["identity_reserves_remaining"]["merge"], 0)
         self.assertEqual(snapshot["identity_reserves_remaining"]["ledger"], 0)
 
+    def test_rate_limited_primary_releases_its_reserve_to_secondary_publisher(self):
+        governor = GitHubRequestGovernor(max_requests=10)
+        governor.record_rate_limit("jacksonader003-ship-it", {"Retry-After": "90"})
+        for _ in range(6):
+            governor.reserve("Cyber-Ghorst")
+        with self.assertRaisesRegex(RuntimeError, "reserved_for_other_identities"):
+            governor.reserve("Cyber-Ghorst")
+        self.assertEqual(governor.snapshot()["identity_role_requests"]["publisher_secondary"], 6)
+
     def test_rate_limit_cooldown_is_scoped_to_identity_and_reset_aware(self):
         now = [1000.0]
         governor = GitHubRequestGovernor(clock=lambda: now[0])
