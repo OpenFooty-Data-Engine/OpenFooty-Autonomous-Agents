@@ -1,0 +1,121 @@
+"""Per-cycle GitHub API request budget, safe read cache, and cooldowns.
+
+The governor is shared by the reconciliation's read, audit, publisher, and
+merge clients. Cache lifetime is one coordinator cycle; any mutation clears
+all cached reads. Cooldowns are identity-scoped so a verified secondary
+publisher can still be used when the primary account is rate-limited.
+"""
+from __future__ import annotations
+
+from collections import OrderedDict
+from email.utils import parsedate_to_datetime
+from datetime import timezone
+import time
+from typing import Any
+
+
+class GitHubRequestGovernor:
+    """Bound requests and cache only successful GET responses for one cycle."""
+
+    def __init__(
+        self,
+        *,
+        max_requests: int = 180,
+        max_cache_entries: int = 128,
+        clock=time.time,
+    ) -> None:
+        if isinstance(max_requests, bool) or not isinstance(max_requests, int) or max_requests < 1:
+            raise ValueError("max_requests must be a positive integer")
+        if isinstance(max_cache_entries, bool) or not isinstance(max_cache_entries, int) or max_cache_entries < 1:
+            raise ValueError("max_cache_entries must be a positive integer")
+        self.max_requests = max_requests
+        self.max_cache_entries = max_cache_entries
+        self._clock = clock
+        self._requests = 0
+        self._cache: OrderedDict[tuple[str, str], tuple[Any, dict[str, str]]] = OrderedDict()
+        self._cooldowns: dict[str, float] = {}
+        self._metrics = {
+            "requests": 0,
+            "cached_reads": 0,
+            "cache_invalidations": 0,
+            "budget_exhaustions": 0,
+            "cooldown_deferrals": 0,
+            "rate_limit_events": 0,
+        }
+
+    def lookup(self, identity: str, url: str, *, fresh: bool = False):
+        if fresh:
+            return False, None
+        key = (identity, url)
+        if key not in self._cache:
+            return False, None
+        value = self._cache.pop(key)
+        self._cache[key] = value
+        self._metrics["cached_reads"] += 1
+        return True, value
+
+    def reserve(self, identity: str) -> None:
+        now = self._clock()
+        deadline = self._cooldowns.get(identity, 0.0)
+        if now < deadline:
+            self._metrics["cooldown_deferrals"] += 1
+            raise RuntimeError("github_api_rate_limit_cooldown_active")
+        if self._requests >= self.max_requests:
+            self._metrics["budget_exhaustions"] += 1
+            raise RuntimeError("github_api_request_budget_exhausted")
+        self._requests += 1
+        self._metrics["requests"] += 1
+
+    def store(self, identity: str, url: str, payload: Any, headers: Any) -> None:
+        key = (identity, url)
+        safe_headers = {
+            name: str(headers.get(name, ""))
+            for name in ("Link", "ETag", "Last-Modified", "X-RateLimit-Remaining", "X-RateLimit-Reset")
+            if headers.get(name) is not None
+        }
+        self._cache[key] = (payload, safe_headers)
+        self._cache.move_to_end(key)
+        while len(self._cache) > self.max_cache_entries:
+            self._cache.popitem(last=False)
+
+    def invalidate(self) -> None:
+        if self._cache:
+            self._cache.clear()
+            self._metrics["cache_invalidations"] += 1
+
+    def record_rate_limit(self, identity: str, headers: Any) -> float:
+        """Record Retry-After/reset as an identity-local cooldown; never sleep."""
+        delay = None
+        retry_after = headers.get("Retry-After") if headers is not None else None
+        if retry_after:
+            try:
+                delay = max(0.0, float(retry_after))
+            except (TypeError, ValueError):
+                try:
+                    retry_at = parsedate_to_datetime(str(retry_after))
+                    if retry_at.tzinfo is None:
+                        retry_at = retry_at.replace(tzinfo=timezone.utc)
+                    delay = max(0.0, retry_at.timestamp() - self._clock())
+                except (TypeError, ValueError, OverflowError):
+                    delay = None
+        remaining = str(headers.get("X-RateLimit-Remaining", "")).strip() if headers is not None else ""
+        reset = str(headers.get("X-RateLimit-Reset", "")).strip() if headers is not None else ""
+        if delay is None and remaining == "0" and reset.isdigit():
+            delay = max(0.0, float(reset) - self._clock())
+        if delay is None:
+            delay = 60.0
+        delay = min(delay, 21600.0)
+        self._cooldowns[identity] = max(self._cooldowns.get(identity, 0.0), self._clock() + delay)
+        self._metrics["rate_limit_events"] += 1
+        return delay
+
+    def snapshot(self) -> dict[str, int]:
+        return {
+            **self._metrics,
+            "request_budget": self.max_requests,
+            "requests_remaining_in_budget": max(0, self.max_requests - self._requests),
+            "cache_entries": len(self._cache),
+            "active_identity_cooldowns": sum(
+                1 for deadline in self._cooldowns.values() if deadline > self._clock()
+            ),
+        }
