@@ -56,7 +56,6 @@ class GitHubAPI:
                 reason = "ip_allowlist_blocked"
             elif (
                 exc.code == 429 or "rate limit" in message
-                or headers.get("Retry-After")
                 or str(headers.get("X-RateLimit-Remaining", "")).strip() == "0"
             ):
                 reason = "rate_limited"
