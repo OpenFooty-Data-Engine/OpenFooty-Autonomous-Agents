@@ -12,7 +12,7 @@ from openfooty_agents.coordinator.production_cycle import (
     select_sandbox_settled_tasks,
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
-    _append_external_review_candidate,
+    _append_external_review_candidate, _safe_reconciliation_exception_reason,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -981,6 +981,30 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
         self.assertIn("ledger_read_and_runtime_policy_required", output.getvalue())
         reconcile.assert_not_called()
 
+
+
+class SafeReconciliationDiagnosticTests(unittest.TestCase):
+    def test_preserves_only_allowlisted_github_api_reason_codes(self):
+        self.assertEqual(
+            _safe_reconciliation_exception_reason(
+                RuntimeError("github_api_http_403_resource_not_accessible;accepted_permissions=pull_requests=write")
+            ),
+            "github_api_http_403_resource_not_accessible",
+        )
+        self.assertEqual(
+            _safe_reconciliation_exception_reason(RuntimeError("github_api_transport_error")),
+            "github_api_transport_error",
+        )
+
+    def test_never_exposes_arbitrary_runtime_or_value_error_messages(self):
+        self.assertEqual(
+            _safe_reconciliation_exception_reason(RuntimeError("token=secret raw body")),
+            "",
+        )
+        self.assertEqual(
+            _safe_reconciliation_exception_reason(ValueError("sensitive provider payload")),
+            "",
+        )
 
 
 class ExternalReviewLedgerGenerationTests(unittest.TestCase):
