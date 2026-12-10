@@ -3,10 +3,10 @@ import unittest
 
 
 class ReconciliationTriggerPolicyTests(unittest.TestCase):
-    def test_review_dispatch_covers_open_updated_reopened_and_ready_prs(self):
+    def test_review_dispatch_uses_full_scheduled_inventory_not_startup_failing_pr_hooks(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
-        self.assertIn("pull_request:", workflow)
-        self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", workflow)
+        self.assertNotIn("pull_request:", workflow)
+        self.assertIn("full inventory is the reliable dispatcher", workflow)
         self.assertIn('workflows: ["Network-Restricted Offline Runtime Acceptance"]', workflow)
         self.assertIn("ref: main", workflow)
         self.assertIn("persist-credentials: false", workflow)
