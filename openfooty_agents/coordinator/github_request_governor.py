@@ -54,6 +54,14 @@ class GitHubRequestGovernor:
         }
         self._identity_requests: dict[str, int] = {}
         self._role_requests: dict[str, int] = {}
+        self._role_limits = {
+            "publisher_primary": max(1, int(max_requests * 0.50)),
+            "publisher_secondary": max(1, int(max_requests * 0.35)),
+            "auditor": max(1, int(max_requests * 0.30)),
+            "merge": max(1, int(max_requests * 0.25)),
+            "ledger": max(1, int(max_requests * 0.20)),
+            "other": max(1, int(max_requests * 0.15)),
+        }
         self._identity_reserves = {
             "publisher_primary": int(max_requests * 0.20),
             "publisher_secondary": int(max_requests * 0.10),
@@ -97,6 +105,11 @@ class GitHubRequestGovernor:
             self._metrics["budget_exhaustions"] += 1
             raise RuntimeError("github_api_request_budget_exhausted")
         role = self._budget_role(identity)
+        identity_limit = self._role_limits.get(role, self._role_limits["other"])
+        if self._identity_requests.get(identity, 0) >= identity_limit:
+            self._metrics["budget_exhaustions"] += 1
+            self._metrics["identity_budget_deferrals"] += 1
+            raise RuntimeError("github_api_identity_request_budget_exhausted")
         protected_for_others = sum(
             max(0, reserve - self._role_requests.get(other_role, 0))
             for other_role, reserve in self._identity_reserves.items()
@@ -233,6 +246,7 @@ class GitHubRequestGovernor:
             "cache_entries": len(self._cache),
             "identity_requests": dict(sorted(self._identity_requests.items())),
             "identity_role_requests": dict(sorted(self._role_requests.items())),
+            "identity_role_limits": dict(sorted(self._role_limits.items())),
             "identity_reserves": dict(sorted(self._identity_reserves.items())),
             "identity_reserves_remaining": {
                 role: max(0, reserve - self._role_requests.get(role, 0))
