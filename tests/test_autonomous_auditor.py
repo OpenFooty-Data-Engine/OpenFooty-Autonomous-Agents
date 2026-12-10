@@ -228,5 +228,34 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertNotIn("private", str(caught.exception))
 
 
+    def test_high_risk_fails_closed_when_second_provider_is_unavailable(self):
+        read_api = FakeAPI(
+            login="merge-actor",
+            files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\\n-old\\n+new"}],
+        )
+        reviewer_api = FakeAPI()
+        clean = {"decision": "approve", "summary": "No defects", "findings": []}
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[
+                ("cf-model", clean),
+                ProviderError("gemini", FailureKind.PERMISSION, 403),
+            ],
+        ) as model:
+            with self.assertRaisesRegex(
+                ValueError, "^auditor_provider_unavailable_gemini_permission_403$"
+            ):
+                audit_and_submit_review(
+                    read_api, reviewer_api, "owner/repo", 7, policy(),
+                    expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                    publisher_logins=("Cyber-Ghorst",),
+                )
+        self.assertEqual(model.call_count, 2)
+        self.assertEqual(reviewer_api.calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()
