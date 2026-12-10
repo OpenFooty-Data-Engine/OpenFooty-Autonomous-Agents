@@ -32,7 +32,7 @@ class PublisherIdentityWorkflowTests(unittest.TestCase):
         self.assertIn("rate_limit_remaining=", runtime)
         self.assertIn("retry_after_seconds=", runtime)
         self.assertIn("github_sso_header_present", runtime)
-        self.assertNotIn("exc.read().decode", runtime)
+        self.assertIn("raise RuntimeError(detail) from None", runtime)
 
     def test_only_explicit_rate_limit_failure_can_activate_secondary(self):
         runtime = Path("openfooty_agents/coordinator/github_merge_runtime.py").read_text()
