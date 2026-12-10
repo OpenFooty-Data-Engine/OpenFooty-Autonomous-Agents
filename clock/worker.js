@@ -63,6 +63,9 @@ export class RepositoryClock extends DurableObject {
       return json({ ok: false, error: "invalid_tick_event" }, 400);
     }
     const scheduledTime = event?.scheduledTime;
+    if (!Number.isSafeInteger(scheduledTime) || scheduledTime <= 0) {
+      return json({ ok: false, error: "invalid_scheduled_time" }, 400);
+    }
     const now = Date.now();
     const intervalMs = Number(this.env.CLOCK_INTERVAL_MS || DEFAULT_INTERVAL_MS);
     const leaseMs = Number(this.env.CLOCK_LEASE_MS || DEFAULT_LEASE_MS);
