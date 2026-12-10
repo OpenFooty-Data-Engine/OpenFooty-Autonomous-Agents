@@ -858,7 +858,9 @@ def _register_external_review_candidates(
                     if pr.get("draft") is True or (pr.get("base") or {}).get("ref") != "main":
                         continue
                     if include_merged:
-                        if not (is_open or is_merged):
+                        # The review-only reconciler repairs only already-recorded
+                        # merged-PR history; it must not become a broad PR intake job.
+                        if not is_merged:
                             continue
                     elif not is_open:
                         continue
@@ -913,6 +915,31 @@ def _register_external_review_candidates(
                                 })
                             continue
                     existing = store.load().snapshot
+                    if include_merged:
+                        has_blocked_history = False
+                        for prior in existing.tasks:
+                            if (
+                                prior.repository != repository
+                                or prior.status not in (TaskStatus.BLOCKED, TaskStatus.FAILED)
+                                or not prior.checkpoint
+                            ):
+                                continue
+                            try:
+                                prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
+                            except ValueError:
+                                continue
+                            if (
+                                prior_checkpoint.repository == repository
+                                and prior_checkpoint.pull_request == number
+                            ):
+                                has_blocked_history = True
+                                break
+                        if not has_blocked_history:
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "no_blocked_history_to_reconcile",
+                            })
+                            continue
                     matching = []
                     for task in existing.tasks:
                         if task.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) and task.checkpoint:
