@@ -132,7 +132,7 @@ jobs:
           sha256sum "${RUNNER_TEMP}/opencode-artifact/opencode-v2.5.1.oci.tar" > "${RUNNER_TEMP}/opencode-artifact/SHA256SUMS"
 
       - name: Upload OCI image, SBOM/provenance attestations, and build record
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opencode-v2.5.1-disposable-evaluation-image
           path: ${{ runner.temp }}/opencode-artifact/
