@@ -1298,7 +1298,7 @@ def _persist_github_cooldown_state(state_store, governor) -> str:
                     and isinstance(deadline, (int, float)) and not isinstance(deadline, bool)
                     and deadline > now
                 ):
-                    merged[identity.strip()] = float(deadline)
+                    merged[identity.strip()] = min(float(deadline), now + 604800.0)
         for identity, deadline in governor.cooldown_snapshot().items():
             merged[identity] = max(merged.get(identity, 0.0), float(deadline))
         return merged
