@@ -512,7 +512,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertIs(audit.call_args.args[1], auditor_api)
         self.assertIs(gate.call_args.args[0], merge_api)
         self.assertIs(gate.call_args.kwargs["evidence_api"], publisher_api)
-        self.assertIs(gate.call_args.kwargs["merge_fallback_api"], publisher_api)
+        self.assertNotIn("merge_fallback_api", gate.call_args.kwargs)
 
     def test_closed_or_merged_pull_requests_are_skipped_before_review_or_merge(self):
         from types import SimpleNamespace
