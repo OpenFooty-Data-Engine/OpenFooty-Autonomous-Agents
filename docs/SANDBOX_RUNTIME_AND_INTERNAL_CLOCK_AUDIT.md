@@ -109,6 +109,19 @@ Do not use a paid Cloudflare Container or any other paid compute service unless 
 5. **Shadow mode:** compare clock ticks against the existing schedule without dispatching tasks; verify no missed/duplicate ticks and no scope expansion.
 6. **Owner-approved cutover:** only after the clock and execution acceptance tests pass, switch the scheduler. Keep the old workflow available as an explicitly manual emergency path; do not run two active schedulers against the same queue.
 
+## Clock implementation status
+
+The first clock component is now present under `clock/`:
+
+- `state.js` implements deterministic five-minute UTC slots, unique tick IDs, duplicate suppression, active leases, expired-lease recovery, missed-slot accounting, and bounded exponential retry.
+- `worker.js` is the Cloudflare Worker/Durable Object adapter. It persists clock state in the SQLite-backed Durable Object and exposes a read-only `GET /health` endpoint.
+- `wrangler.toml` configures a five-minute Cron Trigger and a SQLite-backed Durable Object migration.
+- `state.test.js` covers idempotency, concurrency, retries, lease recovery, blocked state, missed slots, and stale settlement. The repository test workflow runs these tests with Node.
+
+The Worker defaults to `CLOCK_MODE=shadow`. In shadow mode it records ticks but dispatches no work. Dispatch mode requires both an HTTPS `CLOCK_EXECUTOR_URL` and `CLOCK_DISPATCH_SECRET`; it sends a fixed sandbox-only payload signed with HMAC-SHA256. It never calls GitHub `workflow_dispatch`.
+
+**This is a source implementation, not a deployed clock.** No Cloudflare deployment, account binding, secret configuration, or executor endpoint has been performed. The current Python/Docker executor still has no independent host.
+
 ## Current decision
 
-Proceed with the clock core and Cloudflare Free clock adapter as a separate, testable component. Do not activate unattended dispatch, alter the existing scheduled workflows, purchase compute, or broaden repository scope as part of this work. The system is not runner-independent until the execution-plane acceptance test also passes.
+Proceed with local/CI validation of the clock core and adapter. Keep it in shadow mode until the Worker deployment and independent executor have both been acceptance-tested. Do not alter the existing scheduled workflows, purchase compute, or broaden repository scope. The system is not runner-independent until the execution-plane acceptance test also passes.
