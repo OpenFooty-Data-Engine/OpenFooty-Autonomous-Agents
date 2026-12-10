@@ -513,7 +513,7 @@ export class GitHubContentsLedgerStore {
     this.path = path;
     if (typeof readOnly !== "boolean") throw new TypeError("Ledger read-only mode must be boolean");
     this.timeoutMs = timeoutMs;
-    this.readOnly = readOnly;
+    Object.defineProperty(this, "readOnly", { value: readOnly, enumerable: true });
   }
 
   endpoint() {
