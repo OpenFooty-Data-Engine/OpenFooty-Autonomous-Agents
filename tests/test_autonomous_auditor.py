@@ -269,7 +269,7 @@ class GeminiLiveReviewFallbackTests(unittest.TestCase):
             "GEMINI_ZERO_COST_CONFIRMED": "true",
         }), patch(
             "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
-            side_effect=ProviderError("gemini", FailureKind.TRANSIENT, 503),
+            side_effect=ProviderError("gemini", FailureKind.COOLDOWN, retry_after_seconds=60, transient_cooldown=True),
         ), patch(
             "openfooty_agents.providers.live_api.generate_live_text",
             new_callable=AsyncMock, return_value=live_response,
@@ -279,6 +279,18 @@ class GeminiLiveReviewFallbackTests(unittest.TestCase):
         self.assertEqual(review["decision"], "approve")
         self.assertIn("Return only a JSON object", live.await_args.args[0])
         self.assertEqual(live.await_args.kwargs["timeout_seconds"], 60)
+
+    def test_persisted_cooldown_does_not_bypass_to_live_endpoint(self):
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
+            side_effect=ProviderError("gemini", FailureKind.COOLDOWN, retry_after_seconds=3600),
+        ), patch(
+            "openfooty_agents.providers.live_api.generate_live_text",
+            new_callable=AsyncMock,
+        ) as live:
+            with self.assertRaises(ProviderError):
+                _model_review("review this exact diff", "gemini")
+        live.assert_not_awaited()
 
     def test_quota_exhaustion_does_not_bypass_to_live_endpoint(self):
         with patch(
