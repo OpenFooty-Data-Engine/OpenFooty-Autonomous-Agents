@@ -109,6 +109,30 @@ class GitHubRequestGovernor:
         self._metrics["rate_limit_events"] += 1
         return delay
 
+    def load_cooldowns(self, cooldowns: Any) -> None:
+        """Restore future epoch deadlines from the private durable state file."""
+        if not isinstance(cooldowns, dict):
+            return
+        now = self._clock()
+        for identity, deadline in cooldowns.items():
+            if (
+                isinstance(identity, str) and identity.strip()
+                and isinstance(deadline, (int, float)) and not isinstance(deadline, bool)
+                and deadline > now
+            ):
+                self._cooldowns[identity.strip()] = max(
+                    self._cooldowns.get(identity.strip(), 0.0), float(deadline)
+                )
+
+    def cooldown_snapshot(self) -> dict[str, float]:
+        """Return only active, non-secret identity deadlines for persistence."""
+        now = self._clock()
+        return {
+            identity: deadline
+            for identity, deadline in self._cooldowns.items()
+            if deadline > now
+        }
+
     def snapshot(self) -> dict[str, int]:
         return {
             **self._metrics,
