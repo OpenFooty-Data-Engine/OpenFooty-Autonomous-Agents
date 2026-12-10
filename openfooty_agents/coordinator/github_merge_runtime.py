@@ -18,7 +18,7 @@ from openfooty_agents.coordinator.merge_gate import (
 )
 from openfooty_agents.coordinator.review import decode_review_checkpoint
 from openfooty_agents.coordinator.scheduler import TaskStatus
-from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, persist_cooldown_state
 from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
 API = "https://api.github.com"
 GRAPHQL = "https://api.github.com/graphql"
@@ -565,6 +565,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policy", default="config/merge_policy.example.json")
     parser.add_argument("--execute", action="store_true", help="Requires enabled, non-dry-run merge policy")
     args = parser.parse_args(argv)
+    governor = None
+    cooldown_store = None
     try:
         policy = load_policy(args.policy, args.repository)
         ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
@@ -574,22 +576,36 @@ def main(argv: list[str] | None = None) -> int:
         if not ledger_token or not merge_token or not publisher_token:
             raise RuntimeError("Central ledger, dedicated merge, and publisher credentials are required")
         governor = GitHubRequestGovernor()
+        cooldown_store = GitHubContentsLedgerStore(
+            token=ledger_token, path="state/github-api-cooldowns.json",
+            governor=governor, identity_label="ledger",
+        )
+        try:
+            cooldown_document, _ = cooldown_store.load_json_document()
+            governor.load_cooldowns(cooldown_document.get("cooldowns", {}))
+        except Exception:
+            # A later ledger read will fail closed if the ledger itself is unavailable.
+            pass
         evidence_api = PublisherGitHubAPI(
             publisher_token, secondary_publisher_token,
             expected_primary_login=(os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "").strip() or "jacksonader003-ship-it"),
             expected_secondary_login=(os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "").strip() or "Cyber-Ghorst"),
             governor=governor,
         )
-        evidence_api.verify_identity()
+        os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = evidence_api.verify_identity()
         api = GitHubAPI(merge_token, governor=governor, identity_label="merge")
         result = execute_gate(
             api, args.repository, args.pr, policy, args.execute,
             ledger_token=ledger_token, evidence_api=evidence_api,
             review_api=evidence_api,
         )
+        result["github_cooldown_state"] = persist_cooldown_state(cooldown_store, governor)
+        result["github_request_governor"] = governor.snapshot()
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0 if not args.execute or result["merged"] or not result["decision"]["decision"]["should_merge"] else 1
     except Exception as exc:
+        if cooldown_store is not None and governor is not None:
+            persist_cooldown_state(cooldown_store, governor)
         print(f"merge gate failed closed: {type(exc).__name__}", file=sys.stderr)
         return 2
 
