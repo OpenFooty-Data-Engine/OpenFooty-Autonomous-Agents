@@ -15,6 +15,7 @@ from openfooty_agents.integrations.github_ledger import (
     GitHubContentsLedgerStore,
     LedgerConflictError,
     LedgerRateLimitError,
+    LedgerAccessError,
     LedgerStoreError,
 )
 
@@ -72,6 +73,14 @@ class GitHubContentsLedgerStoreTests(unittest.TestCase):
             with self.assertRaises(LedgerRateLimitError) as caught:
                 self.store.load()
         self.assertGreater(caught.exception.retry_after_seconds, 0)
+
+    def test_retry_after_alone_does_not_turn_permission_403_into_rate_limit(self):
+        headers = Message()
+        headers["Retry-After"] = "30"
+        error = HTTPError("https://api.github.com", 403, "forbidden", headers, None)
+        with patch("openfooty_agents.integrations.github_ledger.urlopen", side_effect=error):
+            with self.assertRaises(LedgerAccessError):
+                self.store.load()
 
     def test_422_validation_failure_is_not_retried_as_a_cas_conflict(self):
         headers = Message()
