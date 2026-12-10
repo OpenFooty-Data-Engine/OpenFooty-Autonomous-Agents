@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
 
 permissions:
+  # Verification only: gh attestation verify reads repository/attestation
+  # metadata. It does not write repository contents or attestation records.
   contents: read
   attestations: read
 
@@ -40,6 +42,8 @@ jobs:
         run: |
           set -euo pipefail
           archive="${RUNNER_TEMP}/opencode-linux-x64.tar.gz"
+          # --format json writes to this runner-local temporary file only.
+          # No repository contents write permission is needed.
           gh attestation verify "${archive}" \
             --repo anomalyco/opencode \
             --signer-workflow anomalyco/opencode/.github/workflows/release.yml \
