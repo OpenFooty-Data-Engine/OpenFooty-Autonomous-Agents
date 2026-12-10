@@ -77,7 +77,8 @@ jobs:
               message = payload.get("message", "No API error message returned")
           except (OSError, ValueError):
               message = "GitHub returned a non-JSON error response"
-          print(str(message)[:500])
+          message = str(message).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+print(message[:500])
           PY
           )"
             echo "::error::GitHub rejected publisher identity verification (HTTP ${http_status}): ${api_message}"
