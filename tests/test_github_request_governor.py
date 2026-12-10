@@ -121,5 +121,51 @@ class GitHubRequestGovernorTests(unittest.TestCase):
             governor.reserve("primary")
 
 
+
+    def test_one_identity_cannot_consume_capacity_reserved_for_other_roles(self):
+        governor = GitHubRequestGovernor(max_requests=10)
+        for _ in range(5):
+            governor.reserve("jacksonader003-ship-it")
+        with self.assertRaisesRegex(RuntimeError, "identity_request_budget_exhausted"):
+            governor.reserve("jacksonader003-ship-it")
+
+        # Once the primary role reaches its hard cap, its unused reserve is
+        # released and the other roles can still use their protected capacity.
+        governor.reserve("Cyber-Ghorst")
+        governor.reserve("auditor")
+        governor.reserve("merge")
+        governor.reserve("ledger")
+        snapshot = governor.snapshot()
+        self.assertEqual(snapshot["requests"], 9)
+        self.assertEqual(snapshot["identity_budget_deferrals"], 1)
+        self.assertEqual(snapshot["identity_reserves_remaining"]["auditor"], 1)
+        self.assertEqual(snapshot["identity_reserves_remaining"]["merge"], 0)
+        self.assertEqual(snapshot["identity_reserves_remaining"]["ledger"], 0)
+
+    def test_rate_limited_primary_releases_its_reserve_to_secondary(self):
+        governor = GitHubRequestGovernor(max_requests=10)
+        for _ in range(4):
+            governor.reserve("jacksonader003-ship-it")
+        governor.record_rate_limit("jacksonader003-ship-it", {"Retry-After": "90"})
+
+        governor.reserve("Cyber-Ghorst")
+        governor.reserve("Cyber-Ghorst")
+        with self.assertRaisesRegex(RuntimeError, "reserved_for_other_identities"):
+            governor.reserve("Cyber-Ghorst")
+        self.assertEqual(governor.snapshot()["identity_role_requests"]["publisher_secondary"], 2)
+
+    def test_merge_identity_has_its_own_hard_cap(self):
+        governor = GitHubRequestGovernor(max_requests=10)
+        governor.reserve("merge")
+        governor.reserve("merge")
+        with self.assertRaisesRegex(RuntimeError, "identity_request_budget_exhausted"):
+            governor.reserve("merge")
+        governor.reserve("auditor")
+        governor.reserve("ledger")
+        snapshot = governor.snapshot()
+        self.assertEqual(snapshot["identity_requests"]["merge"], 2)
+        self.assertEqual(snapshot["identity_budget_deferrals"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
