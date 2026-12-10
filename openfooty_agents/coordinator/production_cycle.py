@@ -1438,11 +1438,16 @@ def _run_guarded_merge_reconciliation(
             # codes. Preserve only that constrained form so credential/config
             # failures can be repaired without leaking provider or API content.
             detail = str(exc).strip()
-            safe_code = (
-                detail if 1 <= len(detail) <= 80
-                and all(char.islower() or char.isdigit() or char == "_" for char in detail)
-                else ""
-            )
+            if "rate_limited" in detail:
+                safe_code = "publisher_rate_limited"
+            elif detail == "publisher_rate_limit_fallback_unavailable":
+                safe_code = "publisher_rate_limit_fallback_unavailable"
+            else:
+                safe_code = (
+                    detail if 1 <= len(detail) <= 80
+                    and all(char.islower() or char.isdigit() or char == "_" for char in detail)
+                    else ""
+                )
             decisions.append({
                 "task_id": task.task_id,
                 "status": "blocked",
