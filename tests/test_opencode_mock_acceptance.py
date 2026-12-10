@@ -68,6 +68,23 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected_turn_count"):
             _phase(self.payload(3))
 
+    def test_mock_rejects_out_of_order_and_excess_requests(self):
+        state = MockState()
+        status, result, phase = state.response(self.payload(1), self.headers())
+        self.assertEqual(status, 400)
+        self.assertEqual(phase, "rejected")
+        self.assertEqual(result["error"]["message"], "mock_request_sequence_invalid")
+        self.assertEqual(state.request_count, 0)
+
+        for count in range(3):
+            status, _, phase = state.response(self.payload(count), self.headers())
+            self.assertEqual(status, 200)
+        status, result, phase = state.response(self.payload(3), self.headers())
+        self.assertEqual(status, 400)
+        self.assertEqual(phase, "rejected")
+        self.assertEqual(result["error"]["message"], "mock_request_sequence_invalid")
+        self.assertEqual(state.request_count, 3)
+
     def test_tool_call_uses_openai_function_call_shape(self):
         call = _tool_call("edit", {"path": "app.py"}, "call-edit")
         self.assertEqual(call["type"], "function")
