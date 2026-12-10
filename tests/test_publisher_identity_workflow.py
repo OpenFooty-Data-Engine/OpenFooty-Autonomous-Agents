@@ -23,7 +23,7 @@ class PublisherIdentityWorkflowTests(unittest.TestCase):
 
     def test_only_rate_limit_failure_can_activate_secondary_and_other_failures_stop(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
-        self.assertIn('if [[ "$status" == "429" || "$remaining" == "0" || -n "$retry_after" || "$message" == *"rate limit"* ]]', workflow)
+        self.assertIn('if [[ "$status" == "429" || "$remaining" == "0" || "$message" == *"rate limit"* ]]', workflow)
         self.assertIn("Primary publisher failure is not eligible for credential failover", workflow)
         self.assertIn("Request independent reviews and merge eligible PRs", workflow)
         self.assertIn("exit 1", workflow)
