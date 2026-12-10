@@ -66,6 +66,21 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             api.assert_called_once_with("publisher-token")
             api.return_value.get.assert_called_once_with("/user")
 
+    def test_publisher_identity_accepts_verified_secondary_only_after_rate_limit_failover(self):
+        from unittest.mock import patch
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.PublisherGitHubAPI") as api,
+            patch.dict("os.environ", {
+                "OPENFOOTY_EXPECTED_PUBLISHER_LOGIN": "jacksonader003-ship-it",
+                "OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN": "Cyber-Ghorst",
+            }),
+        ):
+            api.return_value.verify_identity.return_value = "Cyber-Ghorst"
+            api.return_value.fallback_used = True
+            login = _configure_publisher_identity("primary-token", "secondary-token")
+            self.assertEqual(login, "Cyber-Ghorst")
+            self.assertEqual(__import__("os").environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"], "Cyber-Ghorst")
+            api.assert_called_once()
     def test_publisher_identity_rejects_mismatch_and_missing_identity(self):
         from unittest.mock import patch
 
