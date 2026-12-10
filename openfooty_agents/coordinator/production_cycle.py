@@ -893,6 +893,7 @@ def _close_pr_when_changes_are_already_on_main(
         or current_pr.get("state") != "open"
         or (current_pr.get("head") or {}).get("sha") != head_sha
         or (current_pr.get("base") or {}).get("ref") != "main"
+        or (current_pr.get("base") or {}).get("sha") != base_sha
     ):
         return None
     closed, _ = api.request(
@@ -1333,6 +1334,36 @@ def _run_guarded_merge_reconciliation(
                     "reason": "pull_request_closed_without_merge",
                 })
                 continue
+
+            live_base_info = live_pr.get("base") or {}
+            if live_base_info.get("ref") == "main":
+                live_main_sha = (
+                    review_api.get(
+                        f"/repos/{checkpoint.repository.split('/', 1)[0]}/"
+                        f"{checkpoint.repository.split('/', 1)[1]}/branches/main"
+                    ).get("commit") or {}
+                ).get("sha", "")
+                if (
+                    isinstance(live_main_sha, str) and len(live_main_sha) == 40
+                    and live_base_info.get("sha") != live_main_sha
+                ):
+                    superseded = _close_pr_when_changes_are_already_on_main(
+                        review_api,
+                        f"/repos/{checkpoint.repository.split('/', 1)[0]}/"
+                        f"{checkpoint.repository.split('/', 1)[1]}",
+                        checkpoint.pull_request,
+                        (live_pr.get("head") or {}).get("sha", ""),
+                        live_base_info.get("sha", ""),
+                        live_main_sha,
+                    )
+                    if superseded is not None:
+                        decisions.append({
+                            "task_id": task.task_id,
+                            "repository": checkpoint.repository,
+                            "pull_request": checkpoint.pull_request,
+                            **superseded,
+                        })
+                        continue
 
             audit_result = None
             if execute and _has_exact_head_auditor_approval(
