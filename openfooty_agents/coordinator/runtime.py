@@ -40,7 +40,13 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
-def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner, *, repair_only: bool = False) -> ReconnaissanceResult:
+def scan_next_ready_task_once(
+    store,
+    scanner: ReconnaissanceScanner,
+    *,
+    repair_only: bool = False,
+    execution_repositories: tuple[str, ...] | None = None,
+) -> ReconnaissanceResult:
     """Scan the highest-priority ready task and persist repo/commit-bound evidence."""
     if not callable(scanner):
         raise TypeError("A repository reconnaissance scanner is required")
@@ -50,9 +56,20 @@ def scan_next_ready_task_once(store, scanner: ReconnaissanceScanner, *, repair_o
         task.task_id for task in snapshot.tasks
         if task.status is TaskStatus.COMPLETED
     }
+    allowed_repositories = None
+    if execution_repositories is not None:
+        if (
+            not isinstance(execution_repositories, tuple)
+            or not execution_repositories
+            or any(not isinstance(repo, str) or not repo.strip() for repo in execution_repositories)
+            or len(execution_repositories) != len(set(execution_repositories))
+        ):
+            raise ValueError("Execution repository scope must be a non-empty tuple of unique repository names")
+        allowed_repositories = frozenset(execution_repositories)
     selection_pool = tuple(
         task for task in snapshot.tasks
         if (task.repair_of is not None) == repair_only
+        and (allowed_repositories is None or task.repository in allowed_repositories)
     )
     ready = select_ready_tasks(
         selection_pool,
@@ -134,6 +151,7 @@ def run_cycle(
     heartbeat_interval_seconds: int | None = None,
     repair_only: bool = False,
     review_repositories: tuple[str, ...] | None = None,
+    execution_repositories: tuple[str, ...] | None = None,
 ) -> RuntimeCycleResult:
     """Reconcile review, scan a ready task, then dispatch at most one task.
 
@@ -146,7 +164,10 @@ def run_cycle(
     one exact snapshot is persisted.
     """
     review_result = reconcile_review_once(store, evidence_reader, repositories=review_repositories)
-    reconnaissance_result = scan_next_ready_task_once(store, reconnaissance, repair_only=repair_only)
+    reconnaissance_result = scan_next_ready_task_once(
+        store, reconnaissance, repair_only=repair_only,
+        execution_repositories=execution_repositories,
+    )
     dispatch_result = dispatch_once(
         store,
         executor,
@@ -156,6 +177,7 @@ def run_cycle(
         clock=clock,
         heartbeat_interval_seconds=heartbeat_interval_seconds,
         repair_only=repair_only,
+        execution_repositories=execution_repositories,
     )
     return RuntimeCycleResult(
         review=review_result,
