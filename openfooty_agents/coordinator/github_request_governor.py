@@ -104,7 +104,7 @@ class GitHubRequestGovernor:
             delay = max(0.0, float(reset) - self._clock())
         if delay is None:
             delay = 60.0
-        delay = min(delay, 21600.0)
+        delay = min(delay, 604800.0)
         self._cooldowns[identity] = max(self._cooldowns.get(identity, 0.0), self._clock() + delay)
         self._metrics["rate_limit_events"] += 1
         return delay
