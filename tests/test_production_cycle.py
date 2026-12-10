@@ -914,10 +914,13 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
                 "OPENFOOTY_RUNTIME_POLICY_JSON": raw_policy,
             }, clear=True),
             patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore") as store,
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as review_api,
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates") as intake,
             patch("openfooty_agents.coordinator.production_cycle.GitHubCompletionEvidenceReader") as reader,
             patch("openfooty_agents.coordinator.production_cycle.reconcile_review_once") as reconcile,
             redirect_stdout(output),
         ):
+            intake.return_value = [{"pull_request": 226, "status": "registered_for_independent_review"}]
             reconcile.return_value.completed_task_ids = ()
             reconcile.return_value.pending_task_ids = ()
             reconcile.return_value.blocked_task_ids = ()
@@ -926,6 +929,10 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         store.assert_called_once_with(token="ledger-token")
+        review_api.assert_called_once_with("read-token")
+        intake.assert_called_once()
+        self.assertTrue(intake.call_args.kwargs["include_merged"])
+        self.assertFalse(intake.call_args.kwargs["allow_branch_update"])
         reader.assert_called_once_with("read-token")
         kwargs = reconcile.call_args.kwargs
         control_plane = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
@@ -933,6 +940,7 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
         self.assertEqual(kwargs["repositories"], expected_scope)
         result = json.loads(output.getvalue())
         self.assertEqual(result["repositories_scanned"], list(expected_scope))
+        self.assertEqual(result["intake"], intake.return_value)
         self.assertEqual(result["repair_tasks_queued"], ["repair-123"])
         self.assertFalse(result["provider_calls_made"])
         self.assertFalse(result["task_execution_started"])
@@ -1133,6 +1141,26 @@ class ExternalReviewLedgerGenerationTests(unittest.TestCase):
         self.assertFalse(changed_again)
         self.assertEqual(first.tasks, (blocked,))
         self.assertEqual(second.tasks, (blocked,))
+
+    def test_same_checkpoint_after_blocked_history_gets_one_fresh_generation(self):
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        blocked = self._task(self._checkpoint("a" * 40, "b" * 40), status=TaskStatus.BLOCKED)
+        candidate = self._task(blocked.checkpoint)
+        first, changed = _append_external_review_candidate(
+            LedgerSnapshot((blocked,)), candidate,
+        )
+        second, changed_again = _append_external_review_candidate(first, candidate)
+
+        self.assertTrue(changed)
+        self.assertFalse(changed_again)
+        self.assertEqual(len(second.tasks), 2)
+        self.assertEqual(second.tasks[0], blocked)
+        self.assertEqual(second.tasks[0].status, TaskStatus.BLOCKED)
+        self.assertNotEqual(second.tasks[1].task_id, blocked.task_id)
+        self.assertEqual(second.tasks[1].checkpoint, blocked.checkpoint)
+        self.assertEqual(second.tasks[1].status, TaskStatus.AWAITING_REVIEW)
 
 
 if __name__ == "__main__":
