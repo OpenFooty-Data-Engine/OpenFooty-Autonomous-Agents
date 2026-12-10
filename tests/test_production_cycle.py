@@ -49,22 +49,34 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         selected = select_sandbox_settled_tasks(tasks, sandbox)
         self.assertEqual([task.task_id for task in selected], ["issue-138"])
 
-    def test_merge_reconciliation_skips_terminal_history_and_prioritizes_live_work(self):
+    def test_merge_reconciliation_filters_merged_history_but_keeps_approved_open_prs(self):
         from types import SimpleNamespace
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
         from openfooty_agents.coordinator.scheduler import TaskStatus
 
-        tasks = (
-            SimpleNamespace(task_id="old-completed", status=TaskStatus.COMPLETED, checkpoint="done", priority=1),
-            SimpleNamespace(task_id="old-pending", status=TaskStatus.AWAITING_REVIEW, checkpoint="live", priority=1),
-            SimpleNamespace(task_id="new-high-priority", status=TaskStatus.AWAITING_REVIEW, checkpoint="live", priority=2),
-            SimpleNamespace(task_id="blocked-history", status=TaskStatus.BLOCKED, checkpoint="old", priority=99),
-            SimpleNamespace(task_id="no-checkpoint", status=TaskStatus.AWAITING_REVIEW, checkpoint="", priority=99),
-        )
+        def task(task_id, status, pull_request, priority):
+            checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+                repository=REPOSITORY, pull_request=pull_request,
+                tested_base_sha="a" * 40, tested_tree_sha="b" * 40,
+                required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+            ))
+            return SimpleNamespace(
+                task_id=task_id, status=status, checkpoint=checkpoint, priority=priority,
+            )
 
-        selected = select_merge_reconciliation_candidates(tasks)
+        tasks = (
+            task("old-merged-history", TaskStatus.COMPLETED, 100, 1),
+            task("approved-but-open", TaskStatus.COMPLETED, 370, 1),
+            task("new-high-priority-review", TaskStatus.AWAITING_REVIEW, 372, 2),
+            task("not-intake-eligible", TaskStatus.AWAITING_REVIEW, 371, 99),
+            task("blocked-history", TaskStatus.BLOCKED, 373, 99),
+        )
+        eligible_open_prs = {(REPOSITORY, 370), (REPOSITORY, 372)}
+
+        selected = select_merge_reconciliation_candidates(tasks, eligible_open_prs)
         self.assertEqual(
             [task.task_id for task in selected],
-            ["new-high-priority", "old-pending"],
+            ["new-high-priority-review", "approved-but-open"],
         )
 
     def test_publisher_identity_is_verified_and_bound_for_auditor_exclusions(self):
@@ -365,7 +377,8 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         result_payload = {"decision": {"decision": {
             "eligible": False, "audit_id": "audit-1", "reasons": ["Unattended merging is not enabled"],
         }}, "merged": False}
-        with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api, \
+        with patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 42, "status": "already_registered"}]), \
              patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy), \
              patch("openfooty_agents.coordinator.production_cycle.execute_gate", return_value=result_payload) as gate, \
              patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review", return_value={"decision": "approved"}):
@@ -429,6 +442,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         }}, "merged": True}
         with (
             patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 44, "status": "already_registered"}]),
             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
             patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval", return_value=True),
             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
@@ -456,7 +470,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             tested_tree_sha="b" * 40, required_checks=("unit-tests",),
             auditor_logins=("stale-owner-login",),
         ))
-        task = SimpleNamespace(task_id="task-2", status=TaskStatus.AWAITING_REVIEW, checkpoint=checkpoint)
+        task = SimpleNamespace(task_id="task-2", status=TaskStatus.COMPLETED, checkpoint=checkpoint)
         store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
         policy = SimpleNamespace(enabled=True, dry_run=False)
         result_payload = {"decision": {"decision": {
@@ -464,6 +478,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         }}, "merged": True}
         with (
             patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 43, "status": "already_registered"}]),
             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
             patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval", return_value=True),
             patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
@@ -505,6 +520,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             "eligible": False, "audit_id": "audit-credentials", "reasons": ["pending checks"],
         }}, "merged": False}
         with (
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 46, "status": "already_registered"}]),
             patch("openfooty_agents.coordinator.production_cycle.GitHubAPI",
                   side_effect=lambda token: api_by_token[token]),
             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
@@ -549,6 +565,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
                 with (
                     patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 45, "status": "already_registered"}]),
                     patch("openfooty_agents.coordinator.production_cycle.load_merge_policy",
                           return_value=SimpleNamespace(enabled=True, dry_run=False)),
                     patch("openfooty_agents.coordinator.production_cycle.execute_gate") as gate,
@@ -594,6 +611,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 )
                 with (
                     patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates", return_value=[{"repository": REPOSITORY, "pull_request": 47, "status": "already_registered"}]),
                     patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
                     patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review") as audit,
                     patch("openfooty_agents.coordinator.production_cycle.execute_gate") as gate,
