@@ -26,6 +26,9 @@ and dedicated merge client.
   verified `jacksonader003-ship-it` primary may fail over to the verified
   `Cyber-Ghorst` secondary only on an explicit rate-limit response. A
   secondary request is not blocked by the primary account's cooldown.
+- Reconciliation fails closed before publisher/auditor/merge probes if the
+  persisted cooldown document cannot be restored or has an unsupported schema;
+  a missing first-run document is treated as an empty, valid state.
 - The merge credential remains a distinct identity and is never used for
   read-side evidence, publisher operations, or independent review. Publisher
   credentials are never used as a merge fallback; a failed dedicated merge
