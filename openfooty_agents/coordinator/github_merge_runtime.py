@@ -484,7 +484,16 @@ def execute_gate(api: GitHubAPI, repository: str, number: int, policy: MergePoli
         raise RuntimeError("Execution refused: policy must explicitly set enabled=true and dry_run=false")
     effective = policy if execute else replace(policy, dry_run=True)
     reviewer_api = review_api or evidence_api or api
-    if execute and (evidence_api is None or evidence_api is api or reviewer_api is api):
+    merge_token = getattr(api, "token", None)
+    evidence_token = getattr(evidence_api, "token", None)
+    reviewer_token = getattr(reviewer_api, "token", None)
+    shared_token = bool(
+        isinstance(merge_token, str) and merge_token
+        and (evidence_token == merge_token or reviewer_token == merge_token)
+    )
+    if execute and (
+        evidence_api is None or evidence_api is api or reviewer_api is api or shared_token
+    ):
         raise RuntimeError("Execution refused: publisher evidence/review and dedicated merge identities must be separate")
     if execute:
         request_auditor_review(reviewer_api, repository, number, effective)
