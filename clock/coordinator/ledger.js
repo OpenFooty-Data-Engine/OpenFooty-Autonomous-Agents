@@ -494,7 +494,8 @@ function decodeBase64(value) {
 
 export class GitHubContentsLedgerStore {
   constructor({ token, fetchImpl = globalThis.fetch, repository = DEFAULT_LEDGER_REPOSITORY,
-    branch = DEFAULT_LEDGER_BRANCH, path = DEFAULT_LEDGER_PATH, timeoutMs = 20_000 } = {}) {
+    branch = DEFAULT_LEDGER_BRANCH, path = DEFAULT_LEDGER_PATH, timeoutMs = 20_000,
+    readOnly = false } = {}) {
     if (repository !== DEFAULT_LEDGER_REPOSITORY) {
       throw new TypeError("Ledger writes are restricted to the central autonomous-agent repository");
     }
@@ -510,7 +511,9 @@ export class GitHubContentsLedgerStore {
     this.repository = repository;
     this.branch = branch;
     this.path = path;
+    if (typeof readOnly !== "boolean") throw new TypeError("Ledger read-only mode must be boolean");
     this.timeoutMs = timeoutMs;
+    this.readOnly = readOnly;
   }
 
   endpoint() {
@@ -579,6 +582,7 @@ export class GitHubContentsLedgerStore {
   }
 
   async save(snapshot, expectedBlobSha) {
+    if (this.readOnly) throw new LedgerAccessError("Read-only ledger store cannot write");
     if (!nonEmpty(expectedBlobSha)) throw new TypeError("An expected blob SHA from a prior load is required");
     const raw = encodeSnapshot(snapshot);
     const body = {
