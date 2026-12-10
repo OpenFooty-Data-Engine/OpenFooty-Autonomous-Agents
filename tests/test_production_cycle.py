@@ -680,6 +680,11 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def pages(self, path):
                 if path.endswith("/pulls?state=all&base=main&per_page=100"):
                     return [{"number": 226}]
+                if path.endswith("/pulls/226/commits?per_page=100"):
+                    return [
+                        {"sha": "a" * 40, "parents": [{"sha": tested_base}]},
+                        {"sha": head, "parents": [{"sha": "a" * 40}]},
+                    ]
                 if path.endswith("/pulls/226/files?per_page=100"):
                     return [{"filename": ".github/workflows/example.yml"}]
                 return []
@@ -691,10 +696,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                         "head": {"sha": head, "repo": {"full_name": repository}},
                     }
                 if path.endswith(f"/commits/{head}"):
-                    return {
-                        "parents": [{"sha": tested_base}],
-                        "commit": {"tree": {"sha": tree}},
-                    }
+                    return {"commit": {"tree": {"sha": tree}}}
                 if "/actions/runs?" in path:
                     return {"workflow_runs": [{
                         "head_sha": head, "event": "pull_request",
