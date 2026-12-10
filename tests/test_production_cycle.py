@@ -10,7 +10,7 @@ from openfooty_agents.coordinator.production_cycle import (
     require_sandbox_only_policy, _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
     _validate_sandbox_acceptance_patch,
-    select_sandbox_settled_tasks, select_merge_reconciliation_candidates,
+    select_sandbox_settled_tasks, select_merge_reconciliation_candidates, load_review_queue_with_retry,
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
     _append_external_review_candidate, _safe_reconciliation_exception_reason,
@@ -91,6 +91,43 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             ["new-high-priority-review", "approved-but-open"],
         )
 
+    def test_review_queue_retries_fresh_ledger_reads_after_registration(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=386,
+            tested_base_sha="a" * 40, tested_tree_sha="b" * 40,
+            required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+        ))
+        task = SimpleNamespace(task_id="external-pr-review-386", status=TaskStatus.AWAITING_REVIEW, checkpoint=checkpoint, priority=1)
+        store = Mock()
+        store.load.side_effect = [
+            SimpleNamespace(snapshot=LedgerSnapshot((), ())),
+            SimpleNamespace(snapshot=LedgerSnapshot((task,), ())),
+        ]
+        with patch("openfooty_agents.coordinator.production_cycle.time.sleep") as sleep:
+            snapshot, candidates = load_review_queue_with_retry(store, {(REPOSITORY, 386)}, max_attempts=3, delay_seconds=0.1)
+        self.assertEqual([item.task_id for item in candidates], ["external-pr-review-386"])
+        self.assertEqual(snapshot.tasks, (task,))
+        self.assertEqual(store.load.call_count, 2)
+        sleep.assert_called_once_with(0.1)
+
+    def test_review_queue_retry_is_bounded_and_never_invents_candidates(self):
+        from unittest.mock import Mock, patch
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+        store = Mock()
+        store.load.return_value.snapshot = LedgerSnapshot((), ())
+        with patch("openfooty_agents.coordinator.production_cycle.time.sleep") as sleep:
+            snapshot, candidates = load_review_queue_with_retry(store, {(REPOSITORY, 386)}, max_attempts=3, delay_seconds=0.05)
+        self.assertEqual(snapshot.tasks, ())
+        self.assertEqual(candidates, ())
+        self.assertEqual(store.load.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
     def test_publisher_identity_is_verified_and_bound_for_auditor_exclusions(self):
         from unittest.mock import patch
 
