@@ -1680,7 +1680,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # The publisher identity must be known before audit exclusions are
         # computed. Never let a merge token stand in for the executor identity.
-        _configure_publisher_identity(publisher_token)
+        _configure_publisher_identity(publisher_token, secondary_publisher_token)
         store = GitHubContentsLedgerStore(token=github_token)
         evidence_reader = GitHubCompletionEvidenceReader(read_token)
         reconnaissance_reports: dict[str, Any] = {}
@@ -1710,6 +1710,7 @@ def main(argv: list[str] | None = None) -> int:
             merge_decisions = [] if review_repairs_only else _run_guarded_merge_reconciliation(
                 store, ledger_token=github_token, target_token=merge_token,
                 auditor_token=auditor_token, review_token=publisher_token,
+                secondary_review_token=secondary_publisher_token,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
             )
             cycles.append({
