@@ -404,12 +404,28 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                     return {"commit": {"tree": {"sha": TREE}}}
                 if path.endswith(f"/commits/{HEAD}/check-runs?per_page=100"):
                     return {
-                        "total_count": 1,
-                        "check_runs": [{
-                            "name": "unit-tests", "head_sha": HEAD,
-                            "status": "completed", "conclusion": "success",
-                        }],
+                        "total_count": 3,
+                        "check_runs": [
+                            {
+                                "name": "unit-tests", "head_sha": HEAD,
+                                "status": "completed", "conclusion": "success",
+                            },
+                            {
+                                "name": "reconcile", "head_sha": HEAD,
+                                "status": "in_progress", "conclusion": "",
+                                "details_url": "https://github.com/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/actions/runs/123/job/1",
+                            },
+                            {
+                                "name": "reconcile", "head_sha": HEAD,
+                                "status": "in_progress", "conclusion": "",
+                                "details_url": "https://github.com/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/actions/runs/124/job/2",
+                            },
+                        ],
                     }
+                if path.endswith("/actions/runs/123"):
+                    return {"path": ".github/workflows/merge-reconciliation.yml"}
+                if path.endswith("/actions/runs/124"):
+                    return {"path": ".github/workflows/untrusted-reconcile.yml"}
                 if "/actions/runs?head_sha=" in path:
                     return {"workflow_runs": [{
                         "head_sha": HEAD,
@@ -449,6 +465,17 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
 
         self.assertEqual(evidence.base_sha, BASE)
         self.assertEqual(evidence.live_base_sha, live_base)
+        self.assertTrue(evidence.check_inventory_complete)
+        self.assertEqual(
+            [check.name for check in evidence.checks],
+            ["unit-tests", "reconcile"],
+        )
+        # The trusted controller's own reconcile job is excluded, but an
+        # unrelated check with the same name remains visible and blocking.
+        self.assertEqual(
+            evidence.checks[-1].status,
+            "in_progress",
+        )
         decision = __import__(
             "openfooty_agents.coordinator.merge_gate",
             fromlist=["evaluate_merge"],
