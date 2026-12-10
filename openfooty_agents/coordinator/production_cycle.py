@@ -871,20 +871,30 @@ def _register_external_review_candidates(
                     if not isinstance(head, str) or len(head) != 40:
                         continue
                     if is_merged:
-                        head_commit = api.get(f"{prefix}/commits/{head}")
-                        parents = head_commit.get("parents", [])
-                        if (not isinstance(parents, list) or len(parents) != 1
-                            or not isinstance(parents[0], dict)):
+                        # The final commit may be several commits ahead of the
+                        # tested base. GitHub returns PR commits oldest-first;
+                        # the first PR commit's sole parent is the branch base.
+                        pr_commits = api.pages(
+                            f"{prefix}/pulls/{number}/commits?per_page=100",
+                        )
+                        first_commit = pr_commits[0] if pr_commits else {}
+                        last_commit = pr_commits[-1] if pr_commits else {}
+                        parents = first_commit.get("parents", [])
+                        if (
+                            last_commit.get("sha") != head
+                            or not isinstance(parents, list) or len(parents) != 1
+                            or not isinstance(parents[0], dict)
+                        ):
                             results.append({
                                 "repository": repository, "pull_request": number,
-                                "status": "invalid_merged_head_parent",
+                                "status": "invalid_merged_commit_lineage",
                             })
                             continue
                         base = parents[0].get("sha", "")
                         if not isinstance(base, str) or len(base) != 40:
                             results.append({
                                 "repository": repository, "pull_request": number,
-                                "status": "invalid_merged_head_parent",
+                                "status": "invalid_merged_commit_lineage",
                             })
                             continue
                     else:
