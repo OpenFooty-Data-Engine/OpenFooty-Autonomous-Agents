@@ -91,6 +91,7 @@ class GitHubRequestGovernor:
             if safe_retry:
                 observed["retry_after"] = safe_retry
         if observed:
+            observed["observed_at"] = int(self._clock())
             current = self._identity_headers.setdefault(identity, {})
             current.update(observed)
 
