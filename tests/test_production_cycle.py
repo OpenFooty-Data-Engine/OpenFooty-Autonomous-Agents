@@ -491,7 +491,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         }}, "merged": False}
         with (
             patch("openfooty_agents.coordinator.production_cycle.GitHubAPI",
-                  side_effect=lambda token: api_by_token[token]),
+                  side_effect=lambda token, **kwargs: api_by_token[token]),
             patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
             patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval",
                   return_value=False) as preflight,
