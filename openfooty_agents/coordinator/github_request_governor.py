@@ -156,8 +156,9 @@ class GitHubRequestGovernor:
                 and isinstance(deadline, (int, float)) and not isinstance(deadline, bool)
                 and deadline > now
             ):
+                bounded_deadline = min(float(deadline), now + 604800.0)
                 self._cooldowns[identity.strip()] = max(
-                    self._cooldowns.get(identity.strip(), 0.0), float(deadline)
+                    self._cooldowns.get(identity.strip(), 0.0), bounded_deadline
                 )
 
     def cooldown_snapshot(self) -> dict[str, float]:
