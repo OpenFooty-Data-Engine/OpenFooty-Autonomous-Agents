@@ -1284,6 +1284,8 @@ def _run_guarded_merge_reconciliation(
     auditor_token: str,
     policy_path: Path,
     review_token: str = "",
+    secondary_review_token: str = "",
+    publisher_api: GitHubAPI | None = None,
 ) -> list[dict[str, Any]]:
     """Audit PRs independently, then run the exact-head guarded merge gate."""
     if not target_token.strip():
@@ -1294,7 +1296,17 @@ def _run_guarded_merge_reconciliation(
         return [{"status": "blocked", "reason": f"ledger_read_{type(exc).__name__}"}]
     # Use the verified publisher credential for PR discovery and branch updates.
     # Keep the dedicated merge credential isolated to the guarded merge operation.
-    review_api = GitHubAPI(review_token) if review_token.strip() else GitHubAPI(target_token)
+    review_api = publisher_api or (
+        PublisherGitHubAPI(
+            review_token, secondary_review_token,
+            expected_primary_login=os.environ.get("OPENFOOTY_EXPECTED_PUBLISHER_LOGIN", "jacksonader003-ship-it"),
+            expected_secondary_login=os.environ.get("OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN", "Cyber-Ghorst"),
+        ) if review_token.strip() and secondary_review_token.strip()
+        else GitHubAPI(review_token) if review_token.strip()
+        else GitHubAPI(target_token)
+    )
+    if isinstance(review_api, PublisherGitHubAPI):
+        os.environ["OPENFOOTY_TASK_EXECUTOR_LOGIN"] = review_api.verify_identity()
     intake = _register_external_review_candidates(store, review_api, policy_path)
     snapshot = store.load().snapshot
     candidates = [
@@ -1308,6 +1320,7 @@ def _run_guarded_merge_reconciliation(
     expected_auditor = os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
     publisher_logins = tuple(filter(None, (
         os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", "").strip(),
+        "jacksonader003-ship-it",
         "Cyber-Ghorst",
     )))
     for task in candidates:
