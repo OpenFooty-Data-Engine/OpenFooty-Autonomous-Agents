@@ -49,3 +49,12 @@ A request-budget or cooldown failure blocks the affected reconciliation
 rather than relaxing any review, evidence, or merge requirement. The scheduled
 recovery cycle remains the retry mechanism after the provider's stated wait
 window.
+
+## Post-merge identity verification
+
+After this change is merged, run the manual **Read-only publisher identity
+diagnostics** workflow once from GitHub Actions with both confirmation inputs
+checked. It calls only `GET /user` for the primary
+(`jacksonader003-ship-it`) and secondary (`Cyber-Ghorst`) publisher
+credentials, verifies the returned logins, and reports rate-limit metadata.
+It performs no repository writes and does not deliberately consume quota.
