@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   mock-acceptance:
-    if: \${{ inputs.confirm_mock_only == true && inputs.confirm_no_provider_calls == true }}
+    if: ${{ inputs.confirm_mock_only == true && inputs.confirm_no_provider_calls == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -39,8 +39,8 @@ jobs:
         with:
           name: opencode-v2.5.1-disposable-evaluation-image
           run-id: 48534662219
-          github-token: \${{ github.token }}
-          path: \${{ runner.temp }}/opencode-artifact
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/opencode-artifact
 
       - name: Verify artifact archive and load immutable OCI image
         shell: bash
@@ -52,7 +52,8 @@ jobs:
           grep -Fq 'OpenCode archive SHA-256: 44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def' build-record.txt
           grep -Fq 'Base image manifest: sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d' build-record.txt
           grep -Fq 'Execution: NOT RUN' build-record.txt
-          docker load --input opencode-v2.5.1.oci.tar
+          python scripts/oci_to_docker_archive.py opencode-v2.5.1.oci.tar "${RUNNER_TEMP}/opencode-v2.5.1.docker.tar" --tag openfooty-opencode-eval:v2.5.1
+          docker load --input "${RUNNER_TEMP}/opencode-v2.5.1.docker.tar"
           docker image inspect openfooty-opencode-eval:v2.5.1 > "\${RUNNER_TEMP}/opencode-image-inspect.json"
           python - "\${RUNNER_TEMP}/opencode-image-inspect.json" <<'PY'
           import json, pathlib, sys
@@ -153,6 +154,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opencode-v2.5.1-loopback-mock-acceptance
-          path: \${{ runner.temp }}/opencode-mock-report.json
+          path: ${{ runner.temp }}/opencode-mock-report.json
           if-no-files-found: ignore
           retention-days: 7
