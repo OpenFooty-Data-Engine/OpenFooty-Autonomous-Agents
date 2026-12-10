@@ -60,12 +60,14 @@ jobs:
           # Extract exactly one regular file named "opencode"; never unpack archive paths.
           python - <<'PY'
           import hashlib
+          import os
           import pathlib
           import shutil
           import tarfile
 
-          archive = pathlib.Path("${RUNNER_TEMP}/opencode-quarantine/opencode-linux-x64.tar.gz")
-          destination = pathlib.Path("${RUNNER_TEMP}/opencode-build-context/opencode")
+          runner_temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          archive = runner_temp / "opencode-quarantine/opencode-linux-x64.tar.gz"
+          destination = runner_temp / "opencode-build-context/opencode"
           with tarfile.open(archive, "r:gz") as bundle:
               candidates = [
                   item for item in bundle.getmembers()
@@ -87,8 +89,11 @@ jobs:
           if destination.stat().st_size < 1_000_000:
               raise SystemExit("OpenCode executable is unexpectedly small")
           destination.chmod(0o555)
-          digest = hashlib.sha256(destination.read_bytes()).hexdigest()
-          print(f"Extracted one verified executable; binary SHA-256: {digest}")
+          digest = hashlib.sha256()
+          with destination.open("rb") as binary:
+              for chunk in iter(lambda: binary.read(1024 * 1024), b""):
+                  digest.update(chunk)
+          print(f"Extracted one verified executable; binary SHA-256: {digest.hexdigest()}")
           PY
 
       - name: Build immutable local OCI image with SBOM and provenance
