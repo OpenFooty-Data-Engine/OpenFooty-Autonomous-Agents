@@ -1496,6 +1496,15 @@ def _run_guarded_merge_reconciliation(
                     "autonomous_review": audit_result,
                 })
                 continue
+            if audit_result.get("decision") == "pending":
+                decisions.append({
+                    "task_id": task.task_id, "repository": checkpoint.repository,
+                    "pull_request": checkpoint.pull_request,
+                    "status": "waiting_for_exact_head_auditor_approval",
+                    "merged": False, "merge_attempted": False,
+                    "autonomous_review": audit_result,
+                })
+                continue
             if audit_result.get("decision") in {"changes_requested", "request_changes"}:
                 decisions.append({
                     "task_id": task.task_id,
