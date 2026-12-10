@@ -203,7 +203,7 @@ def persist_cooldown_state(state_store, governor: GitHubRequestGovernor) -> str:
     def merge_deadlines(document):
         current = document.get("cooldowns", {}) if isinstance(document, dict) else {}
         merged = {}
-        now = time.time()
+        now = governor._clock()
         if isinstance(current, dict):
             for identity, deadline in current.items():
                 if (
@@ -229,7 +229,7 @@ def persist_cooldown_state(state_store, governor: GitHubRequestGovernor) -> str:
                 state_store.save_json_document({
                     "version": 1,
                     "cooldowns": merged,
-                    "updated_at": int(time.time()),
+                    "updated_at": int(governor._clock()),
                 }, blob_sha)
                 return "saved"
             except Exception as exc:  # noqa: BLE001 - bounded CAS conflict recovery
