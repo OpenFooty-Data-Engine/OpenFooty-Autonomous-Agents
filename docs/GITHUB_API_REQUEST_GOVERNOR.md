@@ -10,6 +10,9 @@ and dedicated merge client.
   has its own request cap (primary publisher 50%, secondary publisher 35%,
   auditor 30%, merger 25%, ledger 20%, and other identities 15% of the cycle
   budget); the shared global ceiling still applies across all identities.
+  The governor also protects minimum reserves for the primary publisher (20%),
+  secondary publisher (10%), auditor (20%), merger (15%), and ledger (10%).
+  A role's reserve is released while that identity is in an active cooldown.
   Cache hits do not consume the budget. Exhaustion fails closed; it does not
   silently reset or start another cycle.
 - A bounded LRU cache (128 entries) for successful evidence GET responses
