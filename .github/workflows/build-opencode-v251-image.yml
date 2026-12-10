@@ -107,10 +107,13 @@ jobs:
             --tag openfooty-opencode-eval:v2.5.1 \
             --sbom=true \
             --provenance=mode=max \
+            --metadata-file "${RUNNER_TEMP}/opencode-artifact/build-metadata.json" \
             --output "type=oci,dest=${RUNNER_TEMP}/opencode-artifact/opencode-v2.5.1.oci.tar" \
             "${RUNNER_TEMP}/opencode-build-context"
 
           archive_sha="$(sha256sum "${RUNNER_TEMP}/opencode-artifact/opencode-v2.5.1.oci.tar" | awk '{print $1}')"
+          image_digest="$(jq -r '."containerimage.digest" // empty' "${RUNNER_TEMP}/opencode-artifact/build-metadata.json")"
+          test -n "${image_digest}" || { echo "::error::BuildKit did not report an image manifest digest"; exit 1; }
           cat > "${RUNNER_TEMP}/opencode-artifact/build-record.txt" <<EOF
           OpenCode version: v2.5.1
           OpenCode archive SHA-256: 44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def
@@ -119,6 +122,7 @@ jobs:
           Base image manifest: sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d
           Build commit: ${GITHUB_SHA}
           OCI archive SHA-256: ${archive_sha}
+          OCI image manifest digest: ${image_digest}
           SBOM: BuildKit-generated OCI attestation (--sbom=true)
           Provenance: BuildKit-generated (--provenance=mode=max)
           Execution: NOT RUN
