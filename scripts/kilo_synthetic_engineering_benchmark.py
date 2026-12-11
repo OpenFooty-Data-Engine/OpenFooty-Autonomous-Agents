@@ -29,17 +29,17 @@ def fail(msg):
 
 def main():
  body = {"model": MODEL, "messages": [{"role":"user","content":PROMPT}],
-         "max_tokens":2048, "temperature":0}
+         "max_tokens":8192, "temperature":0}
  req = Request(URL, data=json.dumps(body).encode(),
                headers={"Content-Type":"application/json","Accept":"application/json"})
  try:
-  with urlopen(req, timeout=90) as response:
+  with urlopen(req, timeout=180) as response:
    raw=response.read()
  except HTTPError as e:
   detail=e.read(240).decode("utf-8","replace").replace("\\n"," ")[:200]
   fail("HTTP " + str(e.code) + "; response=" + detail + "; no retry")
  except TimeoutError:
-  fail("request timed out after 90 seconds; no retry")
+  fail("request timed out after 180 seconds; no retry")
  except URLError as e:
   reason=getattr(e,"reason",e)
   fail("network error " + type(reason).__name__ + ": " + str(reason)[:180] + "; no retry")
