@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "opencode/big-pickle",
+  "model": "openai/openfooty-mock",
   "update": "disable",
   "plugins": [],
   "mcp": {
@@ -12,16 +12,16 @@
     "max_bytes": 16000
   },
   "providers": {
-    "opencode": {
+    "openai": {
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
         "baseURL": "http://127.0.0.1:8765/v1",
         "apiKey": false
       },
       "models": {
-        "big-pickle": {
+        "openfooty-mock": {
           "name": "OpenFooty deterministic mock model",
-          "modelID": "big-pickle",
+          "modelID": "gpt-5-nano",
           "body": {
             "model": "mock-model"
           },
@@ -92,7 +92,7 @@
     },
     {
       "action": "provider.use",
-      "resource": "opencode",
+      "resource": "openai",
       "effect": "allow"
     },
     {
