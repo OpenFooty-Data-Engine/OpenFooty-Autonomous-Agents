@@ -4,24 +4,28 @@ import json
 import pathlib
 import unittest
 
+from scripts.opencode_mock_server import MODEL_ID
+
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CONFIG_PATH = ROOT / ".github" / "opencode-mock-system-config.json"
 
 
 class OpenCodeMockProviderConfigTests(unittest.TestCase):
-    def test_mock_provider_inherits_registered_opencode_catalog(self):
+    def test_mock_provider_uses_independent_local_identity_and_registered_model(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         provider = config["providers"]["localmock"]
         model = provider["models"]["mock"]
 
         self.assertEqual(config["model"], "localmock/mock")
-        self.assertEqual(provider["canonical"], "opencode")
+        # canonical rewrites the runtime provider identity; this must stay localmock.
+        self.assertNotIn("canonical", provider)
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(provider["settings"]["provider"], "localmock")
-        self.assertIs(provider["settings"].get("apiKey"), False)
-        self.assertEqual(model["modelID"], "big-pickle")
-        self.assertEqual(model["body"]["model"], "mock-model")
+        # Unauthenticated loopback endpoints omit apiKey rather than setting it false.
+        self.assertNotIn("apiKey", provider["settings"])
+        self.assertEqual(model["modelID"], MODEL_ID)
+        self.assertNotIn("body", model)
 
     def test_mock_provider_remains_loopback_only_and_tool_capable(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
