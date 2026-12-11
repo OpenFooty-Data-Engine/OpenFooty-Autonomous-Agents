@@ -36,14 +36,19 @@ def fail(message):
 
 
 def normalize_patch_output(value):
-    """Accept a raw diff or one exact Markdown diff fence, never surrounding prose."""
+    """Accept a raw diff or one complete Markdown diff fence; reject malformed fences."""
     if not isinstance(value, str):
         raise TypeError("completion message content must be a string")
     candidate = value.strip()
-    is_fenced = candidate.startswith("```diff\n") and candidate.endswith("\n```")
-    if is_fenced:
-        candidate = candidate[len("```diff\n"):-len("\n```")].strip()
-    return candidate, is_fenced
+    if candidate.startswith("```"):
+        lines = candidate.splitlines()
+        if len(lines) < 3 or lines[0].strip() != "```diff" or lines[-1].strip() != "```":
+            raise ValueError("malformed or unsupported fenced diff")
+        patch = "\n".join(lines[1:-1]).strip()
+        if not patch:
+            raise ValueError("fenced diff is empty")
+        return patch, True
+    return candidate, False
 
 
 def main():
