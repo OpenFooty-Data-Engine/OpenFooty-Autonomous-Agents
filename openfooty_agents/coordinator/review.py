@@ -166,6 +166,15 @@ def _root_task_id(task: Task, tasks: dict[str, Task]) -> str:
 
 
 def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks: dict[str, Task]) -> Task:
+    validate_task(task)
+    validate_review_checkpoint(checkpoint)
+    if (
+        task.repository not in ALLOWED_REPOSITORIES
+        or checkpoint.repository != task.repository
+        or getattr(evidence, "repository", None) != task.repository
+        or getattr(evidence, "pr_head_repository", None) != task.repository
+    ):
+        raise ValueError("In-place repair evidence must identify the task's exact approved repository")
     reviewer = getattr(evidence, "review_reviewer_id", "")
     reviewed_sha = getattr(evidence, "review_reviewed_sha", "")
     findings = getattr(evidence, "review_findings", ())
@@ -459,7 +468,13 @@ def reconcile_review_once(
                     ancestor_checkpoint = decode_review_checkpoint(ancestor.checkpoint)
                 except ValueError:
                     break
-                if ancestor_checkpoint.pull_request != checkpoint.pull_request:
+                if (
+                    ancestor_checkpoint.repository != checkpoint.repository
+                    or ancestor_checkpoint.pull_request != checkpoint.pull_request
+                    or ancestor_checkpoint.tested_base_sha != checkpoint.tested_base_sha
+                ):
+                    break
+                if ancestor.repair_of is not None and ancestor.repair_of not in tasks:
                     break
                 tasks[ancestor_id] = replace(
                     ancestor, status=TaskStatus.COMPLETED, owner=None, last_error="",
