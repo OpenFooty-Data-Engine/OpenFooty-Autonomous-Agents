@@ -129,6 +129,11 @@
       "effect": "deny"
     },
     {
+      "action": "plugin.use",
+      "resource": "opencode.models.dev",
+      "effect": "allow"
+    },
+    {
       "action": "websearch.use",
       "resource": "*",
       "effect": "deny"
