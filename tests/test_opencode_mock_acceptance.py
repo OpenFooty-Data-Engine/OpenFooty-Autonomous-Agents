@@ -88,19 +88,23 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
     def test_system_config_allows_only_loopback_provider_and_workspace_read_edit(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
-        self.assertEqual(config["model"], "openfooty/mock")
-        provider = config["providers"]["openfooty"]
-        self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
-        # Keep the catalog provider's runtime identity aligned with the model prefix; canonical
-        # would rewrite that identity and is not needed for this loopback override.
+        self.assertEqual(config["model"], "opencode/mock")
+        # OpenCode v2.5.1 does not materialize new custom provider IDs into its
+        # active catalog. Reuse the built-in catalog provider and add a model alias.
+        provider = config["providers"]["opencode"]
+        self.assertNotIn("package", provider)
         self.assertNotIn("canonical", provider)
-        # Unauthenticated compatible endpoints must omit apiKey; OpenCode documents omission rather than false.
-        self.assertEqual(provider["models"]["mock"]["modelID"], MODEL_ID)
-        self.assertNotIn("body", provider["models"]["mock"])
-        self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        model = provider["models"]["mock"]
+        self.assertEqual(model["modelID"], "big-pickle")
+        self.assertEqual(model["package"], "@opencode/ai/providers/openai-compatible")
+        self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        self.assertEqual(model["body"]["model"], MODEL_ID)
+        self.assertNotIn("apiKey", model.get("settings", {}))
+        self.assertNotIn("headers", model)
+        self.assertNotIn("env", provider)
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
-        self.assertIn(("provider.use", "openfooty", "allow"), policies)
+        self.assertIn(("provider.use", "opencode", "allow"), policies)
         self.assertIn(("tool.use", "*", "deny"), policies)
         self.assertIn(("tool.use", "read:/workspace/*", "allow"), policies)
         self.assertIn(("tool.use", "edit:/workspace/*", "allow"), policies)

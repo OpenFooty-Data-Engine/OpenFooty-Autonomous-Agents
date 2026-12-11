@@ -133,7 +133,7 @@ def main() -> int:
             "--env", "OPENCODE_DISABLE_MODELS_FETCH=1",
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
-            "run", "--standalone", "--model", "openfooty/mock",
+            "run", "--standalone", "--model", "opencode/mock",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
         # Inspect the effective config using OpenCode's own diagnostic command
