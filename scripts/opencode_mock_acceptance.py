@@ -133,7 +133,7 @@ def main() -> int:
             "--env", "OPENCODE_DISABLE_MODELS_FETCH=1",
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
-            "run", "--standalone", "--model", "openfooty/mock",
+            "run", "--standalone", "--model", "opencode/mock",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
         # Inspect the effective config using OpenCode's own diagnostic command
@@ -167,7 +167,7 @@ def main() -> int:
         debug_config = run(debug_config_command, timeout=30, check=False)
         debug_config_output = debug_config.stdout + b"\n" + debug_config.stderr
         report["debug_config_exit_code"] = debug_config.returncode
-        report["debug_config_mentions_openfooty"] = b'"providerID": "openfooty"' in debug_config_output and b'"model": "mock"' in debug_config_output
+        report["debug_config_mentions_opencode"] = b'"providerID": "opencode"' in debug_config_output and b'"model": "mock"' in debug_config_output
         report["debug_config_mentions_trusted_file"] = b"/tmp/opencode/opencode.json" in debug_config_output
         report["debug_config_output_chars"] = len(debug_config_output)
         stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
