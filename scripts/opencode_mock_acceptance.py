@@ -133,7 +133,7 @@ def main() -> int:
             "--env", "OPENCODE_DISABLE_MODELS_FETCH=1",
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
-            "run", "--standalone", "--model", "opencode/big-pickle",
+            "run", "--standalone", "--model", "openfooty-mock/big-pickle",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
         # Inspect the effective config using OpenCode's own diagnostic command
@@ -167,7 +167,7 @@ def main() -> int:
         debug_config = run(debug_config_command, timeout=30, check=False)
         debug_config_output = debug_config.stdout + b"\n" + debug_config.stderr
         report["debug_config_exit_code"] = debug_config.returncode
-        report["debug_config_mentions_opencode"] = b'"providerID": "opencode"' in debug_config_output and b'"model": "big-pickle"' in debug_config_output
+        report["debug_config_mentions_opencode"] = b'"providerID": "openfooty-mock"' in debug_config_output and b'"model": "big-pickle"' in debug_config_output
         report["debug_config_mentions_trusted_file"] = b"/tmp/opencode/opencode.json" in debug_config_output
         report["debug_config_output_chars"] = len(debug_config_output)
         stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
@@ -187,12 +187,12 @@ def main() -> int:
         registry = run(registry_command, timeout=90, check=False)
         registry_output = (registry.stdout + b"\n" + registry.stderr).decode("utf-8", "replace")
         registry_models = sorted({
-            line.strip() for line in registry_output.splitlines()
-            if line.strip().startswith("opencode/")
+            match.group(0) for line in registry_output.splitlines() if (match := re.search(r"(?<![A-Za-z0-9._-])openfooty-mock/[A-Za-z0-9._:-]+", line))
+            if re.search(r"(?<![A-Za-z0-9._-])openfooty-mock/[A-Za-z0-9._:-]+", line)
         })
         report["registry_model_inventory_exit_code"] = registry.returncode
-        report["registry_opencode_model_ids"] = registry_models
-        report["registry_selected_model_available"] = "opencode/big-pickle" in registry_models
+        report["registry_openfooty_model_ids"] = registry_models
+        report["registry_selected_model_available"] = "openfooty-mock/big-pickle" in registry_models
         report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"
         report["opencode_execution_mode"] = "standalone_session"
         with stdout_path.open("ab") as stream:
