@@ -12,7 +12,7 @@ This harness targets the already authenticated OpenCode v2.5.1 binary and image 
 - The compatible provider defaults to API-key authentication. Because this loopback server intentionally accepts no credentials, `settings.apiKey: false` is required to suppress authentication headers and avoid a missing-credential failure.
 - A custom model declares tool support through its capabilities.
 - The read tool accepts a path, offset, and limit; the edit tool accepts a path, exact old text, replacement text, and optional replace-all.
-- The acceptance harness supplies trusted configuration through the documented XDG global configuration path. With `XDG_CONFIG_HOME=/tmp`, OpenCode reads `/tmp/opencode/opencode.json`. This avoids relying on project discovery in the synthetic workspace, which intentionally has no Git repository. Policies can deny tools, providers, MCP servers, plugins, skills, web search, integrations, and remote pairing.
+- The acceptance harness supplies trusted configuration through the documented XDG global configuration path. With `XDG_CONFIG_HOME=/tmp`, OpenCode reads `/tmp/opencode/opencode.json`. This deliberately uses the global configuration channel rather than relying on project-level discovery for this isolated synthetic task. Policies can deny tools, providers, MCP servers, plugins, skills, web search, integrations, and remote pairing.
 
 Pinned references:
 - https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/cli/commands.mdx
