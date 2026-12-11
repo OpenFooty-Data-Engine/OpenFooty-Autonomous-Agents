@@ -260,21 +260,26 @@ def _fetch_current_file_context(read_api, repository: str, files: list[dict], he
 
 
 def _safe_provider_failure(provider: str, exc: Exception) -> str:
-    """Expose only allowlisted provider failure metadata, never raw error content."""
-    if isinstance(exc, ProviderError):
-        # A fallback can fail on a different provider than the original lane.
-        # Report the provider carried by the final exception, not the first lane.
-        actual_provider = exc.provider
-        if actual_provider in {"cloudflare", "gemini", "gemini_live"}:
-            provider = actual_provider
-        kind = getattr(exc.kind, "value", "")
+    """Expose only allowlisted provider failure metadata, never raw error content.
+
+    Use the provider/kind attributes structurally: optional adapters and
+    SDK wrappers may raise compatible ProviderError instances from a
+    separately loaded module, for which isinstance() is not reliable.
+    """
+    actual_provider = getattr(exc, "provider", None)
+    if actual_provider in {"cloudflare", "gemini", "gemini_live"}:
+        provider = actual_provider
+    raw_kind = getattr(exc, "kind", None)
+    kind = getattr(raw_kind, "value", raw_kind)
+    if isinstance(kind, str):
         allowed = {
             "transient", "quota_exhausted", "configuration",
             "invalid_output", "refusal", "permission", "unknown",
+            "cooldown",
         }
         if kind in allowed:
             code = provider + "_" + kind
-            status = exc.status_code
+            status = getattr(exc, "status_code", None)
             if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
                 code += "_" + str(status)
             return code
