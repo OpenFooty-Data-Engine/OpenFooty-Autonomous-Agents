@@ -7,6 +7,7 @@ The runtime contains stdlib HTTP adapters for the following provider APIs:
 | Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ZERO_COST_CONFIRMED=true` | Gemini generateContent | Eligible only when the selected model/account is on its free tier |
 | Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL`, `CLOUDFLARE_ZERO_COST_CONFIRMED=true` | Workers AI run | Eligible only within the account's free allowance |
 | NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Eligible only for a free NIM/API allowance |
+| Kilo AI Gateway | Anonymous; no API key. Requires `KILO_FREE_ZERO_COST_CONFIRMED=true` and `KILO_FREE_DATA_POLICY_CONFIRMED=true` | OpenAI-compatible chat completions | Manual-only adapter, pinned to `recursive/flint-v1.1:free`; not in production role routing |
 | Z.ai | Not configured | OpenAI-compatible chat completions | **Disabled: no verified $0 entitlement** |
 | Kimi direct API | `KIMI_API_KEY`, `KIMI_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
 | DeepSeek direct API | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
@@ -49,6 +50,14 @@ exhaustion instead of spending money.
 
 No API keys are required until the repository is ready for credential setup.
 
+## Kilo anonymous free-model route (manual-only)
+
+Kilo documents anonymous access for free models at `https://ai-gateway.kilo.ai/api/v1`, with a shared limit of 200 free-model requests per hour per source IP. The adapter intentionally pins the request to `recursive/flint-v1.1:free`, the live catalogue's coding-agent model with a 262,144-token context window. It does not use `kilo-auto/free`, which dynamically changes upstream providers and may route through NVIDIA or other providers with broader data-use terms. It also rejects other Kilo model IDs, including paid IDs and models already tested through other routes.
+
+Kilo's live model catalogue marks Flint as potentially using prompts for training. Therefore this route is restricted to synthetic, non-sensitive engineering evaluations. Never send private repository source, unpublished project details, credentials, tokens, personal data, or confidential material. The two required flags are separate owner attestations: `KILO_FREE_ZERO_COST_CONFIRMED=true` confirms the owner accepts the exact `:free` route and its zero-price terms; `KILO_FREE_DATA_POLICY_CONFIRMED=true` confirms acceptance of the model/provider data handling. These flags do not prove the provider's live account entitlement.
+
+The adapter sends no Authorization header, uses no dynamic router, and does not add Kilo to any production role preference list. It does not automatically retry a 429 because the free quota is shared by IP. The 200/hour published limit is not a daily allowance and cannot be treated as a guaranteed 4,800 requests/day. A durable shared quota ledger and privacy-approved data policy are prerequisites for any production routing change. JSON mode is supported; the current Flint catalogue does not advertise strict JSON-schema enforcement, so local schema validation remains mandatory and `schema_passed` remains false.
+
 
 ## Consolidated setup checklist (only when ready)
 
@@ -60,6 +69,7 @@ add its key, model ID and matching confirmation flag to GitHub Actions secrets:
 | Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` | `GEMINI_ZERO_COST_CONFIRMED=true` |
 | NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | `NVIDIA_ZERO_COST_CONFIRMED=true` |
 | Cloudflare | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL` | `CLOUDFLARE_ZERO_COST_CONFIRMED=true` |
+| Kilo AI Gateway | No API key; pinned model `recursive/flint-v1.1:free` | `KILO_FREE_ZERO_COST_CONFIRMED=true` and `KILO_FREE_DATA_POLICY_CONFIRMED=true` |
 
 The confirmation flag is an explicit owner attestation, not an automated
 provider billing guarantee. Set it only after confirming that billing is
