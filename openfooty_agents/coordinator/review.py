@@ -265,7 +265,8 @@ def _same_repair_definition(existing: Task, proposed: Task) -> bool:
     """Compare immutable repair instructions while allowing lifecycle progress."""
     return all(getattr(existing, field) == getattr(proposed, field) for field in (
         "task_id", "repository", "title", "priority", "work_items",
-        "acceptance_criteria", "dependencies", "max_attempts", "repair_of", "role",\n        "repair_pull_request", "repair_branch", "repair_head_sha", "repair_base_sha",
+        "acceptance_criteria", "dependencies", "max_attempts", "repair_of", "role",
+        "repair_pull_request", "repair_branch", "repair_head_sha", "repair_base_sha",
     ))
 
 
