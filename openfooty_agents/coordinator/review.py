@@ -185,7 +185,6 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
         or reviewer == getattr(evidence, "author_id", None)
         or reviewed_sha != getattr(evidence, "pr_head_sha", None)
         or getattr(evidence, "tested_base_sha", None) != checkpoint.tested_base_sha
-        or getattr(evidence, "pr_head_repository", None) != task.repository
         or not isinstance(repair_branch, str)
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,239}", repair_branch)
         or ".." in repair_branch or "//" in repair_branch
