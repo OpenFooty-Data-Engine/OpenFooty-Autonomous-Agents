@@ -107,6 +107,31 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertFalse(result["independence_degraded"])
         self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
 
+    def test_high_risk_live_fallback_is_disclosed_as_degraded_independence(self):
+        read_api = FakeAPI(
+            login="merge-actor",
+            files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\\n-old\\n+new"}],
+        )
+        reviewer_api = FakeAPI()
+        clean = {"decision": "approve", "summary": "No defects", "findings": []}
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[("gemini-4-live", clean), ("gemini-text-model", clean)],
+        ):
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                publisher_logins=("Cyber-Ghorst",),
+            )
+        self.assertEqual(result["providers"], ["gemini_live", "gemini"])
+        self.assertTrue(result["independence_degraded"])
+        body = reviewer_api.calls[0][2]["body"]
+        self.assertIn("independent-provider diversity was unavailable", body)
+        self.assertIn("TEMPORARY FALLBACK NOTICE", body)
+
     def test_high_risk_does_not_approve_if_either_model_finds_a_defect(self):
         read_api = FakeAPI(login="merge-actor", files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
         reviewer_api = FakeAPI()
