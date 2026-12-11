@@ -33,9 +33,21 @@ def main():
  req = Request(URL, data=json.dumps(body).encode(),
                headers={"Content-Type":"application/json","Accept":"application/json"})
  try:
-  with urlopen(req, timeout=90) as response: data=json.loads(response.read())
- except HTTPError as e: fail("HTTP " + str(e.code) + "; no retry")
- except (URLError, TimeoutError, json.JSONDecodeError): fail("transport/JSON error; no retry")
+  with urlopen(req, timeout=90) as response:
+   raw=response.read()
+ except HTTPError as e:
+  detail=e.read(240).decode("utf-8","replace").replace("\\n"," ")[:200]
+  fail("HTTP " + str(e.code) + "; response=" + detail + "; no retry")
+ except TimeoutError:
+  fail("request timed out after 90 seconds; no retry")
+ except URLError as e:
+  reason=getattr(e,"reason",e)
+  fail("network error " + type(reason).__name__ + ": " + str(reason)[:180] + "; no retry")
+ try:
+  data=json.loads(raw)
+ except json.JSONDecodeError as e:
+  preview=raw[:160].decode("utf-8","replace").replace("\\n"," ")
+  fail("gateway returned invalid JSON at line " + str(e.lineno) + ", column " + str(e.colno) + "; bytes=" + str(len(raw)) + "; preview=" + preview[:160] + "; no retry")
  try:
   model=data.get("model"); choice=data["choices"][0]
   patch=choice["message"]["content"]; reason=choice.get("finish_reason")
