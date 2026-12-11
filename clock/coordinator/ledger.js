@@ -105,6 +105,10 @@ function normalizeTask(task) {
     repair_of: own(task, "repair_of") ? task.repair_of : null,
     role: own(task, "role") ? task.role : "engineering",
     attempt_history: [...task.attempt_history],
+    repair_pull_request: own(task, "repair_pull_request") ? task.repair_pull_request : null,
+    repair_branch: own(task, "repair_branch") ? task.repair_branch : "",
+    repair_head_sha: own(task, "repair_head_sha") ? task.repair_head_sha : "",
+    repair_base_sha: own(task, "repair_base_sha") ? task.repair_base_sha : "",
   };
 }
 
@@ -147,6 +151,29 @@ export function validateTaskRecord(task) {
   }
   if (role === "engineering2" && !task.repair_of) {
     throw new TypeError("Engineering 2 accepts reviewer-repair tasks only");
+  }
+  const repairMetadata = [
+    task.repair_pull_request !== null && task.repair_pull_request !== undefined,
+    Boolean(task.repair_branch),
+    Boolean(task.repair_head_sha),
+    Boolean(task.repair_base_sha),
+  ];
+  if (repairMetadata.some(Boolean) && !repairMetadata.every(Boolean)) {
+    throw new TypeError("In-place repair requires the PR number, branch, exact head and tested base");
+  }
+  if (task.repair_pull_request !== null && task.repair_pull_request !== undefined &&
+      (!integer(task.repair_pull_request, 1) || role !== "engineering2" || !task.repair_of)) {
+    throw new TypeError("In-place PR repair metadata is restricted to Engineering 2 repair tasks");
+  }
+  if (task.repair_branch &&
+      (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,239}$/.test(task.repair_branch) ||
+       task.repair_branch.includes("..") || task.repair_branch.includes("//") ||
+       task.repair_branch.includes("@{") || /[/.]$/.test(task.repair_branch))) {
+    throw new TypeError("In-place repair branch name is invalid");
+  }
+  if ((task.repair_head_sha && !SHA40.test(task.repair_head_sha)) ||
+      (task.repair_base_sha && !SHA40.test(task.repair_base_sha))) {
+    throw new TypeError("In-place repair requires full reviewed-head and tested-base SHAs");
   }
   if (!Array.isArray(task.attempt_history) || task.attempt_history.length > 20 ||
       task.attempt_history.some((entry) => !nonEmpty(entry) || entry.length > 120)) {
@@ -293,6 +320,10 @@ export function decodeSnapshot(raw) {
       repair_of: own(item, "repair_of") ? item.repair_of : null,
       role: own(item, "role") ? item.role : "engineering",
       attempt_history: own(item, "attempt_history") ? (Array.isArray(item.attempt_history) ? [...item.attempt_history] : item.attempt_history) : [],
+      repair_pull_request: own(item, "repair_pull_request") ? item.repair_pull_request : null,
+      repair_branch: own(item, "repair_branch") ? item.repair_branch : "",
+      repair_head_sha: own(item, "repair_head_sha") ? item.repair_head_sha : "",
+      repair_base_sha: own(item, "repair_base_sha") ? item.repair_base_sha : "",
     };
     validateTaskRecord(task);
     return task;
