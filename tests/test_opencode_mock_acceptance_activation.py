@@ -49,6 +49,20 @@ class OpenCodeMockAcceptanceActivationTests(unittest.TestCase):
         # API diagnostics are evidence only; no registration check bypasses inference.
         self.assertNotIn('raise RuntimeError("runtime_api_', source)
 
+    def test_provider_registry_probe_captures_bounded_server_startup_diagnostics(self):
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "scripts"
+            / "opencode_mock_acceptance.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('"trusted_config_file"]', source)
+        self.assertIn('"expected_global_config_path": "/tmp/opencode/opencode.json"', source)
+        self.assertIn('server_stderr = p.communicate(timeout=2)', source)
+        self.assertIn('"server_stderr_diagnostics"] = relevant[-30:]', source)
+        self.assertIn('("error", "warn", "provider", "config", "plugin", "package", "import", "failed")', source)
+
+
     def test_live_model_registry_is_inspected_before_inference_without_becoming_a_gate(self):
         source = (
             Path(__file__).resolve().parents[1]
