@@ -24,6 +24,23 @@ class OpenCodeMockAcceptanceActivationTests(unittest.TestCase):
             source,
         )
 
+
+    def test_live_http_registry_is_probed_for_provider_model_and_plugin_activation(self):
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "scripts"
+            / "opencode_mock_acceptance.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('"serve", "--hostname", "127.0.0.1", "--port", "4096"', source)
+        self.assertIn('("/api/provider", "/api/model", "/api/plugin")', source)
+        self.assertIn('report["runtime_api_provider_ids"]', source)
+        self.assertIn('report["runtime_api_model_ids"]', source)
+        self.assertIn('report["runtime_api_plugin_ids"]', source)
+        self.assertIn('runtime_probe_prefix[index] = value + ",readonly"', source)
+        # API diagnostics are evidence only; no registration check bypasses inference.
+        self.assertNotIn('raise RuntimeError("runtime_api_', source)
+
     def test_live_model_registry_is_inspected_before_inference_without_becoming_a_gate(self):
         source = (
             Path(__file__).resolve().parents[1]
