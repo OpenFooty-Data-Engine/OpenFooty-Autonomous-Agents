@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import subprocess
 import time
 from typing import Any
@@ -121,11 +122,21 @@ def main() -> int:
         # working directory, and isolated network namespace as the real CLI.
         preflight_command = opencode_command[:opencode_command.index(args.image) + 1] + ["models"]
         preflight = run(preflight_command, timeout=30, check=False)
-        preflight_output = preflight.stdout + b"\\n" + preflight.stderr
+        preflight_output = preflight.stdout + b"\n" + preflight.stderr
         stdout_path.write_bytes(preflight.stdout[-1_000_000:])
         stderr_path.write_bytes(preflight.stderr[-1_000_000:])
         report["provider_model_preflight_exit_code"] = preflight.returncode
-        report["provider_model_preflight_found"] = b"localmock/mock" in preflight_output
+        # Publish only model identifiers; raw CLI output is consumed by the sanitizer.
+        catalog_lines = [
+            line.strip()
+            for line in preflight_output.decode("utf-8", "replace").splitlines()
+            if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+", line.strip())
+        ]
+        report["provider_model_preflight_model_count"] = len(catalog_lines)
+        report["provider_model_preflight_matching_provider_models"] = [
+            item for item in catalog_lines if item.startswith("localmock/")
+        ][:10]
+        report["provider_model_preflight_found"] = "localmock/mock" in catalog_lines
         if preflight.returncode != 0:
             raise RuntimeError("opencode_models_preflight_command_failed")
         if not report["provider_model_preflight_found"]:
