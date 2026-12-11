@@ -58,6 +58,86 @@ class ProviderAdapterTests(unittest.TestCase):
                 "ZAI_MODEL": "model",
             })
 
+    def test_kilo_anonymous_free_model_request_is_pinned_and_has_no_auth_header(self):
+        values = {
+            "KILO_FREE_ZERO_COST_CONFIRMED": "true",
+            "KILO_FREE_DATA_POLICY_CONFIRMED": "true",
+        }
+        cfg = load_provider_config("kilo", values)
+        self.assertEqual(cfg.api_key, "")
+        self.assertEqual(cfg.model, "recursive/flint-v1.1:free")
+        self.assertEqual(cfg.base_url, "https://ai-gateway.kilo.ai/api/v1")
+        schema = {"type": "OBJECT", "properties": {"ok": {"type": "BOOLEAN"}}}
+        with patch.dict(os.environ, values, clear=True), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": '{"ok":true}'}}]},
+        ) as post:
+            result = generate(
+                "kilo", "Return JSON for this synthetic test only", config=cfg,
+                response_mime_type="application/json", response_schema=schema,
+            )
+        self.assertEqual(result.provider, "kilo")
+        self.assertTrue(result.json_mode)
+        # Flint advertises JSON mode, not JSON-schema enforcement.
+        self.assertFalse(result.schema_passed)
+        self.assertEqual(post.call_args.args[0], "https://ai-gateway.kilo.ai/api/v1/chat/completions")
+        self.assertEqual(post.call_args.args[1]["model"], "recursive/flint-v1.1:free")
+        self.assertEqual(post.call_args.args[1]["response_format"], {"type": "json_object"})
+        self.assertNotIn("Authorization", post.call_args.args[2])
+
+    def test_kilo_rejects_manual_endpoint_or_credential_override(self):
+        values = {
+            "KILO_FREE_ZERO_COST_CONFIRMED": "true",
+            "KILO_FREE_DATA_POLICY_CONFIRMED": "true",
+        }
+        with patch.dict(os.environ, values, clear=True):
+            for cfg in (
+                ProviderConfig("kilo", "", "recursive/flint-v1.1:free",
+                               base_url="https://attacker.invalid/api/v1", zero_cost_confirmed=True),
+                ProviderConfig("kilo", "unexpected-key", "recursive/flint-v1.1:free",
+                               base_url="https://ai-gateway.kilo.ai/api/v1", zero_cost_confirmed=True),
+            ):
+                with self.subTest(config=cfg), self.assertRaises(ProviderError):
+                    generate("kilo", "synthetic", config=cfg)
+
+    def test_kilo_429_is_terminal_quota_exhaustion_for_the_attempt(self):
+        from io import BytesIO
+        from urllib.error import HTTPError
+        cfg = ProviderConfig(
+            "kilo", "", "recursive/flint-v1.1:free",
+            base_url="https://ai-gateway.kilo.ai/api/v1", zero_cost_confirmed=True,
+        )
+        error = HTTPError("https://ai-gateway.kilo.ai/", 429, "limited", {}, BytesIO(b"{}"))
+        with patch.dict(os.environ, {
+            "KILO_FREE_ZERO_COST_CONFIRMED": "true",
+            "KILO_FREE_DATA_POLICY_CONFIRMED": "true",
+        }, clear=True), patch(
+            "openfooty_agents.providers.http_adapters.urlopen", side_effect=error,
+        ):
+            with self.assertRaises(ProviderError) as caught:
+                generate("kilo", "synthetic", config=cfg)
+        self.assertEqual(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
+        self.assertEqual(caught.exception.status_code, 429)
+
+    def test_kilo_requires_both_cost_and_data_policy_attestations(self):
+        with self.assertRaises(ProviderError):
+            load_provider_config("kilo", {
+                "KILO_FREE_ZERO_COST_CONFIRMED": "true",
+            })
+        with self.assertRaises(ProviderError):
+            load_provider_config("kilo", {
+                "KILO_FREE_DATA_POLICY_CONFIRMED": "true",
+            })
+
+    def test_kilo_rejects_dynamic_auto_router_and_non_allowlisted_models(self):
+        base = {
+            "KILO_FREE_ZERO_COST_CONFIRMED": "true",
+            "KILO_FREE_DATA_POLICY_CONFIRMED": "true",
+        }
+        for model in ("kilo-auto/free", "meta/muse-ember-1.1:free", "nvidia/nemotron-3-ultra-550b-a55b:free"):
+            with self.subTest(model=model), self.assertRaises(ProviderError):
+                load_provider_config("kilo", {**base, "KILO_FREE_MODEL": model})
+
     def test_gemini_request_shape_and_response(self):
         cfg = ProviderConfig("gemini", "secret", "gemini-test", zero_cost_confirmed=True)
         schema = {

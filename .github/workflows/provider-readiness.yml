@@ -24,6 +24,9 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL }}
       CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED }}
+      KILO_FREE_ZERO_COST_CONFIRMED: ${{ secrets.KILO_FREE_ZERO_COST_CONFIRMED }}
+      KILO_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.KILO_FREE_DATA_POLICY_CONFIRMED }}
+      KILO_FREE_MODEL: ${{ vars.KILO_FREE_MODEL }}
     steps:
       - name: Checkout central policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
