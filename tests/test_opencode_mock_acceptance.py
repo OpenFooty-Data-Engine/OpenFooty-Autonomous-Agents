@@ -85,19 +85,18 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(result["error"]["message"], "request_sequence_invalid")
         self.assertEqual(len(state.phases), 3)
 
-    def test_system_config_registers_provider_package_and_limits_scope(self):
+    def test_system_config_registers_catalog_alias_and_limits_scope(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
         self.assertEqual(config["model"], "opencode/openfooty-mock")
+        self.assertEqual(set(config["providers"]), {"opencode"})
         provider = config["providers"]["opencode"]
         self.assertNotIn("package", provider)
-        self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
-        self.assertNotIn("apiKey", model["settings"])
         model = provider["models"]["openfooty-mock"]
-        self.assertNotIn("package", model)
-        self.assertNotIn("settings", model)
         self.assertEqual(model["modelID"], "big-pickle")
+        self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertEqual(model["body"]["model"], MODEL_ID)
+        self.assertNotIn("apiKey", model["settings"])
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
         self.assertIn(("provider.use", "opencode", "allow"), policies)
