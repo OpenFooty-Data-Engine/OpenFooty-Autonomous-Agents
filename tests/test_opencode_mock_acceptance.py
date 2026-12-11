@@ -163,6 +163,8 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('report["registry_selected_model_available"]', harness)
         self.assertIn("activation_deadline = time.monotonic() + 20", harness)
         self.assertIn("models_dev_plugin_seen", harness)
+        self.assertIn("plugin_http_status = response.status", harness)
+        self.assertIn('"http_status": plugin_http_status if path == "/api/plugin" and plugin_payload is not None else response.status', harness)
         self.assertIn("def summarize_data(payload):", harness)
         self.assertIn('summary["data_count"] = len(data)', harness)
         self.assertIn('("id", "name", "status", "source", "error", "type")', harness)
