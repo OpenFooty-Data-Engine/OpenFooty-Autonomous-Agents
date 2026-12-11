@@ -105,7 +105,7 @@ class AuditorRepairLoopTests(unittest.TestCase):
         self.assertEqual(repair.repair_pull_request, 42)
         self.assertEqual(repair.repair_branch, "agent/feature-branch")
         self.assertEqual(repair.repair_head_sha, HEAD)
-        self.assertEqual(repair.repair_base_sha, BASE)
+        self.assertEqual(repair.repair_pr_base_sha, BASE)
         self.assertTrue(any("98765" in item for item in repair.acceptance_criteria))
         self.assertIn(original, store.snapshot.tasks)
         preserved = next(item for item in store.snapshot.tasks if item.task_id == original.task_id)
