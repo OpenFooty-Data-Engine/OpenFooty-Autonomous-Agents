@@ -52,6 +52,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
                 {"action": "mcp.use", "resource": "*", "effect": "deny"},
                 {"action": "skill.use", "resource": "*", "effect": "deny"},
                 {"action": "plugin.use", "resource": "*", "effect": "deny"},
+                {"action": "plugin.use", "resource": "opencode.models.dev", "effect": "allow"},
                 {"action": "websearch.use", "resource": "*", "effect": "deny"},
                 {"action": "integration.connect", "resource": "*", "effect": "deny"},
                 {"action": "integration.use", "resource": "*", "effect": "deny"},
