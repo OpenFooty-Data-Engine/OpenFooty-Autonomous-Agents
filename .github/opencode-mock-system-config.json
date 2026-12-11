@@ -12,6 +12,7 @@
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
         "provider": "localmock",
+        "apiKey": false,
         "baseURL": "http://127.0.0.1:8765/v1",
         "encoding": "none",
         "timeout": 5000
