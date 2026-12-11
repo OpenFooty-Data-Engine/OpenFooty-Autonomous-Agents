@@ -453,41 +453,54 @@ def reconcile_review_once(
             changed = True
             # A repaired child represents the same PR and exact base checkpoint.
             # Once its new head is approved, settle the original task lineage too.
+            # Validate the complete explicit repair_of chain before completing
+            # any ancestor. A broken link, cycle, changed PR or changed PR base
+            # must not partially settle the lineage.
+            ancestor_ids = []
             ancestor_id = task.repair_of
-            seen_ancestors = set()
-            while ancestor_id and ancestor_id in tasks and ancestor_id not in seen_ancestors:
+            seen_ancestors = {task.task_id}
+            lineage_valid = True
+            while ancestor_id is not None:
+                if ancestor_id not in tasks or ancestor_id in seen_ancestors:
+                    lineage_valid = False
+                    break
                 seen_ancestors.add(ancestor_id)
                 ancestor = tasks[ancestor_id]
                 try:
                     validate_task(ancestor)
+                    ancestor_checkpoint = decode_review_checkpoint(ancestor.checkpoint)
                 except ValueError:
+                    lineage_valid = False
                     break
                 if (
                     ancestor.repository != task.repository
                     or ancestor.status is not TaskStatus.AWAITING_REVIEW
-                ):
-                    break
-                if ancestor.repair_of is not None and ancestor.repair_of not in tasks:
-                    break
-                try:
-                    ancestor_checkpoint = decode_review_checkpoint(ancestor.checkpoint)
-                except ValueError:
-                    break
-                if (
-                    ancestor_checkpoint.repository != checkpoint.repository
+                    or ancestor_checkpoint.repository != checkpoint.repository
                     or ancestor_checkpoint.pull_request != checkpoint.pull_request
                     or ancestor_checkpoint.tested_base_sha != checkpoint.tested_base_sha
                 ):
+                    lineage_valid = False
                     break
-                tasks[ancestor_id] = replace(
-                    ancestor, status=TaskStatus.COMPLETED, owner=None, last_error="",
-                )
-                if ancestor_id in pending:
-                    pending.remove(ancestor_id)
-                if ancestor_id in blocked:
-                    blocked.remove(ancestor_id)
-                completed.append(ancestor_id)
+                if ancestor.repair_of is not None and ancestor.repair_of not in tasks:
+                    lineage_valid = False
+                    break
+                ancestor_ids.append(ancestor_id)
                 ancestor_id = ancestor.repair_of
+
+            if lineage_valid:
+                for ancestor_id in ancestor_ids:
+                    ancestor = tasks[ancestor_id]
+                    tasks[ancestor_id] = replace(
+                        ancestor, status=TaskStatus.COMPLETED, owner=None, last_error="",
+                    )
+                    if ancestor_id in pending:
+                        pending.remove(ancestor_id)
+                    if ancestor_id in blocked:
+                        blocked.remove(ancestor_id)
+                    if ancestor_id in repairs:
+                        repairs.remove(ancestor_id)
+                    completed.append(ancestor_id)
+
 
         if not changed:
             return snapshot, ReviewReconcileResult(
