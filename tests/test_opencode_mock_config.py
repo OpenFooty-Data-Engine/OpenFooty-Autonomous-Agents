@@ -19,6 +19,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
         self.assertEqual(provider["canonical"], "opencode")
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(provider["settings"]["provider"], "localmock")
+        self.assertIs(provider["settings"].get("apiKey"), False)
         self.assertEqual(model["modelID"], "big-pickle")
         self.assertEqual(model["body"]["model"], "mock-model")
 
