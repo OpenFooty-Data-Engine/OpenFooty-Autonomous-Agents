@@ -91,8 +91,8 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(config["model"], "opencode/big-pickle")
         provider = config["providers"]["opencode"]
         self.assertNotIn("package", provider)
-        self.assertEqual(model["package"], "@opencode/ai/providers/openai-compatible")
         model = provider["models"]["big-pickle"]
+        self.assertEqual(model["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(model["modelID"], "big-pickle")
         self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertEqual(model["body"]["model"], MODEL_ID)
