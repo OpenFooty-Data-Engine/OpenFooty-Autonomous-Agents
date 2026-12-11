@@ -269,6 +269,24 @@ def _same_repair_definition(existing: Task, proposed: Task) -> bool:
     ))
 
 
+def _has_active_repair_descendant(task_id: str, tasks: dict[str, Task]) -> bool:
+    """Keep ancestor checkpoints dormant while an in-place repair is active."""
+    active_statuses = {
+        TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.AWAITING_REVIEW,
+    }
+    for candidate in tasks.values():
+        if candidate.task_id == task_id or candidate.status not in active_statuses:
+            continue
+        current = candidate
+        seen = set()
+        while current.repair_of and current.repair_of in tasks and current.task_id not in seen:
+            if current.repair_of == task_id:
+                return True
+            seen.add(current.task_id)
+            current = tasks[current.repair_of]
+    return False
+
+
 def reconcile_review_once(
     store, evidence_reader: EvidenceReader, *, repositories: tuple[str, ...] | None = None,
 ) -> ReviewReconcileResult:
@@ -290,6 +308,9 @@ def reconcile_review_once(
         changed = False
         for task in snapshot.tasks:
             if task.status is not TaskStatus.AWAITING_REVIEW:
+                continue
+            if _has_active_repair_descendant(task.task_id, tasks):
+                pending.append(task.task_id)
                 continue
             if selected_repositories is not None and task.repository not in selected_repositories:
                 continue
@@ -414,6 +435,29 @@ def reconcile_review_once(
             )
             completed.append(task.task_id)
             changed = True
+            # A repaired child represents the same PR and exact base checkpoint.
+            # Once its new head is approved, settle the original task lineage too.
+            ancestor_id = task.repair_of
+            seen_ancestors = set()
+            while ancestor_id and ancestor_id in tasks and ancestor_id not in seen_ancestors:
+                seen_ancestors.add(ancestor_id)
+                ancestor = tasks[ancestor_id]
+                if (
+                    ancestor.repository != task.repository
+                    or ancestor.status is not TaskStatus.AWAITING_REVIEW
+                ):
+                    break
+                try:
+                    ancestor_checkpoint = decode_review_checkpoint(ancestor.checkpoint)
+                except ValueError:
+                    break
+                if ancestor_checkpoint.pull_request != checkpoint.pull_request:
+                    break
+                tasks[ancestor_id] = replace(
+                    ancestor, status=TaskStatus.COMPLETED, owner=None, last_error="",
+                )
+                completed.append(ancestor_id)
+                ancestor_id = ancestor.repair_of
 
         if not changed:
             return snapshot, ReviewReconcileResult(
