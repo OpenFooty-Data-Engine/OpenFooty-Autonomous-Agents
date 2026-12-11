@@ -178,6 +178,7 @@ def main() -> int:
         # empty catalog even though a real session entry point will wait for the
         # internal ConfigProviderPlugin and other plugins to finish activating.
         # Do not mistake that early, non-blocking catalog snapshot for failure.
+        # Session creation through the standalone run path waits for Plugin.awaitActivation.
         # Run the actual task through the standalone session path, which owns the
         # activation barrier. The mock server remains the authoritative proof that
         # the configured provider/model worked: it rejects any other model and
