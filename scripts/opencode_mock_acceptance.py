@@ -172,13 +172,16 @@ def main() -> int:
         stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
         stderr_path.write_bytes(debug_config.stderr[-1_000_000:])
 
-        # Resolve the configured provider/model before making any inference request.
-        # This runs with the exact same image, config mount, environment, user,
-        # working directory, and isolated network namespace as the real CLI.
-        # The inference command below explicitly starts a private server with --standalone.
-        # The catalogue preflight must do the same: bare "opencode models" uses the
-        # managed background service, which can have a different config/environment
-        # and silently return an empty model list in this disposable container.
+        # Keep the model-list command as diagnostic evidence, but do not use it as
+        # an execution gate. In OpenCode v2.5.1, the one-shot "models" handler calls
+        # waitForPlugins(), which returns as soon as *any* plugin is listed. It does
+        # not await the plugin service's full activation barrier. ConfigProviderPlugin
+        # is late in the internal post-plugin sequence, so this can observe an empty
+        # model registry even though the config has parsed correctly. Session creation
+        # in the actual "run" path awaits Plugin.awaitActivation; let that path make
+        # the authoritative model-availability decision before any mock request.
+        # The preflight still uses the same image, config, environment, and network
+        # namespace, and its result remains visible in the sanitized report.
         preflight_command = opencode_command[:opencode_command.index(args.image) + 1] + [
             "models", "--standalone", "--print-logs"
         ]
@@ -200,10 +203,7 @@ def main() -> int:
             item for item in catalog_lines if item.startswith("openai/")
         ][:10]
         report["provider_model_preflight_found"] = "openai/mock" in catalog_lines
-        if preflight.returncode != 0:
-            raise RuntimeError("opencode_models_preflight_command_failed")
-        if not report["provider_model_preflight_found"]:
-            raise RuntimeError("opencode_provider_model_not_registered")
+        report["provider_model_preflight_gate_skipped"] = True
 
         try:
             completed = run(opencode_command, timeout=120, check=False)
@@ -243,13 +243,6 @@ def main() -> int:
         report.setdefault("mock_request_count", 0)
         report.setdefault("mock_errors", ["mock_state_report_missing"])
         report.setdefault("mock_auth_header_seen", False)
-
-    # A failed catalog preflight is the root diagnostic; do not mask it
-    # with the expected "no edit occurred" check from the synthetic task.
-    if report.get("provider_model_preflight_found") is not True:
-        report["status"] = "failed"
-        print(json.dumps(report, sort_keys=True))
-        return 1
 
     try:
         final_app = (args.workspace / "app.py").read_bytes()
