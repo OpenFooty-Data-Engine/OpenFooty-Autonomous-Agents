@@ -408,13 +408,13 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             failure="A trusted test command failed",
             checks=(
                 SimpleNamespace(returncode=0, output="passing output"),
-                SimpleNamespace(returncode=1, output="\\x1b[31mAssertionError\\x1b[0m: expected 2, got None"),
+                SimpleNamespace(returncode=1, output="\x1b[31mAssertionError\x1b[0m: expected 2, got None"),
             ),
         ))
         self.assertIn("trusted test command failed", feedback)
         self.assertIn("AssertionError: expected 2, got None", feedback)
         self.assertNotIn("passing output", feedback)
-        self.assertNotIn("\\x1b", feedback)
+        self.assertNotIn("\x1b", feedback)
         self.assertLessEqual(len(feedback), 10_000)
         self.assertEqual(
             _patch_repair_feedback(SimpleNamespace(failure="secret raw worker output")),
