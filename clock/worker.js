@@ -4,6 +4,7 @@ import {
   createInitialClockState,
   settleTick,
 } from "./state.js";
+import { readLedgerShadow } from "./coordinator/shadow.js";
 
 const SANDBOX_REPOSITORY = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox";
 const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
@@ -43,12 +44,17 @@ export class RepositoryClock extends DurableObject {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       const state = await this.ctx.storage.get("state") ?? createInitialClockState();
+      const ledgerShadow = await this.ctx.storage.get("ledger_shadow_observation") ?? {
+        status: "disabled",
+        reason: "no_shadow_observation_recorded",
+      };
       return json({
         ok: true,
         component: "openfooty-sandbox-clock",
         mode: this.env.CLOCK_MODE || "shadow",
         target_repository: SANDBOX_REPOSITORY,
         state,
+        ledger_shadow: ledgerShadow,
       });
     }
 
@@ -96,10 +102,24 @@ export class RepositoryClock extends DurableObject {
 
     const mode = this.env.CLOCK_MODE || "shadow";
     if (mode === "shadow") {
+      let ledgerShadow = { status: "disabled", reason: "shadow_read_not_enabled" };
+      if (this.env.LEDGER_SHADOW_READ_ENABLED === "true") {
+        ledgerShadow = await readLedgerShadow({
+          token: this.env.LEDGER_READ_TOKEN,
+        });
+      }
+      try {
+        await this.ctx.storage.put("ledger_shadow_observation", {
+          observed_at_ms: Date.now(),
+          ...ledgerShadow,
+        });
+      } catch {
+        ledgerShadow = { status: "unavailable", reason: "observation_persistence_failed" };
+      }
       return this.settle(decision.tickId, {
         ok: false,
         shadow: true,
-      }, "shadow_tick_recorded");
+      }, "shadow_tick_recorded", 200, { ledger_shadow: ledgerShadow });
     }
 
     if (mode !== "dispatch") {
@@ -175,7 +195,7 @@ export class RepositoryClock extends DurableObject {
     }
   }
 
-  async settle(tickId, outcome, action, status = 200) {
+  async settle(tickId, outcome, action, status = 200, details = {}) {
     try {
       const state = await this.ctx.blockConcurrencyWhile(async () => {
         const current = await this.ctx.storage.get("state") ?? createInitialClockState();
@@ -183,7 +203,7 @@ export class RepositoryClock extends DurableObject {
         await this.ctx.storage.put("state", next);
         return next;
       });
-      return json({ ok: status < 500, action, tick_id: tickId, state }, status);
+      return json({ ok: status < 500, action, tick_id: tickId, state, ...details }, status);
     } catch {
       return json({ ok: false, error: "clock_settlement_failed" }, 503);
     }

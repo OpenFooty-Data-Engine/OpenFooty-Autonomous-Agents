@@ -36,6 +36,10 @@ jobs:
         run: node --check clock/coordinator/ledger.js
       - name: Run JavaScript durable ledger concurrency and recovery tests
         run: node --test clock/coordinator/ledger.test.js
+      - name: Validate read-only ledger shadow reader syntax
+        run: node --check clock/coordinator/shadow.js
+      - name: Run read-only ledger shadow integration tests
+        run: node --test clock/coordinator/shadow.test.js
 
   handoff-action-smoke:
     runs-on: ubuntu-latest
@@ -49,4 +53,4 @@ jobs:
           pull-request: "1"
           head-sha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           current-head-sha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-          changed-files: '["README.md"]'
+          changed-files: '[ "README.md" ]'
