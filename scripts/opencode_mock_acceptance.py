@@ -49,7 +49,9 @@ def main() -> int:
     stdout_path = args.diagnostics / "opencode.stdout.raw"
     stderr_path = args.diagnostics / "opencode.stderr.raw"
     state_path = args.diagnostics / "mock-state.json"
-    project_config_path = args.workspace / "opencode.json"
+    # XDG_CONFIG_HOME=/tmp makes the supported global config location
+    # /tmp/opencode/opencode.json. The synthetic workspace is not a Git
+    # checkout, so project-level discovery is not a reliable config source.
     for path in (stdout_path, stderr_path, state_path):
         path.unlink(missing_ok=True)
 
@@ -62,11 +64,12 @@ def main() -> int:
             raise RuntimeError("synthetic_task_initial_state_mismatch")
         if any(p.is_symlink() or not p.is_file() for p in args.workspace.iterdir()):
             raise RuntimeError("synthetic_workspace_file_type_invalid")
-        # OpenCode v2 does not consume the legacy OPENCODE_CONFIG override.
-        # Place the trusted config at the documented project-level discovery path
-        # and mount that single file read-only into the disposable workspace.
-        project_config_path.write_bytes((args.system_config / "opencode.json").read_bytes())
-        project_config_path.chmod(0o444)
+        # Use the documented XDG global config location rather than relying on the
+        # project-level discovery path for this isolated, synthetic task:
+        # XDG_CONFIG_HOME=/tmp resolves to /tmp/opencode/opencode.json.
+        config_file = args.system_config / "opencode.json"
+        if not config_file.is_file() or config_file.is_symlink():
+            raise RuntimeError("trusted_system_config_missing_or_invalid")
 
         # The mock server is a separate, minimal process/container in a network
         # namespace with no external interfaces. OpenCode shares only that
@@ -109,7 +112,7 @@ def main() -> int:
             "--user", "65532:65532",
             "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=128m,uid=65532,gid=65532,mode=700",
             "--mount", f"type=bind,src={args.workspace},dst=/workspace",
-            "--mount", f"type=bind,src={project_config_path},dst=/workspace/opencode.json,readonly",
+            "--mount", f"type=bind,src={args.system_config},dst=/tmp/opencode,readonly",
             "--env", "HOME=/tmp",
             "--env", "XDG_CONFIG_HOME=/tmp",
             "--env", "XDG_CACHE_HOME=/tmp",
@@ -181,7 +184,6 @@ def main() -> int:
         if server_started:
             run(["docker", "stop", "--time", "5", server_name], check=False)
             run(["docker", "rm", "-f", server_name], check=False)
-        project_config_path.unlink(missing_ok=True)
 
     if state_path.is_file():
         try:
