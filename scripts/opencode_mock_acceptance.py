@@ -138,9 +138,31 @@ def main() -> int:
         # Inspect the effective config using OpenCode's own diagnostic command
         # before asking its provider registry for models. This separates config
         # discovery/parsing from provider/model registration failures.
-        debug_config_command = opencode_command[:opencode_command.index(args.image) + 1] + [
-            "debug", "config"
-        ]
+        # "debug config" may write migration/backup files beside the config it
+        # resolves. Never point that diagnostic at the immutable trusted mount:
+        # copy the exact trusted bytes into a disposable writable tmpfs path and
+        # run the diagnostic against that copy. Inference and model preflight
+        # continue to use the original read-only trusted config below.
+        debug_prefix = opencode_command[:opencode_command.index(args.image)]
+        for index, value in enumerate(debug_prefix[:-1]):
+            if value == "--entrypoint":
+                debug_prefix[index + 1] = "python3"
+            elif value == "--env" and debug_prefix[index + 1] == "OPENCODE_CONFIG=/tmp/opencode/opencode.json":
+                debug_prefix[index + 1] = "OPENCODE_CONFIG=/tmp/opencode-debug/opencode.json"
+            elif value == "--env" and debug_prefix[index + 1] == "XDG_CONFIG_HOME=/tmp":
+                debug_prefix[index + 1] = "XDG_CONFIG_HOME=/tmp/opencode-debug-xdg"
+        debug_bootstrap = (
+            "import os, pathlib, shutil; "
+            "source=pathlib.Path('/tmp/opencode/opencode.json'); "
+            "target=pathlib.Path('/tmp/opencode-debug/opencode.json'); "
+            "target.parent.mkdir(parents=True, exist_ok=True); "
+            "shutil.copyfile(source, target); "
+            "pathlib.Path('/tmp/opencode-debug-xdg').mkdir(parents=True, exist_ok=True); "
+            "os.environ['OPENCODE_CONFIG']=str(target); "
+            "os.environ['XDG_CONFIG_HOME']='/tmp/opencode-debug-xdg'; "
+            "os.execv('/usr/local/bin/opencode', ['/usr/local/bin/opencode', 'debug', 'config'])"
+        )
+        debug_config_command = debug_prefix + [args.image, "-c", debug_bootstrap]
         debug_config = run(debug_config_command, timeout=30, check=False)
         debug_config_output = debug_config.stdout + b"\n" + debug_config.stderr
         report["debug_config_exit_code"] = debug_config.returncode
