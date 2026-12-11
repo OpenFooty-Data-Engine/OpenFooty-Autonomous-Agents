@@ -325,10 +325,15 @@ class AuditorRepairLoopTests(unittest.TestCase):
             Reader(), lambda _: self.fail("no queued work remains"),
             owner="worker-review", now=now, clock=lambda: now,
         )
-        self.assertEqual(second.review.completed_task_ids, (calls[0].task_id,))
+        self.assertEqual(
+            set(second.review.completed_task_ids),
+            {calls[0].task_id, original.task_id},
+        )
         repaired = next(item for item in store.snapshot.tasks if item.task_id == calls[0].task_id)
         self.assertEqual(repaired.status, TaskStatus.COMPLETED)
         self.assertEqual(repaired.repair_of, original.task_id)
+        original_after_repair = next(item for item in store.snapshot.tasks if item.task_id == original.task_id)
+        self.assertEqual(original_after_repair.status, TaskStatus.COMPLETED)
 
     def test_repair_attempt_limit_blocks_without_overwriting_history(self):
         original = waiting_task()
