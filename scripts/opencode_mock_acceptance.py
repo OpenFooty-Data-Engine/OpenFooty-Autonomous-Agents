@@ -89,6 +89,15 @@ def main() -> int:
         ]
         run(server_command)
         server_started = True
+        # Docker's none network has no bridge, gateway, or external interface.
+        # The OpenCode container joins this exact network namespace (not the
+        # default bridge), so its only reachable service is the loopback mock.
+        network_mode = run([
+            "docker", "inspect", "--format", "{{.HostConfig.NetworkMode}}", server_name,
+        ]).stdout.strip()
+        if network_mode != b"none":
+            raise RuntimeError("mock_network_namespace_not_isolated")
+        report["network_namespace_verified"] = True
 
         ready = False
         deadline = time.monotonic() + 20
@@ -128,10 +137,9 @@ def main() -> int:
             "--env", "XDG_DATA_HOME=/tmp/opencode-data",
             "--env", "TMPDIR=/tmp",
             "--env", "OPENCODE_DISABLE_AUTOUPDATE=true",
-            # Do not set OPENCODE_DISABLE_MODELS_FETCH: in OpenCode v2 it can
-            # suppress the provider/model catalog needed to register custom providers.
-            # Docker's network:none namespace is the egress control; model-catalog
-            # refreshes cannot reach the internet, while the bundled catalog remains usable.
+            # Keep model-catalog fetching enabled so custom providers remain
+            # registered. Network isolation is enforced below at the Docker
+            # namespace level, not by changing OpenCode's model-catalog behavior.
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
             "run", "--standalone", "--model", "openfooty-mock/big-pickle",
