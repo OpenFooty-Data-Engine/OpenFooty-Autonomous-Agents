@@ -128,9 +128,10 @@ def main() -> int:
             "--env", "XDG_DATA_HOME=/tmp/opencode-data",
             "--env", "TMPDIR=/tmp",
             "--env", "OPENCODE_DISABLE_AUTOUPDATE=true",
-            # The sandbox has no egress; use OpenCode's bundled model catalog and
-            # prevent a remote models.opencode.ai refresh during provider registration.
-            "--env", "OPENCODE_DISABLE_MODELS_FETCH=1",
+            # Do not set OPENCODE_DISABLE_MODELS_FETCH: in OpenCode v2 it can
+            # suppress the provider/model catalog needed to register custom providers.
+            # Docker's network:none namespace is the egress control; model-catalog
+            # refreshes cannot reach the internet, while the bundled catalog remains usable.
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
             "run", "--standalone", "--model", "openfooty-mock/big-pickle",
