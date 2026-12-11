@@ -104,6 +104,7 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertTrue(result["high_risk"])
         self.assertEqual(model.call_count, 2)
         self.assertEqual(result["providers"], ["cloudflare", "gemini"])
+        self.assertFalse(result["independence_degraded"])
         self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
 
     def test_high_risk_does_not_approve_if_either_model_finds_a_defect(self):
@@ -292,20 +293,48 @@ class GeminiLiveReviewFallbackTests(unittest.TestCase):
                 _model_review("review this exact diff", "gemini")
         live.assert_not_awaited()
 
-    def test_quota_exhaustion_does_not_bypass_to_live_endpoint(self):
-        with patch(
+    def test_gemini_quota_exhaustion_uses_separately_quota_checked_live_endpoint(self):
+        live_response = ModelResponse(
+            provider="gemini", model="gemini-4-live",
+            text='{"decision":"approve","summary":"No defects found","findings":[]}',
+        )
+        with patch.dict("os.environ", {
+            "GEMINI_FREE_MODELS": "gemini-4-live,gemini-3.8-live",
+            "GEMINI_ZERO_COST_CONFIRMED": "true",
+        }), patch(
             "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
             side_effect=ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED, 429),
         ), patch(
             "openfooty_agents.providers.live_api.generate_live_text",
-            new_callable=AsyncMock,
+            new_callable=AsyncMock, return_value=live_response,
         ) as live:
-            with self.assertRaises(ProviderError):
-                _model_review("review this exact diff", "gemini")
-        live.assert_not_awaited()
+            model, review = _model_review("review this exact diff", "gemini")
+        self.assertEqual(model, "gemini-4-live")
+        self.assertEqual(review["decision"], "approve")
+        live.assert_awaited_once()
 
-    def test_cloudflare_lane_never_uses_gemini_live_fallback(self):
-        with patch(
+    def test_cloudflare_quota_failure_uses_gemini_live_fallback(self):
+        live_response = ModelResponse(
+            provider="gemini", model="gemini-4-live",
+            text='{"decision":"approve","summary":"No defects found","findings":[]}',
+        )
+        with patch.dict("os.environ", {
+            "GEMINI_FREE_MODELS": "gemini-4-live",
+            "GEMINI_ZERO_COST_CONFIRMED": "true",
+        }), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
+            side_effect=ProviderError("cloudflare", FailureKind.QUOTA_EXHAUSTED, 429),
+        ), patch(
+            "openfooty_agents.providers.live_api.generate_live_text",
+            new_callable=AsyncMock, return_value=live_response,
+        ) as live:
+            model, review = _model_review("review this exact diff", "cloudflare")
+        self.assertEqual(model, "gemini-4-live")
+        self.assertEqual(review["decision"], "approve")
+        live.assert_awaited_once()
+
+    def test_live_fallback_can_be_disabled_explicitly(self):
+        with patch.dict("os.environ", {"GEMINI_LIVE_REVIEW_FALLBACK_ENABLED": "false"}), patch(
             "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
             side_effect=ProviderError("cloudflare", FailureKind.TRANSIENT, 503),
         ), patch(
