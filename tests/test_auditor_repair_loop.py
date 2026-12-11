@@ -360,7 +360,7 @@ class AuditorRepairLoopTests(unittest.TestCase):
                 return rejection(repository="someone-else/football-prediction-app")
 
         result = reconcile_review_once(store, Reader())
-        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertEqual(result.pending_task_ids, ("task-original",))
         self.assertFalse(result.repair_task_ids)
         self.assertEqual(len(store.snapshot.tasks), 1)
 
