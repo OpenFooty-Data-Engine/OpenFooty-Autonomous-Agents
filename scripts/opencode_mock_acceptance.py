@@ -7,6 +7,7 @@ validation never execute inside the OpenCode container.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import pathlib
@@ -71,6 +72,20 @@ def main() -> int:
         config_file = args.system_config / "opencode.json"
         if not config_file.is_file() or config_file.is_symlink():
             raise RuntimeError("trusted_system_config_missing_or_invalid")
+        trusted_config = json.loads(config_file.read_text(encoding="utf-8"))
+        report["trusted_config_file"] = {
+            "exists": True,
+            "bytes": config_file.stat().st_size,
+            "sha256": hashlib.sha256(config_file.read_bytes()).hexdigest(),
+            "provider_ids": sorted(trusted_config.get("providers", {})),
+            "model_ids": sorted(
+                f"{provider_id}/{model_id}"
+                for provider_id, provider in trusted_config.get("providers", {}).items()
+                for model_id in provider.get("models", {})
+            ),
+            "xdg_config_home": "/tmp",
+            "expected_global_config_path": "/tmp/opencode/opencode.json",
+        }
 
         # The mock server is a separate, minimal process/container in a network
         # namespace with no external interfaces. OpenCode shares only that
@@ -252,6 +267,18 @@ finally:
         p.terminate()
         try: p.wait(timeout=5)
         except subprocess.TimeoutExpired: p.kill(); p.wait(timeout=2)
+    try:
+        _, server_stderr = p.communicate(timeout=2)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        _, server_stderr = p.communicate(timeout=2)
+    decoded = server_stderr.decode("utf-8", "replace")
+    relevant = [
+        line[:500] for line in decoded.splitlines()
+        if any(term in line.casefold() for term in ("error", "warn", "provider", "config", "plugin", "package", "import", "failed"))
+    ]
+    result["server_stderr_chars"] = len(decoded)
+    result["server_stderr_diagnostics"] = relevant[-30:]
 print("OPENFOOTY_RUNTIME_REGISTRY=" + json.dumps(result, sort_keys=True))
 '''
         runtime_probe = run(runtime_probe_prefix + [args.image, "-c", runtime_probe_code], timeout=45, check=False)
