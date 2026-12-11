@@ -35,6 +35,22 @@ def fail(message):
     raise SystemExit(1)
 
 
+def normalize_patch_output(value):
+    """Accept a raw diff or one complete Markdown diff fence; reject malformed fences."""
+    if not isinstance(value, str):
+        raise TypeError("completion message content must be a string")
+    candidate = value.strip()
+    if candidate.startswith("```"):
+        lines = candidate.splitlines()
+        if len(lines) < 3 or lines[0].strip() != "```diff" or lines[-1].strip() != "```":
+            raise ValueError("malformed or unsupported fenced diff")
+        patch = "\n".join(lines[1:-1]).strip()
+        if not patch:
+            raise ValueError("fenced diff is empty")
+        return patch, True
+    return candidate, False
+
+
 def main():
     body = {
         "model": MODEL,
@@ -67,11 +83,12 @@ def main():
         data = json.loads(raw)
         choice = data["choices"][0]
         message = choice["message"]
-        patch = message["content"]
+        raw_patch = message["content"]
+        patch, is_fenced = normalize_patch_output(raw_patch)
         finish_reason = choice.get("finish_reason")
         actual_model = data.get("model")
     except (json.JSONDecodeError, AttributeError, KeyError, IndexError, TypeError) as exc:
-        preview = raw[:160].decode("utf-8", "replace").replace("\n", " ")
+        preview = raw[:160].decode("utf-8", "replace").replace("\n", " ")[:160]
         fail(f"invalid completion JSON/shape after {elapsed:.1f}s: {type(exc).__name__}; preview={preview}")
 
     usage = data.get("usage") or {}
@@ -80,6 +97,7 @@ def main():
         "elapsed_seconds:", round(elapsed, 1),
         "finish_reason:", finish_reason,
         "usage:", usage,
+        "patch_format:", "single fenced diff" if is_fenced else "raw diff",
         "patch_preview:", repr((patch or "")[:240]),
         flush=True,
     )
