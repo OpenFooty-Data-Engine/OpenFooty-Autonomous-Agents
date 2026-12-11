@@ -193,9 +193,19 @@ def main() -> int:
         for index, value in enumerate(runtime_probe_prefix):
             if value == f"type=bind,src={args.workspace},dst=/workspace":
                 runtime_probe_prefix[index] = value + ",readonly"
-        runtime_probe_code = r'''import json, subprocess, time, urllib.request, urllib.error
-p = subprocess.Popen(["/usr/local/bin/opencode", "serve", "--hostname", "127.0.0.1", "--port", "4096"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        runtime_probe_code = r'''import base64, json, os, secrets, subprocess, time, urllib.request, urllib.error
+password = secrets.token_urlsafe(32)
+p = subprocess.Popen(
+    ["/usr/local/bin/opencode", "serve", "--hostname", "127.0.0.1", "--port", "4096"],
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.PIPE,
+    env={**os.environ, "OPENCODE_PASSWORD": password},
+)
 base = "http://127.0.0.1:4096"
+auth = "Basic " + base64.b64encode(("opencode:" + password).encode("utf-8")).decode("ascii")
+def open_api(path, timeout):
+    request = urllib.request.Request(base + path, headers={"Authorization": auth})
+    return urllib.request.urlopen(request, timeout=timeout)
 paths = ("/api/provider", "/api/model", "/api/plugin")
 result = {"endpoints": {}, "provider_ids": [], "model_ids": [], "plugin_ids": []}
 def collect(value, keys):
@@ -216,14 +226,14 @@ try:
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline and p.poll() is None:
         try:
-            with urllib.request.urlopen(base + "/api/provider", timeout=2) as response:
+            with open_api("/api/provider", timeout=2) as response:
                 response.read()
             break
         except Exception:
             time.sleep(0.25)
     for path in paths:
         try:
-            with urllib.request.urlopen(base + path, timeout=5) as response:
+            with open_api(path, timeout=5) as response:
                 payload = json.loads(response.read().decode("utf-8"))
                 result["endpoints"][path] = {"http_status": response.status, "payload_type": type(payload).__name__, "top_level_keys": sorted(payload.keys())[:40] if isinstance(payload, dict) else []}
                 if path == "/api/provider":
