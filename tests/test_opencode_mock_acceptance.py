@@ -96,7 +96,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         model = provider["models"]["openfooty-mock"]
         self.assertNotIn("package", model)
         self.assertNotIn("settings", model)
-        self.assertEqual(model["modelID"], "openfooty-mock")
+        self.assertEqual(model["modelID"], "gpt-5-nano")
         self.assertEqual(model["body"]["model"], MODEL_ID)
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
