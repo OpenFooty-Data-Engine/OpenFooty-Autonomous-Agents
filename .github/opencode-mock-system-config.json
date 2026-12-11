@@ -13,14 +13,15 @@
   },
   "providers": {
     "opencode": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:8765/v1",
+        "apiKey": false
+      },
       "models": {
         "big-pickle": {
           "name": "OpenFooty deterministic mock model",
           "modelID": "big-pickle",
-          "settings": {
-            "baseURL": "http://127.0.0.1:8765/v1",
-            "apiKey": false
-          },
           "body": {
             "model": "mock-model"
           },
@@ -36,8 +37,7 @@
           "limit": {
             "context": 8192,
             "output": 1024
-          },
-          "package": "@opencode/ai/providers/openai-compatible"
+          }
         }
       }
     }
