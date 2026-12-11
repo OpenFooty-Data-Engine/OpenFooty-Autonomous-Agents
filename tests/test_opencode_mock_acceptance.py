@@ -177,7 +177,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('"openai/mock" in catalog_lines', harness)
         self.assertIn('report["provider_model_preflight_matching_provider_models"]', harness)
         self.assertNotIn('b"openai/mock" in preflight_output', harness)
-        self.assertIn('"opencode_provider_model_not_registered"', harness)
+        self.assertNotIn('"opencode_provider_model_not_registered"', harness)
         self.assertIn('report["provider_model_preflight_gate_skipped"] = True', harness)
         self.assertNotIn('raise RuntimeError("opencode_provider_model_not_registered")', harness)
         self.assertIn('"--read-only"', harness)
