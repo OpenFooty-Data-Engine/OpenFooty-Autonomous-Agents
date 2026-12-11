@@ -144,7 +144,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(store.load.call_count, 3)
         self.assertEqual(sleep.call_count, 2)
     def test_publisher_identity_is_verified_and_bound_for_auditor_exclusions(self):
-        from unittest.mock import patch
+        from unittest.mock import Mock, patch
 
         with (
             patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
@@ -804,7 +804,6 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         import hashlib
-        from openfooty_agents.coordinator.completion import CheckEvidence
         from openfooty_agents.coordinator.review import ReviewCheckpoint, decode_review_checkpoint
         from openfooty_agents.coordinator.scheduler import Task, WorkItem, attach_reconnaissance
         from openfooty_agents.execution.sandbox import CheckResult, ExecutionResult
@@ -846,10 +845,10 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             reconnaissance_reports=reports,
         )
         publisher_instance = SimpleNamespace(
-            update_reviewed_pull_request=__import__("unittest.mock", fromlist=["Mock"]).Mock(
+            update_reviewed_pull_request=Mock(
                 return_value=SimpleNamespace(pull_request_number=42),
             ),
-            publish_pull_request=__import__("unittest.mock", fromlist=["Mock"]).Mock(),
+            publish_pull_request=Mock(),
         )
 
         def checkout(repository, token, destination, *, ref="main"):
