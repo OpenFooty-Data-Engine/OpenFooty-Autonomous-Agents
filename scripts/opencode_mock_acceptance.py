@@ -142,7 +142,7 @@ def main() -> int:
             # namespace level, not by changing OpenCode's model-catalog behavior.
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
-            "run", "--standalone", "--model", "openai/openfooty-mock",
+            "run", "--standalone", "--model", "openfooty-mock/openfooty-mock",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
         # Inspect the effective config using OpenCode's own diagnostic command
@@ -290,12 +290,12 @@ print("OPENFOOTY_RUNTIME_REGISTRY=" + json.dumps(result, sort_keys=True))
         registry = run(registry_command, timeout=90, check=False)
         registry_output = (registry.stdout + b"\n" + registry.stderr).decode("utf-8", "replace")
         registry_models = sorted({
-            match.group(0) for line in registry_output.splitlines() if (match := re.search(r"(?<![A-Za-z0-9._-])openai/[A-Za-z0-9._:-]+", line))
-            if re.search(r"(?<![A-Za-z0-9._-])openai/[A-Za-z0-9._:-]+", line)
+            match.group(0) for line in registry_output.splitlines() if (match := re.search(r"(?<![A-Za-z0-9._-])openfooty-mock/[A-Za-z0-9._:-]+", line))
+            if re.search(r"(?<![A-Za-z0-9._-])openfooty-mock/[A-Za-z0-9._:-]+", line)
         })
         report["registry_model_inventory_exit_code"] = registry.returncode
         report["registry_catalog_alias_model_ids"] = registry_models
-        report["registry_selected_model_available"] = "openai/openfooty-mock" in registry_models
+        report["registry_selected_model_available"] = "openfooty-mock/openfooty-mock" in registry_models
         report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"
         report["opencode_execution_mode"] = "standalone_session"
         with stdout_path.open("ab") as stream:
