@@ -122,7 +122,7 @@ def main() -> int:
         # working directory, and isolated network namespace as the real CLI.
         preflight_command = opencode_command[:opencode_command.index(args.image) + 1] + ["models"]
         preflight = run(preflight_command, timeout=30, check=False)
-        preflight_output = preflight.stdout + b"\\n" + preflight.stderr
+        preflight_output = preflight.stdout + b"\n" + preflight.stderr
         stdout_path.write_bytes(preflight.stdout[-1_000_000:])
         stderr_path.write_bytes(preflight.stderr[-1_000_000:])
         report["provider_model_preflight_exit_code"] = preflight.returncode
