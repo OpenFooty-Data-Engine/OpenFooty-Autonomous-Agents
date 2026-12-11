@@ -109,6 +109,8 @@ def main() -> int:
             "--env", "XDG_DATA_HOME=/tmp",
             "--env", "TMPDIR=/tmp",
             "--env", "OPENCODE_DISABLE_AUTOUPDATE=true",
+            # Pin the exact mounted config file; do not depend on implicit config discovery.
+            "--env", "OPENCODE_CONFIG=/etc/opencode/opencode.json",
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
             "run", "--standalone", "--model", "localmock/mock",
