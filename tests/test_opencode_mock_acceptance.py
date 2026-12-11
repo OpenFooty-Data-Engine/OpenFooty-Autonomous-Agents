@@ -88,15 +88,15 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
     def test_system_config_allows_only_loopback_provider_and_workspace_read_edit(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
-        self.assertEqual(config["model"], "localmock/mock")
-        provider = config["providers"]["localmock"]
+        self.assertEqual(config["model"], "openai/mock")
+        provider = config["providers"]["openai"]
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
-        self.assertEqual(provider["settings"]["provider"], "localmock")
+        self.assertEqual("provider" not in provider["settings"] and True)
         self.assertNotIn("apiKey", provider["settings"])
         self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
-        self.assertIn(("provider.use", "localmock", "allow"), policies)
+        self.assertIn(("provider.use", "openai", "allow"), policies)
         self.assertIn(("tool.use", "*", "deny"), policies)
         self.assertIn(("tool.use", "read:/workspace/*", "allow"), policies)
         self.assertIn(("tool.use", "edit:/workspace/*", "allow"), policies)
