@@ -2,7 +2,7 @@ import base64
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review, _model_review, _parse_review
+from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review, _model_review, _parse_review, _safe_provider_failure
 from openfooty_agents.coordinator.merge_gate import MergePolicy
 from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
 from openfooty_agents.providers.routing import FailureKind
@@ -50,6 +50,10 @@ class FakeAPI:
 
 
 class AutonomousAuditorTests(unittest.TestCase):
+    def test_fallback_failure_reports_the_provider_that_actually_failed(self):
+        failure = ProviderError("gemini", FailureKind.CONFIGURATION)
+        self.assertEqual(_safe_provider_failure("cloudflare", failure), "gemini_configuration")
+
     def test_low_risk_pr_is_approved_by_separate_identity_after_model_pass(self):
         read_api = FakeAPI(login="merge-actor")
         reviewer_api = FakeAPI()
