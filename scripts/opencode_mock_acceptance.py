@@ -223,18 +223,43 @@ def main() -> int:
         )
         registry_start = run(registry_command, timeout=30, check=False)
         report["provider_registry_server_started"] = registry_start.returncode == 0
-        probe_code = (
-            "import json,time,urllib.request,urllib.error; "
-            "base='http://127.0.0.1:4096'; deadline=time.monotonic()+15; result=None; "
-            "while_done=False; "
-            "exec('while time.monotonic()<deadline:\\n try:\\n  p=json.load(urllib.request.urlopen(base+\'/api/provider\',timeout=2)); m=json.load(urllib.request.urlopen(base+\'/api/model\',timeout=2)); result=(p,m); break\\n except Exception:\\n  time.sleep(0.25)'); "
-            "providers,models=result if result is not None else ([],[]); "
-            "def walk(x):\n if isinstance(x,dict):\n  yield x\n  for v in x.values(): yield from walk(v)\n elif isinstance(x,list):\n  for v in x: yield from walk(v); "
-            "pd=list(walk(providers)); md=list(walk(models)); "
-            "pids=sorted({x['id'] for x in pd if isinstance(x.get('id'),str) and ('activation' in x or 'package' in x)}); "
-            "mids=sorted({x['providerID']+'/'+x['id'] for x in md if isinstance(x.get('providerID'),str) and isinstance(x.get('id'),str)}); "
-            "print(json.dumps({'provider_ids':pids,'model_ids':mids,'probe_ok':result is not None}))"
-        )
+        probe_code = """import json, time, urllib.request
+base = "http://127.0.0.1:4096"
+deadline = time.monotonic() + 15
+result = None
+while time.monotonic() < deadline:
+    try:
+        with urllib.request.urlopen(base + "/api/provider", timeout=2) as response:
+            providers = json.load(response)
+        with urllib.request.urlopen(base + "/api/model", timeout=2) as response:
+            models = json.load(response)
+        result = (providers, models)
+        break
+    except Exception:
+        time.sleep(0.25)
+
+def walk(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from walk(child)
+
+provider_data, model_data = result if result is not None else ([], [])
+provider_objects = list(walk(provider_data))
+model_objects = list(walk(model_data))
+provider_ids = sorted({
+    item["id"] for item in provider_objects
+    if isinstance(item.get("id"), str) and ("activation" in item or "package" in item)
+})
+model_ids = sorted({
+    item["providerID"] + "/" + item["id"] for item in model_objects
+    if isinstance(item.get("providerID"), str) and isinstance(item.get("id"), str)
+})
+print(json.dumps({"provider_ids": provider_ids, "model_ids": model_ids, "probe_ok": result is not None}))
+"""
         probe = run(["docker", "exec", server_name, "python3", "-c", probe_code], timeout=25, check=False)
         report["provider_registry_probe_exit_code"] = probe.returncode
         try:
@@ -275,6 +300,7 @@ def main() -> int:
     finally:
         # Ensure a timed-out CLI cannot leave an OpenCode container running
         # against the writable synthetic workspace after the host harness exits.
+        run(["docker", "rm", "-f", opencode_name + "-registry"], check=False)
         run(["docker", "rm", "-f", opencode_name], check=False)
         if server_started:
             run(["docker", "stop", "--time", "5", server_name], check=False)
