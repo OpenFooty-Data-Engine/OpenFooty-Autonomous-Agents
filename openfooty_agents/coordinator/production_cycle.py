@@ -622,6 +622,28 @@ def _persist_github_cooldown_state(state_store, governor) -> str:
 
 
 
+def _safe_auditor_provider_failure_code(detail: str) -> str:
+    """Retain the normalized failing provider/category without exposing payloads.
+
+    This accepts only the compact diagnostic emitted by the independent auditor.
+    Raw SDK messages, prompts, credentials, and arbitrary exception text are
+    deliberately excluded from reconciliation output.
+    """
+    if not isinstance(detail, str):
+        return ""
+    match = re.fullmatch(
+        r"auditor_provider_unavailable_"
+        r"(cloudflare|gemini|gemini_live)_"
+        r"([a-z0-9_]{1,32})"
+        r"(?:_([1-5][0-9]{2}))?",
+        detail,
+    )
+    if match is None:
+        return ""
+    provider, category, status = match.groups()
+    return provider + "_" + category + ("_" + status if status else "")
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -923,11 +945,17 @@ def _run_guarded_merge_reconciliation(
                 # A model outage is not an approval and cannot reach the merge
                 # gate. Record it as deferred, not a hard failure: the next
                 # scheduled reconciliation cycle will retry the still-open PR.
+                # Preserve only the auditor's allowlisted provider/category code
+                # so operators can distinguish a Gemini outage from Cloudflare
+                # without logging SDK messages, prompts, or credential material.
+                provider_failure_code = _safe_auditor_provider_failure_code(detail)
                 decisions.append({
                     "task_id": task.task_id,
                     "status": "deferred",
                     "reason": "auditor_provider_temporarily_unavailable",
                     "reason_code": "auditor_transient_retry_next_cycle",
+                    **({"provider_failure_code": provider_failure_code}
+                       if provider_failure_code else {}),
                     "retry_on_next_cycle": True,
                     "merged": False,
                 })
