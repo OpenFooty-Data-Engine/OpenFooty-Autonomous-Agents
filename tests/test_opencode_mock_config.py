@@ -46,7 +46,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
             config["policies"],
             [
                 {"action": "provider.use", "resource": "*", "effect": "deny"},
-                {"action": "provider.use", "resource": "opencode", "effect": "allow"},
+                {"action": "provider.use", "resource": "openai", "effect": "allow"},
                 {"action": "tool.use", "resource": "*", "effect": "deny"},
                 {"action": "tool.use", "resource": "read:/workspace/*", "effect": "allow"},
                 {"action": "tool.use", "resource": "edit:/workspace/*", "effect": "allow"},
