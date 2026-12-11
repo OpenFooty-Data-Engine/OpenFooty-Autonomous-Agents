@@ -103,7 +103,15 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn(("tool.use", "*", "deny"), policies)
         self.assertIn(("tool.use", "read:/workspace/*", "allow"), policies)
         self.assertIn(("tool.use", "edit:/workspace/*", "allow"), policies)
-        for action in ("mcp.use", "skill.use", "plugin.use", "websearch.use", "integration.connect", "integration.use"):
+        self.assertIn(("plugin.use", "*", "deny"), policies)
+        self.assertIn(("plugin.use", "opencode.models.dev", "allow"), policies)
+        plugin_allows = {
+            item["resource"]
+            for item in config["policies"]
+            if item["action"] == "plugin.use" and item["effect"] == "allow"
+        }
+        self.assertEqual(plugin_allows, {"opencode.models.dev"})
+        for action in ("mcp.use", "skill.use", "websearch.use", "integration.connect", "integration.use"):
             self.assertIn((action, "*", "deny"), policies)
 
     def test_host_side_diagnostics_redact_both_streams_and_delete_raw_files(self):
