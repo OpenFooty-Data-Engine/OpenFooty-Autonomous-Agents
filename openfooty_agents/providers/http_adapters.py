@@ -346,10 +346,6 @@ def generate(
                     "json_schema": json_schema,
                 }
         headers = {"Authorization": f"Bearer {selected.api_key}"}
-        if name == "openrouter":
-            # Never let OpenRouter silently substitute a different model/provider.
-            payload["provider"] = {"allow_fallbacks": False}
-            payload["temperature"] = 0
     else:
         url = (selected.base_url or "").rstrip("/") + "/chat/completions"
         payload = {
@@ -357,6 +353,23 @@ def generate(
             "messages": [{"role": "user", "content": prompt}],
             "max_tokens": max_tokens,
         }
+        if name == "openrouter":
+            if response_mime_type == "application/json":
+                if response_schema is None:
+                    payload["response_format"] = {"type": "json_object"}
+                else:
+                    payload["response_format"] = {
+                        "type": "json_schema",
+                        "json_schema": {
+                            "name": "openfooty_code_patch_proposal",
+                            "schema": _cloudflare_json_schema(response_schema),
+                            "strict": True,
+                        },
+                    }
+            # Pin the request to the selected free model and forbid paid or
+            # alternate-provider substitution by the gateway.
+            payload["provider"] = {"allow_fallbacks": False}
+            payload["temperature"] = 0
         headers = {"Authorization": f"Bearer {selected.api_key}"}
 
     try:
