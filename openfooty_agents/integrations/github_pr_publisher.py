@@ -281,6 +281,7 @@ class GitHubPullRequestPublisher:
         if (
             pr.get("state") != "open" or pr.get("draft") is not False
             or head.get("ref") != branch or head.get("sha") != expected_head_sha
+            or ((head.get("repo") or {}).get("full_name")) != repository
             or base.get("ref") != "main" or base.get("sha") != tested_base_sha
         ):
             raise PublishError("Reviewed PR identity or exact head changed; refusing in-place repair")
@@ -338,6 +339,7 @@ class GitHubPullRequestPublisher:
             number != pull_request or url != expected_url
             or refreshed.get("state") != "open" or refreshed.get("draft") is not False
             or refreshed_head.get("ref") != branch or refreshed_head.get("sha") != commit_sha
+            or ((refreshed_head.get("repo") or {}).get("full_name")) != repository
             or refreshed_base.get("ref") != "main"
             or refreshed_base.get("sha") != tested_base_sha
         ):
