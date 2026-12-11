@@ -827,7 +827,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             repair_pull_request=42,
             repair_branch="agent/feature-branch",
             repair_head_sha=head,
-            repair_base_sha=base,
+            repair_pr_base_sha=base,
         )
         task = attach_reconnaissance(task, scan_id, head)
         report = {
