@@ -337,12 +337,38 @@ _ISOLATED_FAILURES = {
 
 
 def _patch_repair_feedback(execution) -> str:
-    """Map only known patch-application failures to bounded, safe model guidance."""
+    """Give the engineer actionable, bounded feedback from patch and test failures.
+
+    Test output originates in the credential-free isolated worker. It is still
+    treated as untrusted data by the model prompt and is never written to logs
+    or the durable task ledger.
+    """
     if execution.failure == "Patch applied no file changes":
         return "The previous diff applied no file changes. Produce a real, non-empty change to the requested file."
     if execution.failure in {"Patch failed git apply --check", "Patch could not be applied"}:
         return "The previous diff did not apply to the exact base revision. Rebuild it using exact source lines and correct unified-diff hunk line numbers."
-    return ""
+    if execution.failure != "A trusted test command failed":
+        return ""
+
+    parts = [
+        "The patch applied, but a trusted test command failed. Diagnose the failure, "
+        "correct the implementation or tests without weakening acceptance criteria, "
+        "and return a complete replacement patch."
+    ]
+    for index, check in enumerate(getattr(execution, "checks", ())):
+        if getattr(check, "returncode", 0) == 0:
+            continue
+        output = getattr(check, "output", "")
+        if not isinstance(output, str) or not output.strip():
+            continue
+        output = re.sub(r"\\x1b\\[[0-?]*[ -/]*[@-~]", "", output)
+        output = "".join(char for char in output if char in "\\n\\r\\t" or ord(char) >= 32)
+        output = output[-6_000:]
+        parts.append(
+            f"Untrusted output from failing trusted check {index + 1} "
+            f"(exit code {check.returncode}):\\n{output}"
+        )
+    return "\\n\\n".join(parts)[:10_000]
 
 
 
