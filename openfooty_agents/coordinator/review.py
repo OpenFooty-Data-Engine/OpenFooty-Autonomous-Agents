@@ -456,6 +456,10 @@ def reconcile_review_once(
                 tasks[ancestor_id] = replace(
                     ancestor, status=TaskStatus.COMPLETED, owner=None, last_error="",
                 )
+                if ancestor_id in pending:
+                    pending.remove(ancestor_id)
+                if ancestor_id in blocked:
+                    blocked.remove(ancestor_id)
                 completed.append(ancestor_id)
                 ancestor_id = ancestor.repair_of
 
