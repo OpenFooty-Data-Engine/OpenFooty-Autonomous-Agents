@@ -256,7 +256,7 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
         repair_pull_request=checkpoint.pull_request,
         repair_branch=repair_branch,
         repair_head_sha=reviewed_sha,
-        repair_base_sha=checkpoint.tested_base_sha,
+        repair_pr_base_sha=checkpoint.tested_base_sha,
     )
     validate_task(repair)
     return repair
@@ -267,7 +267,7 @@ def _same_repair_definition(existing: Task, proposed: Task) -> bool:
     return all(getattr(existing, field) == getattr(proposed, field) for field in (
         "task_id", "repository", "title", "priority", "work_items",
         "acceptance_criteria", "dependencies", "max_attempts", "repair_of", "role",
-        "repair_pull_request", "repair_branch", "repair_head_sha", "repair_base_sha",
+        "repair_pull_request", "repair_branch", "repair_head_sha", "repair_pr_base_sha",
     ))
 
 
