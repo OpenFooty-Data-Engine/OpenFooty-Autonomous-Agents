@@ -280,4 +280,5 @@ class GitHubCompletionEvidenceReader:
             review_reviewed_sha=review_sha,
             review_findings=findings,
             pr_head_branch=str((pr.get("head") or {}).get("ref") or ""),
+            pr_head_repository=str(((pr.get("head") or {}).get("repo") or {}).get("full_name") or ""),
         )
