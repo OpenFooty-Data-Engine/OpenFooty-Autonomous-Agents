@@ -52,6 +52,10 @@ function makeTask(id = "task-1", overrides = {}) {
     repair_of: null,
     role: "engineering",
     attempt_history: [],
+    repair_pull_request: null,
+    repair_branch: "",
+    repair_head_sha: "",
+    repair_base_sha: "",
     ...overrides,
   };
 }
@@ -112,8 +116,48 @@ test("serializes and decodes the Python v1 task-ledger shape deterministically",
     "acceptance_criteria", "attempt_history", "attempts", "checkpoint", "dependencies",
     "last_error", "max_attempts", "owner", "priority", "reconnaissance_base_sha",
     "reconnaissance_sha", "repair_of", "repository", "role", "status", "task_id",
-    "title", "work_items",
+    "title", "work_items", "repair_pull_request", "repair_branch",
+    "repair_head_sha", "repair_base_sha",
   ].sort());
+});
+
+test("in-place repair PR identity survives Python-compatible ledger round-trip", () => {
+  const repair = makeTask("repair-42", {
+    role: "engineering2",
+    repair_of: "original-task",
+    repair_pull_request: 42,
+    repair_branch: "agent/feature-branch",
+    repair_head_sha: "d".repeat(40),
+    repair_base_sha: "b".repeat(40),
+  });
+  const decoded = decodeSnapshot(encodeSnapshot({ tasks: [repair], claims: [] }));
+  assert.deepEqual(decoded.tasks[0], repair);
+  assert.equal(encodeSnapshot(decoded), encodeSnapshot({ tasks: [repair], claims: [] }));
+});
+
+test("in-place repair metadata must be complete, exact and assigned to Engineering 2", () => {
+  assert.throws(() => validateSnapshot({
+    tasks: [makeTask("partial", {
+      role: "engineering2", repair_of: "original-task", repair_pull_request: 42,
+    })],
+    claims: [],
+  }), /requires the PR number/);
+  assert.throws(() => validateSnapshot({
+    tasks: [makeTask("wrong-role", {
+      repair_of: "original-task", repair_pull_request: 42,
+      repair_branch: "agent/feature-branch",
+      repair_head_sha: "d".repeat(40), repair_base_sha: "b".repeat(40),
+    })],
+    claims: [],
+  }), /restricted to Engineering 2/);
+  assert.throws(() => validateSnapshot({
+    tasks: [makeTask("unsafe-branch", {
+      role: "engineering2", repair_of: "original-task", repair_pull_request: 42,
+      repair_branch: "../main",
+      repair_head_sha: "d".repeat(40), repair_base_sha: "b".repeat(40),
+    })],
+    claims: [],
+  }), /branch name is invalid/);
 });
 
 test("rejects malformed snapshots, duplicate IDs, invalid roles and unbound running tasks", () => {
