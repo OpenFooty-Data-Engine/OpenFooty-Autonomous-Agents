@@ -192,18 +192,91 @@ def main() -> int:
         with stderr_path.open("ab") as stream:
             stream.write(preflight.stderr[-1_000_000:])
         report["provider_model_preflight_exit_code"] = preflight.returncode
-        # Publish only model identifiers; raw CLI output is consumed by the sanitizer.
+        # Compare parser output with a sanitized raw-token check. ANSI formatting and
+        # CLI presentation changes must not be mistaken for missing registration.
+        decoded_preflight = preflight_output.decode("utf-8", "replace")
+        ansi_free_preflight = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", decoded_preflight)
         catalog_lines = [
             line.strip()
-            for line in preflight_output.decode("utf-8", "replace").splitlines()
+            for line in ansi_free_preflight.splitlines()
             if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+", line.strip())
         ]
+        report["provider_model_preflight_stdout_chars"] = len(preflight.stdout)
+        report["provider_model_preflight_stderr_chars"] = len(preflight.stderr)
+        report["provider_model_preflight_raw_mentions_openai_mock"] = bool(
+            re.search(r"(?<![A-Za-z0-9_.-])openai/mock(?![A-Za-z0-9_./:-])", ansi_free_preflight)
+        )
         report["provider_model_preflight_model_count"] = len(catalog_lines)
         report["provider_model_preflight_matching_provider_models"] = [
             item for item in catalog_lines if item.startswith("openai/")
         ][:10]
-        report["provider_model_preflight_found"] = "openai/mock" in catalog_lines
-        report["provider_model_preflight_gate_skipped"] = True
+        report["provider_model_preflight_found"] = report["provider_model_preflight_raw_mentions_openai_mock"]
+
+        # Independently inspect OpenCode's v2.5.1 HTTP registry. These exact routes
+        # are defined by the pinned release's protocol: GET /api/provider and GET
+        # /api/model. The server shares only the mock's network namespace; a Python
+        # stdlib client inside that namespace queries loopback and emits IDs only.
+        registry_name = opencode_name + "-registry"
+        run(["docker", "rm", "-f", registry_name], check=False)
+        image_index = opencode_command.index(args.image)
+        registry_command = (
+            ["docker", "run", "-d", "--name", registry_name]
+            + opencode_command[opencode_command.index("--network"):image_index + 1]
+            + ["serve", "--hostname", "127.0.0.1", "--port", "4096"]
+        )
+        registry_start = run(registry_command, timeout=30, check=False)
+        report["provider_registry_server_started"] = registry_start.returncode == 0
+        probe_code = """import json, time, urllib.request
+base = "http://127.0.0.1:4096"
+deadline = time.monotonic() + 15
+result = None
+while time.monotonic() < deadline:
+    try:
+        with urllib.request.urlopen(base + "/api/provider", timeout=2) as response:
+            providers = json.load(response)
+        with urllib.request.urlopen(base + "/api/model", timeout=2) as response:
+            models = json.load(response)
+        result = (providers, models)
+        break
+    except Exception:
+        time.sleep(0.25)
+
+def walk(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from walk(child)
+
+provider_data, model_data = result if result is not None else ([], [])
+provider_objects = list(walk(provider_data))
+model_objects = list(walk(model_data))
+provider_ids = sorted({
+    item["id"] for item in provider_objects
+    if isinstance(item.get("id"), str) and ("activation" in item or "package" in item)
+})
+model_ids = sorted({
+    item["providerID"] + "/" + item["id"] for item in model_objects
+    if isinstance(item.get("providerID"), str) and isinstance(item.get("id"), str)
+})
+print(json.dumps({"provider_ids": provider_ids, "model_ids": model_ids, "probe_ok": result is not None}))
+"""
+        probe = run(["docker", "exec", server_name, "python3", "-c", probe_code], timeout=25, check=False)
+        report["provider_registry_probe_exit_code"] = probe.returncode
+        try:
+            registry = json.loads(probe.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            registry = {"probe_ok": False, "provider_ids": [], "model_ids": []}
+        report["provider_registry_probe_ok"] = registry.get("probe_ok") is True
+        report["provider_registry_provider_ids"] = registry.get("provider_ids", [])[:30]
+        report["provider_registry_model_ids"] = registry.get("model_ids", [])[:50]
+        report["provider_registry_has_openai"] = "openai" in report["provider_registry_provider_ids"]
+        report["provider_registry_has_openai_mock"] = "openai/mock" in report["provider_registry_model_ids"]
+        run(["docker", "rm", "-f", registry_name], check=False)
+
+        report["provider_model_preflight_gate_skipped"] = True;
 
         try:
             completed = run(opencode_command, timeout=120, check=False)
