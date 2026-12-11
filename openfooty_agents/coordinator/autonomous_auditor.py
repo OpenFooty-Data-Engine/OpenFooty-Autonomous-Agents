@@ -273,6 +273,11 @@ def _safe_provider_failure(provider: str, exc: Exception) -> str:
     raw_kind = getattr(exc, "kind", None)
     kind = getattr(raw_kind, "value", raw_kind)
     if isinstance(kind, str):
+        # A short cooldown created by a transient 5xx/timeout is retryable;
+        # a persisted quota cooldown is not. Preserve that distinction in the
+        # machine-readable failure code consumed by the coordinator.
+        if kind == "cooldown" and bool(getattr(exc, "transient_cooldown", False)):
+            kind = "transient"
         allowed = {
             "transient", "quota_exhausted", "configuration",
             "invalid_output", "refusal", "permission", "unknown",
@@ -381,7 +386,10 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
             if model in allowed_live_models
         ]
         if not candidates:
-            raise ProviderError("gemini", FailureKind.CONFIGURATION) from None
+            # No Live model is configured: preserve the original text-lane
+            # failure so the coordinator can defer a transient outage rather
+            # than misreporting it as a permanent configuration error.
+            raise exc
         last_failure = None
         for live_model in candidates:
             try:
