@@ -24,6 +24,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
         self.assertEqual(provider["settings"]["provider"], "openai")
         # Explicit false prevents ambient environment credentials from being loaded.
         self.assertIs(provider["settings"]["apiKey"], False)
+        self.assertEqual(provider["settings"]["transport"], "http")
         self.assertEqual(model["modelID"], MODEL_ID)
         self.assertNotIn("body", model)
 
