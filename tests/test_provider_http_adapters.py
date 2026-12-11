@@ -74,7 +74,7 @@ class ProviderAdapterTests(unittest.TestCase):
 
     def test_openrouter_request_is_pinned_to_free_model_and_no_provider_fallback(self):
         cfg = ProviderConfig(
-            "openrouter", "secret", "recursive/flint-v1.1:free",
+            "openrouter", "secret", "meta/muse-ember-1.1:free",
             base_url="https://openrouter.ai/api/v1", zero_cost_confirmed=True,
         )
         with patch.dict(os.environ, {"OPENROUTER_ZERO_COST_CONFIRMED": "true"}), patch(
@@ -90,7 +90,7 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertTrue(result.json_mode)
         self.assertTrue(result.schema_passed)
         self.assertEqual(post.call_args.args[0], "https://openrouter.ai/api/v1/chat/completions")
-        self.assertEqual(post.call_args.args[1]["model"], "recursive/flint-v1.1:free")
+        self.assertEqual(post.call_args.args[1]["model"], "meta/muse-ember-1.1:free")
         self.assertEqual(post.call_args.args[1]["provider"], {"allow_fallbacks": False})
         self.assertEqual(post.call_args.args[1]["response_format"]["type"], "json_schema")
         self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
