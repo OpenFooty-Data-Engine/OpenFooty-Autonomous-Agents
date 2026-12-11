@@ -17,18 +17,37 @@ class OpenCodeMockAcceptanceActivationTests(unittest.TestCase):
             source,
         )
         self.assertIn(
-            'report["provider_registry_readiness_source"] = "standalone_session_activation"',
+            'report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"',
             source,
         )
 
-    def test_early_provider_catalog_snapshot_is_not_a_hard_gate(self):
+    def test_live_model_registry_is_inspected_before_inference_without_becoming_a_gate(self):
         source = (
             Path(__file__).resolve().parents[1]
             / "scripts"
             / "opencode_mock_acceptance.py"
         ).read_text(encoding="utf-8")
 
-        self.assertNotIn("registry_command =", source)
+        registry_start = source.index("registry_command =")
+        inference_start = source.index(
+            "completed = run(opencode_command, timeout=120, check=False)"
+        )
+        self.assertLess(registry_start, inference_start)
+        self.assertIn('"models", "--standalone"', source)
+        self.assertIn(
+            'report["registry_model_inventory_exit_code"] = registry.returncode',
+            source,
+        )
+        self.assertIn(
+            'report["registry_opencode_model_ids"] = registry_models',
+            source,
+        )
+        self.assertIn(
+            'report["registry_selected_model_available"] = "opencode/big-pickle" in registry_models',
+            source,
+        )
+        self.assertIn('value + ",readonly"', source)
+        # Registry absence is diagnostic evidence, not a new pre-inference exit gate.
         self.assertNotIn("opencode_provider_model_not_registered", source)
         self.assertNotIn("completed = run(attached_opencode_command", source)
 

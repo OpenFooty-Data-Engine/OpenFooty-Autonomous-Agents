@@ -173,19 +173,33 @@ def main() -> int:
         stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
         stderr_path.write_bytes(debug_config.stderr[-1_000_000:])
 
-        # OpenCode v2.5.1's provider/model HTTP catalog routes do not themselves
-        # await Plugin.awaitActivation. A cold location can therefore return an
-        # empty catalog even though a real session entry point will wait for the
-        # internal ConfigProviderPlugin and other plugins to finish activating.
-        # Do not mistake that early, non-blocking catalog snapshot for failure.
-        # Session creation through the standalone run path waits for Plugin.awaitActivation.
-        # Run the actual task through the standalone session path, which owns the
-        # activation barrier. The mock server remains the authoritative proof that
-        # the configured provider/model worked: it rejects any other model and
-        # requires exactly read -> edit -> final with no auth headers.
-        report["provider_model_preflight_gate_skipped"] = True
-        report["provider_registry_readiness_source"] = "standalone_session_activation"
+        # The models CLI waits for plugin activation before querying /api/model.
+        # This is deliberately different from a cold direct catalog HTTP read:
+        # it tells us whether the configured provider/model actually materialized
+        # in the live registry before the inference session is created.
+        registry_command = opencode_command[:opencode_command.index(args.image)] + [
+            args.image, "models", "--standalone",
+        ]
+        # Registry inspection is read-only with respect to the synthetic task.
+        for index, value in enumerate(registry_command):
+            if value == f"type=bind,src={args.workspace},dst=/workspace":
+                registry_command[index] = value + ",readonly"
+        registry = run(registry_command, timeout=90, check=False)
+        registry_output = (registry.stdout + b"\n" + registry.stderr).decode("utf-8", "replace")
+        registry_models = sorted({
+            line.strip() for line in registry_output.splitlines()
+            if line.strip().startswith("opencode/")
+        })
+        report["registry_model_inventory_exit_code"] = registry.returncode
+        report["registry_opencode_model_ids"] = registry_models
+        report["registry_selected_model_available"] = "opencode/big-pickle" in registry_models
+        report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"
         report["opencode_execution_mode"] = "standalone_session"
+        with stdout_path.open("ab") as stream:
+            stream.write(b"\nREGISTRY INVENTORY\n")
+            stream.write(registry.stdout[-1_000_000:])
+        with stderr_path.open("ab") as stream:
+            stream.write(registry.stderr[-1_000_000:])
 
         try:
             completed = run(opencode_command, timeout=120, check=False)
