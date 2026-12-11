@@ -29,7 +29,7 @@ Pinned references:
 
 ## Runtime boundary
 
-The manual-only workflow requires both confirmation inputs to be true. It downloads only the previously verified v2.5.1 artifact, verifies its archive checksum and recorded build inputs, and checks the loaded image's non-root identity and disabled auto-update setting.
+The manual-only workflow requires both confirmation inputs to be true and the run ID of a successful verified image-build workflow. The run ID is an explicit input so a rebuilt artifact can be selected after expiry; the image-build workflow retains artifacts for up to 90 days. It verifies the archive checksum and recorded build inputs, and checks the loaded image's non-root identity and disabled auto-update setting.
 
 OpenCode runs inside a disposable container with:
 
