@@ -271,11 +271,12 @@ def _same_repair_definition(existing: Task, proposed: Task) -> bool:
     ))
 
 
-def _has_active_repair_descendant(task_id: str, tasks: dict[str, Task]) -> bool:
-    """Keep ancestor checkpoints dormant while an in-place repair is active."""
+def _active_repair_descendants(task_id: str, tasks: dict[str, Task]) -> tuple[str, ...]:
+    """Return active repair descendants so ancestor checkpoints stay dormant."""
     active_statuses = {
         TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.AWAITING_REVIEW,
     }
+    active = []
     for candidate in tasks.values():
         if candidate.task_id == task_id or candidate.status not in active_statuses:
             continue
@@ -283,10 +284,11 @@ def _has_active_repair_descendant(task_id: str, tasks: dict[str, Task]) -> bool:
         seen = set()
         while current.repair_of and current.repair_of in tasks and current.task_id not in seen:
             if current.repair_of == task_id:
-                return True
+                active.append(candidate.task_id)
+                break
             seen.add(current.task_id)
             current = tasks[current.repair_of]
-    return False
+    return tuple(sorted(active))
 
 
 def reconcile_review_once(
@@ -311,8 +313,10 @@ def reconcile_review_once(
         for task in snapshot.tasks:
             if task.status is not TaskStatus.AWAITING_REVIEW:
                 continue
-            if _has_active_repair_descendant(task.task_id, tasks):
+            active_repairs = _active_repair_descendants(task.task_id, tasks)
+            if active_repairs:
                 pending.append(task.task_id)
+                repairs.extend(active_repairs)
                 continue
             if selected_repositories is not None and task.repository not in selected_repositories:
                 continue
