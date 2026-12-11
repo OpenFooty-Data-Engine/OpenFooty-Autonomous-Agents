@@ -90,6 +90,15 @@ def _safe_patch_agent_value_error(exc: ValueError) -> tuple[str, str]:
 
 
 
+def _is_transient_auditor_failure(detail: str) -> bool:
+    """Recognize only normalized transient model outages eligible for deferral."""
+    if not isinstance(detail, str) or not detail.startswith((
+        "auditor_provider_unavailable_", "auditor_model_unavailable_",
+    )):
+        return False
+    return "transient" in detail.split("_")
+
+
 def select_sandbox_settled_tasks(tasks, sandbox_repository: str):
     """Select only settled tasks belonging to the sandbox execution repository.
 
@@ -1592,12 +1601,25 @@ def _run_guarded_merge_reconciliation(
                     and all(char.islower() or char.isdigit() or char == "_" for char in detail)
                     else ""
                 )
-            decisions.append({
-                "task_id": task.task_id,
-                "status": "blocked",
-                "reason": f"merge_gate_{type(exc).__name__}",
-                **({"reason_code": safe_code} if safe_code else {}),
-            })
+            if _is_transient_auditor_failure(detail):
+                # A model outage is not an approval and cannot reach the merge
+                # gate. Record it as deferred, not a hard failure: the next
+                # scheduled reconciliation cycle will retry the still-open PR.
+                decisions.append({
+                    "task_id": task.task_id,
+                    "status": "deferred",
+                    "reason": "auditor_provider_temporarily_unavailable",
+                    "reason_code": "auditor_transient_retry_next_cycle",
+                    "retry_on_next_cycle": True,
+                    "merged": False,
+                })
+            else:
+                decisions.append({
+                    "task_id": task.task_id,
+                    "status": "blocked",
+                    "reason": f"merge_gate_{type(exc).__name__}",
+                    **({"reason_code": safe_code} if safe_code else {}),
+                })
             # Once the shared request governor defers work, stop this cycle.
             # Repeated attempts cannot succeed until the next cycle and only
             # produce misleading per-PR failures.

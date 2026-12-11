@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import re
+import time
 from urllib.parse import quote
 
 from openfooty_agents.coordinator.merge_gate import MergePolicy, _is_high_risk
@@ -272,6 +273,11 @@ def _safe_provider_failure(provider: str, exc: Exception) -> str:
     raw_kind = getattr(exc, "kind", None)
     kind = getattr(raw_kind, "value", raw_kind)
     if isinstance(kind, str):
+        # A short cooldown created by a transient 5xx/timeout is retryable;
+        # a persisted quota cooldown is not. Preserve that distinction in the
+        # machine-readable failure code consumed by the coordinator.
+        if kind == "cooldown" and bool(getattr(exc, "transient_cooldown", False)):
+            kind = "transient"
         allowed = {
             "transient", "quota_exhausted", "configuration",
             "invalid_output", "refusal", "permission", "unknown",
@@ -315,13 +321,43 @@ def _live_review_fallback_eligible(exc: Exception, provider: str) -> bool:
 
 
 def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
+    # The provider adapter already retries once and the Gemini router tries
+    # every allowlisted text model. If that entire lane still reports a
+    # transient failure, wait for its explicit short cooldown and retry the
+    # same provider once more before considering the separate Live fallback.
+    # Never retry daily quota exhaustion, permission/configuration failures,
+    # invalid structured output, or a long persisted cooldown.
+    last_error = None
+    for attempt in range(2):
+        try:
+            response = generate_with_fallback(
+                (provider,), prompt, timeout_seconds=60, max_tokens=4096,
+                task="evidence_review" if provider == "gemini" else None,
+                response_mime_type="application/json", response_schema=_REVIEW_SCHEMA,
+            )
+            return response.model, _parse_review(response.text)
+        except ProviderError as exc:
+            last_error = exc
+            raw_kind = getattr(exc, "kind", None)
+            kind = getattr(raw_kind, "value", raw_kind)
+            transient = (
+                kind == "transient"
+                or (kind == "cooldown" and bool(getattr(exc, "transient_cooldown", False)))
+            )
+            if not transient or attempt == 1:
+                break
+            delay = getattr(exc, "retry_after_seconds", None)
+            if delay is None:
+                delay = 2 ** attempt
+            if isinstance(delay, bool) or not isinstance(delay, (int, float)) or delay < 0 or delay > 120:
+                break
+            time.sleep(float(delay))
+        except Exception:
+            raise
     try:
-        response = generate_with_fallback(
-            (provider,), prompt, timeout_seconds=60, max_tokens=4096,
-            task="evidence_review" if provider == "gemini" else None,
-            response_mime_type="application/json", response_schema=_REVIEW_SCHEMA,
-        )
-        return response.model, _parse_review(response.text)
+        if last_error is None:
+            raise ProviderError(provider, FailureKind.TRANSIENT)
+        raise last_error
     except Exception as exc:
         if (
             os.environ.get("GEMINI_LIVE_REVIEW_FALLBACK_ENABLED", "true").strip().lower() == "false"
@@ -350,7 +386,10 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
             if model in allowed_live_models
         ]
         if not candidates:
-            raise ProviderError("gemini", FailureKind.CONFIGURATION) from None
+            # No Live model is configured: preserve the original text-lane
+            # failure so the coordinator can defer a transient outage rather
+            # than misreporting it as a permanent configuration error.
+            raise exc
         last_failure = None
         for live_model in candidates:
             try:

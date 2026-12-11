@@ -50,6 +50,51 @@ class FakeAPI:
 
 
 class AutonomousAuditorTests(unittest.TestCase):
+    def test_transient_provider_failure_is_retried_once_after_retry_after(self):
+        response = ModelResponse(
+            provider="gemini", model="gemini-text",
+            text='{"decision":"approve","summary":"No defects","findings":[]}',
+        )
+        failure = ProviderError(
+            "gemini", FailureKind.TRANSIENT, 503, retry_after_seconds=3,
+        )
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
+            side_effect=[failure, response],
+        ) as generate, patch(
+            "openfooty_agents.coordinator.autonomous_auditor.time.sleep",
+        ) as sleep:
+            model, review = _model_review("review exact diff", "gemini")
+        self.assertEqual((model, review["decision"]), ("gemini-text", "approve"))
+        self.assertEqual(generate.call_count, 2)
+        sleep.assert_called_once_with(3.0)
+
+    def test_persisted_non_transient_cooldown_is_not_retried(self):
+        failure = ProviderError(
+            "gemini", FailureKind.COOLDOWN, retry_after_seconds=3600,
+            transient_cooldown=False,
+        )
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
+            side_effect=failure,
+        ) as generate, patch(
+            "openfooty_agents.coordinator.autonomous_auditor.time.sleep",
+        ) as sleep, patch.dict("os.environ", {"GEMINI_FREE_MODELS": ""}):
+            with self.assertRaises(ProviderError):
+                _model_review("review exact diff", "gemini")
+        generate.assert_called_once()
+        sleep.assert_not_called()
+
+    def test_transient_cooldown_is_normalized_as_transient_for_next_cycle(self):
+        failure = ProviderError(
+            "gemini", FailureKind.COOLDOWN, retry_after_seconds=60,
+            transient_cooldown=True,
+        )
+        self.assertEqual(
+            _safe_provider_failure("gemini", failure),
+            "gemini_transient",
+        )
+
     def test_fallback_failure_reports_the_provider_that_actually_failed(self):
         failure = ProviderError("gemini", FailureKind.CONFIGURATION)
         self.assertEqual(_safe_provider_failure("cloudflare", failure), "gemini_configuration")
