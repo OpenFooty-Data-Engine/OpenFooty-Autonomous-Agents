@@ -22,8 +22,8 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
         self.assertNotIn("canonical", provider)
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(provider["settings"]["provider"], "openai")
-        # Explicit false prevents ambient environment credentials from being loaded.
-        self.assertIs(provider["settings"]["apiKey"], False)
+        # Unauthenticated compatible endpoints must omit apiKey; OpenCode documents omission rather than false.
+        self.assertNotIn("apiKey", provider["settings"])
         self.assertEqual(provider["settings"]["transport"], "http")
         self.assertEqual(model["modelID"], MODEL_ID)
         self.assertNotIn("body", model)

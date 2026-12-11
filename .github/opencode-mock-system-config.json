@@ -12,7 +12,6 @@
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
         "provider": "openai",
-        "apiKey": false,
         "transport": "http",
         "baseURL": "http://127.0.0.1:8765/v1",
         "encoding": "none",

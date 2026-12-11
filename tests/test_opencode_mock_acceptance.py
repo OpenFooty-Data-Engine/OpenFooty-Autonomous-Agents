@@ -95,7 +95,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         # Keep the catalog provider's runtime identity aligned with the model prefix; canonical
         # would rewrite that identity and is not needed for this loopback override.
         self.assertNotIn("canonical", provider)
-        self.assertIs(provider["settings"]["apiKey"], False)  # explicitly suppress environment/API-key auth
+        # Unauthenticated compatible endpoints must omit apiKey; OpenCode documents omission rather than false.
         self.assertEqual(provider["models"]["mock"]["modelID"], MODEL_ID)
         self.assertNotIn("body", provider["models"]["mock"])
         self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
