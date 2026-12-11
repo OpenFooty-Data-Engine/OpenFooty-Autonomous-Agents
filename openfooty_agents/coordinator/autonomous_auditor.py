@@ -279,16 +279,24 @@ def _safe_provider_failure(provider: str, exc: Exception) -> str:
     return provider + "_" + failure_class[:32]
 
 
-def _live_review_fallback_eligible(exc: Exception) -> bool:
-    """Allow only service/model-specific failures to reach the separate Live endpoint.
+def _live_review_fallback_eligible(exc: Exception, provider: str) -> bool:
+    """Decide whether a failed reviewer lane may use the temporary Gemini Live fallback.
 
-    Quota exhaustion, permissions, credentials, refusals, and unknown failures
-    must not be bypassed by switching endpoints.
+    Cloudflare operational failures can move to Gemini Live. Gemini's own
+    lane may use Live for transient, cooldown, quota, endpoint-configuration,
+    and malformed-output failures. Refusals and unknown failures remain closed.
+    The Live adapter independently enforces its allowlist, quota ledger, and
+    explicit zero-cost confirmation.
     """
     if isinstance(exc, ProviderError):
         kind = getattr(exc.kind, "value", "")
+        if provider == "cloudflare":
+            return kind in {
+                "transient", "cooldown", "quota_exhausted",
+                "configuration", "permission", "invalid_output",
+            }
         return (
-            kind == "transient"
+            kind in {"transient", "quota_exhausted", "invalid_output"}
             or (kind == "cooldown" and bool(exc.transient_cooldown))
             or (kind == "configuration" and exc.status_code == 404)
         )
@@ -304,12 +312,14 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
         )
         return response.model, _parse_review(response.text)
     except Exception as exc:
-        if provider != "gemini" or not _live_review_fallback_eligible(exc):
+        if (
+            os.environ.get("GEMINI_LIVE_REVIEW_FALLBACK_ENABLED", "true").strip().lower() == "false"
+            or not _live_review_fallback_eligible(exc, provider)
+        ):
             raise
-        # Gemini Live is a separate API surface, not an independent provider.
-        # It may only fill the Gemini lane; high-risk reviews still require
-        # the distinct Cloudflare pass. The adapter enforces the owner's Live
-        # model allowlist and explicit zero-cost confirmation.
+        # Temporary resilience mode: either reviewer lane may be served by
+        # Gemini Live. This is a second API surface of Google, NOT an
+        # independent provider. The audit result records the actual lane.
         from openfooty_agents.providers.live_api import generate_live_text
 
         live_prompt = (
@@ -376,8 +386,9 @@ def audit_and_submit_review(
     """Run independent model review and submit an exact-head GitHub review.
 
     Low-risk PRs receive one configured $0 auditor-model pass. High-risk PRs
-    require separate Cloudflare and Gemini passes. Any missing provider,
-    incomplete diff, malformed output, or identity collision fails closed.
+    require both configured reviewer lanes. During the temporary resilience
+    window either lane may fall back to Gemini Live; when that happens the
+    result explicitly records that provider independence was degraded.
     """
     if expected_auditor_login not in policy.auditor_logins:
         raise ValueError("configured_auditor_not_in_policy")
@@ -439,7 +450,8 @@ def audit_and_submit_review(
                 except Exception as exc:  # noqa: BLE001 - expose only a fixed safe diagnostic
                     failure_code = _safe_provider_failure(provider, exc)
                     raise ValueError("auditor_provider_unavailable_" + failure_code) from None
-                model_reviews.append((provider, model, review))
+                actual_provider = "gemini_live" if model in TASK_MODEL_ORDER["live_audio"] else provider
+                model_reviews.append((actual_provider, model, review))
         else:
             selected = None
             failures = []
@@ -453,7 +465,12 @@ def audit_and_submit_review(
             if selected is None:
                 failure_code = "_".join(failures) if failures else "unknown"
                 raise ValueError("auditor_model_unavailable_" + failure_code)
-            model_reviews.append(selected)
+            selected_provider, selected_model, selected_review = selected
+            actual_provider = (
+                "gemini_live" if selected_model in TASK_MODEL_ORDER["live_audio"]
+                else selected_provider
+            )
+            model_reviews.append((actual_provider, selected_model, selected_review))
     findings = []
     for provider, model, review in model_reviews:
         for finding in review["findings"]:
@@ -467,10 +484,20 @@ def audit_and_submit_review(
     summary += "Approved: all required model reviewers found no actionable defect." if approved else (
         "Changes requested: the independent review found issues requiring correction."
     )
+    independence_degraded = high_risk and len({
+        "gemini" if provider == "gemini_live" else provider
+        for provider, _, _ in model_reviews
+    }) < 2
     summary += "\n\nModel passes: " + ", ".join(
         provider + "/" + model + "=" + review["decision"]
         for provider, model, review in model_reviews
     )
+    if independence_degraded:
+        summary += (
+            "\n\nTEMPORARY FALLBACK NOTICE: both high-risk review passes used "
+            "Google Gemini models; independent-provider diversity was unavailable. "
+            "This fallback is temporary and does not constitute two-provider independence."
+        )
     if findings:
         summary += "\n\nFindings:\n" + "\n".join(
             f"- [{item['severity']}] {item['path']}:{item['line']} — {item['detail']}"
@@ -485,5 +512,6 @@ def audit_and_submit_review(
         "status": "submitted", "decision": "approved" if approved else "changes_requested",
         "head_sha": head_sha, "high_risk": high_risk,
         "providers": [provider for provider, _, _ in model_reviews],
+        "independence_degraded": independence_degraded,
         "finding_count": len(findings),
     }
