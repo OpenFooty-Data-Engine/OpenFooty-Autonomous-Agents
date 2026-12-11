@@ -58,6 +58,28 @@ Kilo's live model catalogue marks Flint as potentially using prompts for trainin
 
 The adapter sends no Authorization header, uses no dynamic router, and does not add Kilo to any production role preference list. It does not automatically retry a 429 because the free quota is shared by IP. The 200/hour published limit is not a daily allowance and cannot be treated as a guaranteed 4,800 requests/day. A durable shared quota ledger and privacy-approved data policy are prerequisites for any production routing change. JSON mode is supported; the current Flint catalogue does not advertise strict JSON-schema enforcement, so local schema validation remains mandatory and `schema_passed` remains false.
 
+### Kilo engineering benchmark result and next candidate
+
+The pinned Flint model passed a basic marker smoke test but **did not pass**
+the synthetic engineering benchmark. Across the first five manual benchmark
+runs, it repeatedly exhausted output tokens while reasoning, timed out, or
+returned a malformed unified diff that could not be applied. No hidden contract
+test suite was passed. Flint is therefore **not approved for engineering
+dispatch** and must remain outside production role routing.
+
+A separate manual-only evaluation workflow tests
+`nvidia/nemotron-3.5-lightning:free` against the same disposable one-file
+coding task. This is an isolated candidate test, not a routing change. Kilo's
+live catalogue identifies the NVIDIA free endpoint as trial-only and states
+that requests may be logged and used to improve NVIDIA services. Use synthetic
+data only; never submit private repository source, personal data, credentials,
+or confidential information. The workflow makes one request, has no retries
+or paid fallback, and applies any generated patch only inside a temporary
+directory. A successful result must include an applicable patch and pass every
+local contract test before the model can be considered for a further,
+more demanding evaluation.
+
+
 
 ## Consolidated setup checklist (only when ready)
 
