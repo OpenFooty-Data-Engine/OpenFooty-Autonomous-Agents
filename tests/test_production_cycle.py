@@ -802,7 +802,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
     def test_engineering2_repairs_the_existing_pr_head_instead_of_creating_a_new_pr(self):
         from types import SimpleNamespace
-        from unittest.mock import patch
+        from unittest.mock import Mock, patch
         import hashlib
         from openfooty_agents.coordinator.review import ReviewCheckpoint, decode_review_checkpoint
         from openfooty_agents.coordinator.scheduler import Task, WorkItem, attach_reconnaissance
