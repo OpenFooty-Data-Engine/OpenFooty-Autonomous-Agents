@@ -116,11 +116,28 @@ def main() -> int:
             "run", "--standalone", "--model", "localmock/mock",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
+        # Resolve the configured provider/model before making any inference request.
+        # This runs with the exact same image, config mount, environment, user,
+        # working directory, and isolated network namespace as the real CLI.
+        preflight_command = opencode_command[:opencode_command.index(args.image) + 1] + ["models"]
+        preflight = run(preflight_command, timeout=30, check=False)
+        preflight_output = preflight.stdout + b"\\n" + preflight.stderr
+        stdout_path.write_bytes(preflight.stdout[-1_000_000:])
+        stderr_path.write_bytes(preflight.stderr[-1_000_000:])
+        report["provider_model_preflight_exit_code"] = preflight.returncode
+        report["provider_model_preflight_found"] = b"localmock/mock" in preflight_output
+        if preflight.returncode != 0:
+            raise RuntimeError("opencode_models_preflight_command_failed")
+        if not report["provider_model_preflight_found"]:
+            raise RuntimeError("opencode_provider_model_not_registered")
+
         try:
             completed = run(opencode_command, timeout=120, check=False)
             opencode_exit = completed.returncode
-            stdout_path.write_bytes(completed.stdout[-1_000_000:])
-            stderr_path.write_bytes(completed.stderr[-1_000_000:])
+            with stdout_path.open("ab") as stream:
+                stream.write(completed.stdout[-1_000_000:])
+            with stderr_path.open("ab") as stream:
+                stream.write(completed.stderr[-1_000_000:])
         except subprocess.TimeoutExpired as exc:
             stdout_path.write_bytes((exc.stdout or b"")[-1_000_000:])
             stderr_path.write_bytes((exc.stderr or b"")[-1_000_000:])
