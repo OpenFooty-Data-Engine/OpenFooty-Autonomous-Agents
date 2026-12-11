@@ -92,6 +92,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         provider = config["providers"]["localmock"]
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(provider["settings"]["provider"], "localmock")
+        self.assertIs(provider["settings"]["apiKey"], False)
         self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
