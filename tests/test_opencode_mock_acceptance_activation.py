@@ -34,6 +34,14 @@ class OpenCodeMockAcceptanceActivationTests(unittest.TestCase):
 
         self.assertIn('"serve", "--hostname", "127.0.0.1", "--port", "4096"', source)
         self.assertIn('("/api/provider", "/api/model", "/api/plugin")', source)
+        self.assertIn('password = secrets.token_urlsafe(32)', source)
+        self.assertIn('"OPENCODE_PASSWORD": password', source)
+        self.assertIn('("opencode:" + password).encode("utf-8")', source)
+        self.assertIn('headers={"Authorization": auth}', source)
+        self.assertIn('with open_api(path, timeout=5) as response:', source)
+        # The password is ephemeral, local to the probe process, and never emitted.
+        self.assertNotIn('OPENCODE_PASSWORD=', source)
+
         self.assertIn('report["runtime_api_provider_ids"]', source)
         self.assertIn('report["runtime_api_model_ids"]', source)
         self.assertIn('report["runtime_api_plugin_ids"]', source)
