@@ -178,6 +178,8 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('provider_model_preflight_stderr_chars', harness)
         self.assertIn('fetch("/api/provider")', harness)
         self.assertIn('fetch("/api/model")', harness)
+        self.assertIn('["docker", "exec", registry_name, "python3", "-c", probe_code]', harness)
+        self.assertNotIn('["docker", "exec", server_name, "python3", "-c", probe_code]', harness)
         self.assertIn('"serve", "--hostname", "127.0.0.1", "--port", "4096"', harness)
         self.assertIn('"run", "--attach", "http://127.0.0.1:4096"', harness)
         self.assertIn('"--dir", "/workspace"', harness)

@@ -276,7 +276,7 @@ print(json.dumps({
     "last_error": last_error,
 }))
 """
-        probe = run(["docker", "exec", server_name, "python3", "-c", probe_code], timeout=35, check=False)
+        probe = run(["docker", "exec", registry_name, "python3", "-c", probe_code], timeout=35, check=False)
         report["provider_registry_probe_exit_code"] = probe.returncode
         try:
             registry = json.loads(probe.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
