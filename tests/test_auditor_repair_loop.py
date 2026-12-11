@@ -352,6 +352,62 @@ class AuditorRepairLoopTests(unittest.TestCase):
         original_after_repair = next(item for item in store.snapshot.tasks if item.task_id == original.task_id)
         self.assertEqual(original_after_repair.status, TaskStatus.COMPLETED)
 
+    def test_ancestor_is_not_completed_when_its_pr_base_checkpoint_differs(self):
+        original = waiting_task()
+        other_base = "e" * 40
+        repaired_tree = "f" * 40
+        repaired_head = "a" * 40
+        child_checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=42,
+            tested_base_sha=other_base, tested_tree_sha=repaired_tree,
+            required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+        ))
+        child = Task(
+            task_id="repair-child",
+            repository=REPOSITORY,
+            title="Repair reviewed PR",
+            priority=1,
+            work_items=(WorkItem(
+                "finding-1", "Fix reviewer finding",
+                ("src/feature.py",), ("Fix the finding",),
+            ),),
+            acceptance_criteria=("Fix the finding",),
+            repair_of=original.task_id,
+            role="engineering2",
+            status=TaskStatus.AWAITING_REVIEW,
+            checkpoint=child_checkpoint,
+            repair_pull_request=42,
+            repair_branch="agent/feature-branch",
+            repair_head_sha=HEAD,
+            repair_pr_base_sha=other_base,
+        )
+        store = MemoryStore(LedgerSnapshot((original, child)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return CompletionEvidence(
+                    repository=REPOSITORY, pull_request=42, pr_state="open",
+                    is_draft=False, merged=False, author_id="engineering-agent",
+                    pr_head_sha=repaired_head, tested_base_sha=other_base,
+                    tested_tree_sha=repaired_tree, published_tree_sha=repaired_tree,
+                    required_checks=("unit-tests",),
+                    check_runs=(CheckEvidence("unit-tests", repaired_head, "completed", "success"),),
+                    independent_review=IndependentReview(
+                        "trusted-auditor", "auditor", repaired_head, "approved",
+                    ),
+                    review_decision="approved",
+                    review_reviewer_id="trusted-auditor",
+                    review_reviewed_sha=repaired_head,
+                    pr_head_branch="agent/feature-branch",
+                    pr_head_repository=REPOSITORY,
+                )
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.completed_task_ids, ("repair-child",))
+        self.assertIn(original.task_id, result.pending_task_ids)
+        original_after = next(item for item in store.snapshot.tasks if item.task_id == original.task_id)
+        self.assertEqual(original_after.status, TaskStatus.AWAITING_REVIEW)
+
     def test_repair_attempt_limit_blocks_without_overwriting_history(self):
         original = waiting_task()
         old_repairs = tuple(Task(
