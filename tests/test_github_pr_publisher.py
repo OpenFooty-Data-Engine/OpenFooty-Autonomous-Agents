@@ -230,6 +230,8 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
                 if method == "POST" and path.endswith("/git/commits"):
                     self.assert_parent = payload["parents"]
                     return {"sha": "e" * 40}
+                if method == "GET" and path.endswith(f"/git/refs/heads/{branch_name}"):
+                    return {"object": {"sha": head}}
                 if method == "PATCH" and path.endswith(f"/git/refs/heads/{branch_name}"):
                     self.ref_update = payload
                     return {"object": {"sha": "e" * 40}}
