@@ -169,11 +169,17 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
     reviewer = getattr(evidence, "review_reviewer_id", "")
     reviewed_sha = getattr(evidence, "review_reviewed_sha", "")
     findings = getattr(evidence, "review_findings", ())
+    repair_branch = getattr(evidence, "pr_head_branch", "")
     if (
         getattr(evidence, "review_decision", "") != "changes_requested"
         or reviewer not in checkpoint.auditor_logins
         or reviewer == getattr(evidence, "author_id", None)
         or reviewed_sha != getattr(evidence, "pr_head_sha", None)
+        or getattr(evidence, "tested_base_sha", None) != checkpoint.tested_base_sha
+        or not isinstance(repair_branch, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,239}", repair_branch)
+        or ".." in repair_branch or "//" in repair_branch
+        or repair_branch.endswith(("/", "."))
         or not findings
         or len(findings) > 50
     ):
@@ -246,6 +252,10 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
         max_attempts=3,
         repair_of=task.task_id,
         role=Role.ENGINEERING2.value,
+        repair_pull_request=checkpoint.pull_request,
+        repair_branch=repair_branch,
+        repair_head_sha=reviewed_sha,
+        repair_base_sha=checkpoint.tested_base_sha,
     )
     validate_task(repair)
     return repair
@@ -255,7 +265,7 @@ def _same_repair_definition(existing: Task, proposed: Task) -> bool:
     """Compare immutable repair instructions while allowing lifecycle progress."""
     return all(getattr(existing, field) == getattr(proposed, field) for field in (
         "task_id", "repository", "title", "priority", "work_items",
-        "acceptance_criteria", "dependencies", "max_attempts", "repair_of", "role",
+        "acceptance_criteria", "dependencies", "max_attempts", "repair_of", "role",\n        "repair_pull_request", "repair_branch", "repair_head_sha", "repair_base_sha",
     ))
 
 
