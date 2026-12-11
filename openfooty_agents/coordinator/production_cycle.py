@@ -722,6 +722,8 @@ class ProductionExecutor:
                 auditors = tuple(policy["auditor_logins"])
                 # Validate the complete checkpoint shape before creating a PR.
                 owner_logins = tuple(repository_policy.get("owner_logins", ()))
+                # The execution base is the checked-out PR head. The review checkpoint
+                # remains anchored to the PR's original main-branch base.
                 pr_base_sha = (
                     task.repair_pr_base_sha
                     if task.repair_pull_request is not None
