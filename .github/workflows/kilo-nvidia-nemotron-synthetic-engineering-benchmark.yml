@@ -1,0 +1,26 @@
+name: Kilo NVIDIA Nemotron Synthetic Engineering Benchmark
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kilo-nvidia-nemotron-synthetic-engineering
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    name: Test pinned NVIDIA free model on disposable synthetic code
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out benchmark harness only
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run one-shot synthetic engineering task
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/kilo_nvidia_synthetic_engineering_benchmark.py
