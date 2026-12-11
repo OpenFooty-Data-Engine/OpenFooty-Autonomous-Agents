@@ -297,6 +297,38 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
             )
         self.assertFalse(any(method == "PATCH" for method, _, _ in publisher.calls))
 
+    def test_refuses_draft_pr_before_any_in_place_branch_update(self):
+        head = "f" * 40
+        class DraftPR(FakePublisher):
+            def _request(self, method, path, payload=None):
+                self.calls.append((method, path, payload))
+                if method == "GET" and path.endswith("/pulls/42"):
+                    return {
+                        "number": 42, "state": "open", "draft": True,
+                        "head": {
+                            "ref": "agent/existing-feature", "sha": head,
+                            "repo": {"full_name": "OpenFooty-Data-Engine/football-prediction-app"},
+                        },
+                        "base": {"ref": "main", "sha": BASE},
+                    }
+                raise AssertionError((method, path, payload))
+
+        repair_exec = ExecutionResult(
+            True, ("sample.py",),
+            (CheckResult(("python", "-m", "unittest"), 0, "ok"),),
+            "", head, hashlib.sha256(PATCH.encode("utf-8")).hexdigest(), TREE,
+        )
+        publisher = DraftPR()
+        with self.assertRaisesRegex(PublishError, "Reviewed PR identity"):
+            publisher.update_reviewed_pull_request(
+                repository="OpenFooty-Data-Engine/football-prediction-app",
+                task_id="repair-task-42", pull_request=42,
+                branch="agent/existing-feature", expected_head_sha=head,
+                tested_base_sha=BASE, files={"sample.py": "VALUE = 3\\n"},
+                patch=PATCH, execution=repair_exec,
+            )
+        self.assertFalse(any(method in {"POST", "PATCH"} for method, _, _ in publisher.calls))
+
     def test_github_403_without_rate_limit_headers_remains_a_non_retryable_error(self):
         headers = Message()
         error = HTTPError("https://api.github.com", 403, "permission denied", headers, None)
