@@ -14,20 +14,20 @@ CONFIG_PATH = ROOT / ".github" / "opencode-mock-system-config.json"
 class OpenCodeMockProviderConfigTests(unittest.TestCase):
     def test_mock_model_uses_catalog_backed_alias_and_model_level_loopback_settings(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(config["model"], "opencode/openfooty-mock")
+        self.assertEqual(config["model"], "opencode/big-pickle")
         self.assertEqual(set(config["providers"]), {"opencode"})
         provider = config["providers"]["opencode"]
-        self.assertEqual(set(provider["models"]), {"openfooty-mock"})
-        model = provider["models"]["openfooty-mock"]
+        self.assertEqual(set(provider["models"]), {"big-pickle"})
+        model = provider["models"]["big-pickle"]
 
         # Reuse a catalog model identity while routing only this alias to loopback.
         self.assertEqual(model["modelID"], "big-pickle")
         self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertEqual(model["body"]["model"], MODEL_ID)
         self.assertNotIn("package", provider)
-        self.assertNotIn("package", model)
+        self.assertEqual(model["package"], "@opencode/ai/providers/openai-compatible")
         self.assertNotIn("apiKey", provider.get("settings", {}))
-        self.assertNotIn("apiKey", model["settings"])
+        self.assertIs(model["settings"]["apiKey"], False)
         self.assertNotIn("headers", provider)
         self.assertNotIn("headers", model)
         self.assertNotIn("env", provider)
@@ -36,7 +36,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
     def test_mock_model_remains_loopback_only_and_tool_capable(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         provider = config["providers"]["opencode"]
-        model = provider["models"]["openfooty-mock"]
+        model = provider["models"]["big-pickle"]
 
         self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertTrue(model["capabilities"]["tools"])
