@@ -12,32 +12,31 @@ CONFIG_PATH = ROOT / ".github" / "opencode-mock-system-config.json"
 
 
 class OpenCodeMockProviderConfigTests(unittest.TestCase):
-    def test_mock_provider_registers_compatible_package_and_loopback_settings(self):
+    def test_mock_model_uses_existing_catalog_provider_and_loopback_alias(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(config["model"], "openfooty-mock/openfooty-mock")
-        self.assertEqual(set(config["providers"]), {"openfooty-mock"})
-        provider = config["providers"]["openfooty-mock"]
-        self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
-        self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
-        self.assertIs(provider["settings"].get("apiKey"), None)
+        self.assertEqual(config["model"], "opencode/openfooty-mock")
+        self.assertEqual(set(config["providers"]), {"opencode"})
+        provider = config["providers"]["opencode"]
+        self.assertNotIn("package", provider)
         self.assertEqual(set(provider["models"]), {"openfooty-mock"})
         model = provider["models"]["openfooty-mock"]
 
-        # Provider runtime and endpoint belong to the provider definition;
-        # modelID remains the upstream identifier sent to the local mock.
-        self.assertEqual(model["modelID"], MODEL_ID)
+        # Use the active catalog provider and a known catalog model as the
+        # registration anchor; only this alias redirects to the loopback mock.
+        self.assertEqual(model["modelID"], "big-pickle")
+        self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        self.assertEqual(model["body"]["model"], MODEL_ID)
+        self.assertNotIn("apiKey", model["settings"])
         self.assertNotIn("package", model)
-        self.assertNotIn("settings", model)
         self.assertNotIn("headers", provider)
         self.assertNotIn("env", provider)
         self.assertNotIn("env", model)
 
     def test_mock_model_remains_loopback_only_and_tool_capable(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        provider = config["providers"]["openfooty-mock"]
-        model = provider["models"]["openfooty-mock"]
+        model = config["providers"]["opencode"]["models"]["openfooty-mock"]
 
-        self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertTrue(model["capabilities"]["tools"])
         self.assertEqual(model["capabilities"]["input"], ["text"])
         self.assertEqual(model["capabilities"]["output"], ["text"])
@@ -45,7 +44,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
             config["policies"],
             [
                 {"action": "provider.use", "resource": "*", "effect": "deny"},
-                {"action": "provider.use", "resource": "openfooty-mock", "effect": "allow"},
+                {"action": "provider.use", "resource": "opencode", "effect": "allow"},
                 {"action": "tool.use", "resource": "*", "effect": "deny"},
                 {"action": "tool.use", "resource": "read:/workspace/*", "effect": "allow"},
                 {"action": "tool.use", "resource": "edit:/workspace/*", "effect": "allow"},

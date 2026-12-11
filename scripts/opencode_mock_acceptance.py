@@ -152,12 +152,12 @@ def main() -> int:
             "--env", "XDG_DATA_HOME=/tmp/opencode-data",
             "--env", "TMPDIR=/tmp",
             "--env", "OPENCODE_DISABLE_AUTOUPDATE=true",
-            # Keep model-catalog fetching enabled so custom providers remain
+            # Keep model-catalog fetching enabled so catalog-backed aliases remain
             # registered. Network isolation is enforced below at the Docker
             # namespace level, not by changing OpenCode's model-catalog behavior.
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
-            "run", "--standalone", "--model", "openfooty-mock/openfooty-mock",
+            "run", "--standalone", "--model", "opencode/openfooty-mock",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
         # Inspect the effective config using OpenCode's own diagnostic command
@@ -191,7 +191,7 @@ def main() -> int:
         debug_config = run(debug_config_command, timeout=30, check=False)
         debug_config_output = debug_config.stdout + b"\n" + debug_config.stderr
         report["debug_config_exit_code"] = debug_config.returncode
-        report["debug_config_mentions_opencode"] = b'"providerID": "openfooty-mock"' in debug_config_output and b'"model": "openfooty-mock"' in debug_config_output
+        report["debug_config_mentions_opencode"] = b'"providerID": "opencode"' in debug_config_output and b'"model": "openfooty-mock"' in debug_config_output
         report["debug_config_mentions_trusted_file"] = b"/tmp/opencode/opencode.json" in debug_config_output
         report["debug_config_output_chars"] = len(debug_config_output)
         stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
@@ -317,12 +317,12 @@ print("OPENFOOTY_RUNTIME_REGISTRY=" + json.dumps(result, sort_keys=True))
         registry = run(registry_command, timeout=90, check=False)
         registry_output = (registry.stdout + b"\n" + registry.stderr).decode("utf-8", "replace")
         registry_models = sorted({
-            match.group(0) for line in registry_output.splitlines() if (match := re.search(r"(?<![A-Za-z0-9._-])openfooty-mock/[A-Za-z0-9._:-]+", line))
-            if re.search(r"(?<![A-Za-z0-9._-])openfooty-mock/[A-Za-z0-9._:-]+", line)
+            match.group(0) for line in registry_output.splitlines() if (match := re.search(r"(?<![A-Za-z0-9._-])opencode/[A-Za-z0-9._:-]+", line))
+            if re.search(r"(?<![A-Za-z0-9._-])opencode/[A-Za-z0-9._:-]+", line)
         })
         report["registry_model_inventory_exit_code"] = registry.returncode
         report["registry_catalog_alias_model_ids"] = registry_models
-        report["registry_selected_model_available"] = "openfooty-mock/openfooty-mock" in registry_models
+        report["registry_selected_model_available"] = "opencode/openfooty-mock" in registry_models
         report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"
         report["opencode_execution_mode"] = "standalone_session"
         with stdout_path.open("ab") as stream:

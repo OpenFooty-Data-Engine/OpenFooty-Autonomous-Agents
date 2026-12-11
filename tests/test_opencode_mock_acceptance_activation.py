@@ -12,7 +12,7 @@ class OpenCodeMockAcceptanceActivationTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn(
-            '"run", "--standalone", "--model", "openfooty-mock/openfooty-mock"',
+            '"run", "--standalone", "--model", "opencode/openfooty-mock"',
             source,
         )
         self.assertIn(
@@ -85,7 +85,7 @@ class OpenCodeMockAcceptanceActivationTests(unittest.TestCase):
             source,
         )
         self.assertIn(
-            'report["registry_selected_model_available"] = "openfooty-mock/openfooty-mock" in registry_models',
+            'report["registry_selected_model_available"] = "opencode/openfooty-mock" in registry_models',
             source,
         )
         self.assertIn('value + ",readonly"', source)
