@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
@@ -68,6 +69,15 @@ class FakeLedger:
 
 
 class GeminiLiveAdapterTests(unittest.TestCase):
+    def test_reviewer_workflow_installs_and_verifies_live_sdk(self):
+        root = Path(__file__).resolve().parents[1]
+        requirements = (root / "requirements-live.txt").read_text()
+        workflow = (root / ".github/workflows/independent-review-dispatch.yml").read_text()
+        self.assertIn("google-genai", requirements)
+        self.assertIn("pip install --disable-pip-version-check -r requirements-live.txt", workflow)
+        self.assertIn("from google import genai", workflow)
+        self.assertIn("Gemini Live SDK import verified", workflow)
+
     def test_sends_text_and_collects_text_from_live_session(self):
         session = FakeSession([
             SimpleNamespace(server_content=SimpleNamespace(
