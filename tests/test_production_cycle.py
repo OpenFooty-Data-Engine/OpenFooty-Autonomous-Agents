@@ -895,6 +895,34 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(call["tested_base_sha"], base)
         publisher_instance.publish_pull_request.assert_not_called()
 
+        bad_publisher = SimpleNamespace(
+            update_reviewed_pull_request=Mock(),
+            publish_pull_request=Mock(),
+        )
+        bad_executor = ProductionExecutor(
+            read_token="read-token",
+            publisher_token="publisher-token",
+            runtime_policy=json.dumps(policy()),
+            image="openfooty-agent-executor:runtime",
+            reconnaissance_reports=reports,
+        )
+        def execute_wrong_base(*args, **kwargs):
+            result = execute_patch(*args, **kwargs)
+            from dataclasses import replace as dataclass_replace
+            return dataclass_replace(result, base_sha="e" * 40)
+
+        with (
+            patch("openfooty_agents.coordinator.production_cycle._git_checkout", side_effect=checkout),
+            patch("openfooty_agents.coordinator.production_cycle.generate_code_patch_proposal_for_role", return_value=proposal),
+            patch("openfooty_agents.coordinator.production_cycle.run_isolated_patch", side_effect=execute_wrong_base),
+            patch("openfooty_agents.coordinator.production_cycle.GitHubPullRequestPublisher", return_value=bad_publisher),
+        ):
+            rejected = bad_executor(task)
+        self.assertFalse(rejected.success)
+        self.assertEqual(rejected.failure_kind, FailureKind.INVALID_OUTPUT)
+        bad_publisher.update_reviewed_pull_request.assert_not_called()
+        bad_publisher.publish_pull_request.assert_not_called()
+
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(
             read_token="read-only-token",
