@@ -166,13 +166,13 @@ export function validateTaskRecord(task) {
     throw new TypeError("In-place PR repair metadata is restricted to Engineering 2 repair tasks");
   }
   if (task.repair_branch &&
-      (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,239}$/.test(task.repair_branch) ||
+      (!isString(task.repair_branch) || !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,239}$/.test(task.repair_branch) ||
        task.repair_branch.includes("..") || task.repair_branch.includes("//") ||
        task.repair_branch.includes("@{") || /[/.]$/.test(task.repair_branch))) {
     throw new TypeError("In-place repair branch name is invalid");
   }
-  if ((task.repair_head_sha && !SHA40.test(task.repair_head_sha)) ||
-      (task.repair_base_sha && !SHA40.test(task.repair_base_sha))) {
+  if ((task.repair_head_sha && (!isString(task.repair_head_sha) || !SHA40.test(task.repair_head_sha))) ||
+      (task.repair_base_sha && (!isString(task.repair_base_sha) || !SHA40.test(task.repair_base_sha)))) {
     throw new TypeError("In-place repair requires full reviewed-head and tested-base SHAs");
   }
   if (!Array.isArray(task.attempt_history) || task.attempt_history.length > 20 ||
