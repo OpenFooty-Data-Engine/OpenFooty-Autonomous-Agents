@@ -92,7 +92,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         provider = config["providers"]["localmock"]
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(provider["settings"]["provider"], "localmock")
-        self.assertNotIn("apiKey", provider["settings"])
+        self.assertIs(provider["settings"].get("apiKey"), False)
         self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
@@ -143,7 +143,10 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('"--network", f"container:{server_name}"', harness)
         self.assertIn('"--entrypoint", "/usr/local/bin/opencode"', harness)
         self.assertIn('preflight_command = opencode_command[:opencode_command.index(args.image) + 1] + ["models"]', harness)
-        self.assertIn('b"localmock/mock" in preflight_output', harness)
+        self.assertIn('if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+", line.strip())', harness)
+        self.assertIn('"localmock/mock" in catalog_lines', harness)
+        self.assertIn('report["provider_model_preflight_matching_provider_models"]', harness)
+        self.assertNotIn('b"localmock/mock" in preflight_output', harness)
         self.assertIn('"opencode_provider_model_not_registered"', harness)
         self.assertIn('report.get("provider_model_preflight_found") is not True', harness)
         self.assertIn('"--read-only"', harness)
