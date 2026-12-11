@@ -150,7 +150,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('"models", "--standalone", "--print-logs"', harness)
         self.assertIn('dst=/tmp/opencode,readonly', harness)
         self.assertIn('XDG_CONFIG_HOME=/tmp', harness)
-        self.assertIn("synthetic workspace is intentionally not a Git repository", harness)
+        self.assertIn("documented XDG global config location", harness)
         self.assertNotIn('dst=/workspace/opencode.json', harness)
         self.assertNotIn('project_config_path', harness)
         self.assertIn("The catalogue preflight must do the same", harness)
