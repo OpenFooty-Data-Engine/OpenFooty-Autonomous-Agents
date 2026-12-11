@@ -185,7 +185,7 @@ def main() -> int:
             if value == f"type=bind,src={args.workspace},dst=/workspace":
                 registry_command[index] = value + ",readonly"
         registry = run(registry_command, timeout=90, check=False)
-        registry_output = (registry.stdout + b"\\n" + registry.stderr).decode("utf-8", "replace")
+        registry_output = (registry.stdout + b"\n" + registry.stderr).decode("utf-8", "replace")
         registry_models = sorted({
             line.strip() for line in registry_output.splitlines()
             if line.strip().startswith("opencode/")
@@ -196,7 +196,7 @@ def main() -> int:
         report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"
         report["opencode_execution_mode"] = "standalone_session"
         with stdout_path.open("ab") as stream:
-            stream.write(b"\\nREGISTRY INVENTORY\\n")
+            stream.write(b"\nREGISTRY INVENTORY\n")
             stream.write(registry.stdout[-1_000_000:])
         with stderr_path.open("ab") as stream:
             stream.write(registry.stderr[-1_000_000:])
