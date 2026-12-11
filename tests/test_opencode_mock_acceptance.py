@@ -167,6 +167,8 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('OPENCODE_CONFIG=/tmp/opencode/opencode.json', harness)
         self.assertIn('XDG_CACHE_HOME=/tmp/opencode-cache', harness)
         self.assertIn('XDG_DATA_HOME=/tmp/opencode-data', harness)
+        self.assertNotIn("OPENCODE_DISABLE_MODELS_FETCH", harness)
+        self.assertIn("network:none namespace is the egress control", harness)
         self.assertNotIn('XDG_CACHE_HOME=/tmp"', harness)
         self.assertNotIn('XDG_DATA_HOME=/tmp"', harness)
         self.assertIn("documented XDG global config location", harness)
