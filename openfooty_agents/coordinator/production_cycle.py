@@ -754,11 +754,11 @@ class ProductionExecutor:
                         execution=execution,
                         title=task.title[:200],
                         body=(
-                            f"**Task:** {task.title}\\n\\n"
-                            f"**Proposal:** {proposal.summary}\\n\\n"
-                            f"**Acceptance criteria:**\\n"
-                            + "\\n".join(f"- {item}" for item in task.acceptance_criteria)
-                            + "\\n\\nCreated by the gated OpenFooty coordinator. "
+                            f"**Task:** {task.title}\n\n"
+                            f"**Proposal:** {proposal.summary}\n\n"
+                            f"**Acceptance criteria:**\n"
+                            + "\n".join(f"- {item}" for item in task.acceptance_criteria)
+                            + "\n\nCreated by the gated OpenFooty coordinator. "
                             "This PR requires normal checks and independent review."
                         )[:20_000],
                     )
