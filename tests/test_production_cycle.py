@@ -14,6 +14,7 @@ from openfooty_agents.coordinator.production_cycle import (
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
     _append_external_review_candidate, _safe_reconciliation_exception_reason,
+    _is_transient_auditor_failure,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -48,6 +49,20 @@ def make_verified_publisher_api(state=None):
 
 
 class ProductionCycleConfigurationTests(unittest.TestCase):
+    def test_transient_auditor_failures_are_deferred_but_other_failures_are_not(self):
+        self.assertTrue(_is_transient_auditor_failure(
+            "auditor_provider_unavailable_gemini_transient"
+        ))
+        self.assertTrue(_is_transient_auditor_failure(
+            "auditor_model_unavailable_cloudflare_transient_gemini_permission_403"
+        ))
+        self.assertFalse(_is_transient_auditor_failure(
+            "auditor_provider_unavailable_gemini_permission_403"
+        ))
+        self.assertFalse(_is_transient_auditor_failure(
+            "auditor_provider_unavailable_gemini_quota_exhausted_429"
+        ))
+
     def test_sandbox_preflight_scope_excludes_control_plane_review_tasks(self):
         from types import SimpleNamespace
 
