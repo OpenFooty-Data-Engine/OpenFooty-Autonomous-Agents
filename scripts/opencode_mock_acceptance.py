@@ -135,6 +135,21 @@ def main() -> int:
             "run", "--standalone", "--model", "localmock/mock",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
+        # Inspect the effective config using OpenCode's own diagnostic command
+        # before asking its provider registry for models. This separates config
+        # discovery/parsing from provider/model registration failures.
+        debug_config_command = opencode_command[:opencode_command.index(args.image) + 1] + [
+            "debug", "config"
+        ]
+        debug_config = run(debug_config_command, timeout=30, check=False)
+        debug_config_output = debug_config.stdout + b"\n" + debug_config.stderr
+        report["debug_config_exit_code"] = debug_config.returncode
+        report["debug_config_mentions_localmock"] = b"localmock" in debug_config_output
+        report["debug_config_mentions_trusted_file"] = b"/tmp/opencode/opencode.json" in debug_config_output
+        report["debug_config_output_chars"] = len(debug_config_output)
+        stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
+        stderr_path.write_bytes(debug_config.stderr[-1_000_000:])
+
         # Resolve the configured provider/model before making any inference request.
         # This runs with the exact same image, config mount, environment, user,
         # working directory, and isolated network namespace as the real CLI.
@@ -147,8 +162,10 @@ def main() -> int:
         ]
         preflight = run(preflight_command, timeout=30, check=False)
         preflight_output = preflight.stdout + b"\n" + preflight.stderr
-        stdout_path.write_bytes(preflight.stdout[-1_000_000:])
-        stderr_path.write_bytes(preflight.stderr[-1_000_000:])
+        with stdout_path.open("ab") as stream:
+            stream.write(preflight.stdout[-1_000_000:])
+        with stderr_path.open("ab") as stream:
+            stream.write(preflight.stderr[-1_000_000:])
         report["provider_model_preflight_exit_code"] = preflight.returncode
         # Publish only model identifiers; raw CLI output is consumed by the sanitizer.
         catalog_lines = [
