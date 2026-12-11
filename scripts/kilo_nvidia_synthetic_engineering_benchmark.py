@@ -38,7 +38,7 @@ def fail(message):
 def normalize_patch_output(value):
     """Accept a raw diff or one exact Markdown diff fence, never surrounding prose."""
     if not isinstance(value, str):
-        return value
+        raise TypeError("completion message content must be a string")
     candidate = value.strip()
     if candidate.startswith("```diff\n") and candidate.endswith("\n```"):
         candidate = candidate[len("```diff\n"):-len("\n```")].strip()
