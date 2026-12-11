@@ -296,7 +296,14 @@ def generate(
         or os.environ.get(confirmation_name, "").strip().lower() != "true"
         or name in DISABLED_PROVIDERS
         or (name == "kilo" and os.environ.get("KILO_FREE_DATA_POLICY_CONFIRMED", "").strip().lower() != "true")
-        or (name == "kilo" and selected.model != "recursive/flint-v1.1:free")
+        or (
+            name == "kilo"
+            and (
+                selected.model != "recursive/flint-v1.1:free"
+                or selected.base_url != DEFAULT_ENDPOINTS["kilo"]
+                or selected.api_key != ""
+            )
+        )
     ):
         raise ProviderError(name, FailureKind.CONFIGURATION)
     if not isinstance(prompt, str) or not prompt.strip():
