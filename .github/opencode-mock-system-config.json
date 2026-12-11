@@ -9,6 +9,7 @@
   "providers": {
     "localmock": {
       "name": "OpenFooty loopback mock",
+      "canonical": "opencode",
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
         "provider": "localmock",
@@ -18,7 +19,9 @@
       },
       "models": {
         "mock": {
-          "modelID": "mock-model",
+          "name": "OpenFooty deterministic mock model",
+          "modelID": "big-pickle",
+          "body": { "model": "mock-model" },
           "capabilities": {
             "tools": true,
             "input": ["text"],
