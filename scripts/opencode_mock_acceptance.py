@@ -233,21 +233,13 @@ base = "http://127.0.0.1:4096"
 
 def fetch(path):
     # Location-scoped catalog endpoints must receive the same directory as the
-    # OpenCode CLI. Without this header, the server can answer from its default
-    # location, which may be a different registry from the synthetic workspace.
+    # OpenCode CLI so the probe observes the synthetic workspace registry.
     request = urllib.request.Request(
         base + path,
         headers={"x-opencode-directory": "/workspace"},
     )
     with urllib.request.urlopen(request, timeout=2) as response:
         return json.load(response)
-
-def records(value):
-    if isinstance(value, dict) and isinstance(value.get("data"), list):
-        return value["data"]
-    if isinstance(value, list):
-        return value
-    return []
 
 def walk(value):
     if isinstance(value, dict):
@@ -268,41 +260,50 @@ probe_ok = False
 last_error = None
 while time.monotonic() < deadline:
     try:
-        # OpenCode's catalog handlers return the currently loaded snapshot; they
-        # do not wait for plugin activation. Match the v2.5.1 CLI startup contract:
-        # poll the location-scoped plugin inventory before reading providers/models.
-        plugins = fetch("/api/plugin")
-        plugin_records = records(plugins)
-        plugin_ids = sorted({
-            item["id"] for item in plugin_records
+        # /api/plugin is the user/plugin inventory, not the internal provider
+        # configuration activation barrier. This test intentionally has no
+        # external plugins, so an empty plugin inventory is expected and must
+        # never prevent inspection of the provider/model catalogs.
+        try:
+            plugins = fetch("/api/plugin")
+            plugin_data = plugins.get("data", []) if isinstance(plugins, dict) else plugins
+            if isinstance(plugin_data, list):
+                plugin_ids = sorted({
+                    item["id"] for item in plugin_data
+                    if isinstance(item, dict) and isinstance(item.get("id"), str)
+                })
+                plugin_failed_ids = sorted({
+                    item["id"] for item in plugin_data
+                    if isinstance(item, dict)
+                    and isinstance(item.get("id"), str)
+                    and isinstance(item.get("state"), dict)
+                    and item["state"].get("status") == "failed"
+                })
+                plugin_inventory_ready = len(plugin_data) > 0
+        except Exception:
+            # Plugin inventory is supplemental diagnostics; provider/model
+            # catalog endpoints below are the authoritative readiness signal.
+            pass
+
+        providers = fetch("/api/provider")
+        models = fetch("/api/model")
+        provider_ids = sorted({
+            item["id"] for item in walk(providers)
             if isinstance(item, dict) and isinstance(item.get("id"), str)
         })
-        plugin_failed_ids = sorted({
-            item["id"] for item in plugin_records
+        model_ids = sorted({
+            item["providerID"] + "/" + item["id"] for item in walk(models)
             if isinstance(item, dict)
+            and isinstance(item.get("providerID"), str)
             and isinstance(item.get("id"), str)
-            and isinstance(item.get("state"), dict)
-            and item["state"].get("status") == "failed"
         })
-        plugin_inventory_ready = len(plugin_records) > 0
         probe_ok = True
-        if plugin_inventory_ready:
-            providers = fetch("/api/provider")
-            models = fetch("/api/model")
-            provider_ids = sorted({
-                item["id"] for item in walk(providers)
-                if isinstance(item.get("id"), str)
-            })
-            model_ids = sorted({
-                item["providerID"] + "/" + item["id"] for item in walk(models)
-                if isinstance(item.get("providerID"), str) and isinstance(item.get("id"), str)
-            })
-            if "openfooty" in provider_ids and "openfooty/mock" in model_ids:
-                break
+        if "openfooty" in provider_ids and "openfooty/mock" in model_ids:
+            break
     except Exception as exc:
         last_error = type(exc).__name__
     time.sleep(0.25)
-ready = plugin_inventory_ready and "openfooty" in provider_ids and "openfooty/mock" in model_ids
+ready = "openfooty" in provider_ids and "openfooty/mock" in model_ids
 print(json.dumps({
     "plugin_inventory_ready": plugin_inventory_ready,
     "plugin_ids": plugin_ids[:50],
@@ -334,10 +335,9 @@ print(json.dumps({
             server_logs = run(["docker", "logs", registry_name], check=False).stdout
             with stderr_path.open("ab") as stream:
                 stream.write(server_logs[-200_000:])
-            if not report["provider_registry_plugin_inventory_ready"]:
-                raise RuntimeError("opencode_plugin_activation_not_ready")
-            if report["provider_registry_plugin_failed_ids"]:
-                raise RuntimeError("opencode_plugin_activation_failed")
+            # The plugin inventory is supplemental only. An empty /api/plugin
+            # response is normal when no user plugins are configured and says
+            # nothing about the internal configured-provider catalog.
             raise RuntimeError("opencode_provider_model_not_registered")
 
         report["provider_model_preflight_gate_skipped"] = True
