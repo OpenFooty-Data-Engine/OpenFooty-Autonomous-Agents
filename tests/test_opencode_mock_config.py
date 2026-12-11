@@ -12,24 +12,24 @@ CONFIG_PATH = ROOT / ".github" / "opencode-mock-system-config.json"
 
 
 class OpenCodeMockProviderConfigTests(unittest.TestCase):
-    def test_mock_model_uses_catalog_backed_alias_and_model_level_loopback_settings(self):
+    def test_mock_provider_registers_compatible_package_and_loopback_settings(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         self.assertEqual(config["model"], "opencode/big-pickle")
         self.assertEqual(set(config["providers"]), {"opencode"})
         provider = config["providers"]["opencode"]
+        self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
+        self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        self.assertIs(provider["settings"]["apiKey"], False)
         self.assertEqual(set(provider["models"]), {"big-pickle"})
         model = provider["models"]["big-pickle"]
 
-        # Reuse a catalog model identity while routing only this alias to loopback.
+        # Provider runtime and endpoint belong to the provider definition;
+        # modelID remains the upstream identifier sent to the local mock.
         self.assertEqual(model["modelID"], "big-pickle")
-        self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertEqual(model["body"]["model"], MODEL_ID)
-        self.assertNotIn("package", provider)
-        self.assertEqual(model["package"], "@opencode/ai/providers/openai-compatible")
-        self.assertNotIn("apiKey", provider.get("settings", {}))
-        self.assertIs(model["settings"]["apiKey"], False)
+        self.assertNotIn("package", model)
+        self.assertNotIn("settings", model)
         self.assertNotIn("headers", provider)
-        self.assertNotIn("headers", model)
         self.assertNotIn("env", provider)
         self.assertNotIn("env", model)
 
@@ -38,7 +38,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
         provider = config["providers"]["opencode"]
         model = provider["models"]["big-pickle"]
 
-        self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertTrue(model["capabilities"]["tools"])
         self.assertEqual(model["capabilities"]["input"], ["text"])
         self.assertEqual(model["capabilities"]["output"], ["text"])
