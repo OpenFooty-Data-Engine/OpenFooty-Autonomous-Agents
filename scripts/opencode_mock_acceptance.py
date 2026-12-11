@@ -142,7 +142,7 @@ def main() -> int:
             "debug", "config"
         ]
         debug_config = run(debug_config_command, timeout=30, check=False)
-        debug_config_output = debug_config.stdout + b"\\n" + debug_config.stderr
+        debug_config_output = debug_config.stdout + b"\n" + debug_config.stderr
         report["debug_config_exit_code"] = debug_config.returncode
         report["debug_config_mentions_localmock"] = b"localmock" in debug_config_output
         report["debug_config_mentions_trusted_file"] = b"/tmp/opencode/opencode.json" in debug_config_output
