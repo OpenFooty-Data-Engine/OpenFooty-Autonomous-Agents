@@ -92,8 +92,8 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         provider = config["providers"]["openai"]
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(provider["settings"]["provider"], "openai")
-        # A custom provider must not inherit OpenCode account identity: canonical changes
-        # the AI SDK provider identity and can make the local model disappear from the catalogue.
+        # Keep the catalog provider's runtime identity aligned with the model prefix; canonical
+        # would rewrite that identity and is not needed for this loopback override.
         self.assertNotIn("canonical", provider)
         self.assertIs(provider["settings"]["apiKey"], False)  # explicitly suppress environment/API-key auth
         self.assertEqual(provider["models"]["mock"]["modelID"], MODEL_ID)
