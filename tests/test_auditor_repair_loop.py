@@ -63,7 +63,7 @@ def rejection(**overrides):
     values = dict(
         repository=REPOSITORY, pull_request=42, pr_state="open",
         is_draft=False, merged=False, author_id="engineering-agent",
-        pr_head_sha=HEAD, tested_base_sha=BASE, tested_tree_sha=TREE,
+        pr_head_sha=HEAD, pr_head_branch="agent/feature-branch",\n        tested_base_sha=BASE, tested_tree_sha=TREE,
         published_tree_sha=TREE, required_checks=("unit-tests",),
         check_runs=(CheckEvidence("unit-tests", HEAD, "completed", "success"),),
         independent_review=IndependentReview("", "", "", ""),
@@ -99,7 +99,7 @@ class AuditorRepairLoopTests(unittest.TestCase):
         self.assertEqual(repair.repair_of, original.task_id)
         self.assertEqual(repair.role, "engineering2")
         self.assertEqual(repair.status, TaskStatus.QUEUED)
-        self.assertEqual(repair.work_items[0].paths, ("src/feature.py",))
+        self.assertEqual(repair.work_items[0].paths, ("src/feature.py",))\n        self.assertEqual(repair.repair_pull_request, 42)\n        self.assertEqual(repair.repair_branch, "agent/feature-branch")\n        self.assertEqual(repair.repair_head_sha, HEAD)\n        self.assertEqual(repair.repair_base_sha, BASE)
         self.assertTrue(any("98765" in item for item in repair.acceptance_criteria))
         self.assertIn(original, store.snapshot.tasks)
         preserved = next(item for item in store.snapshot.tasks if item.task_id == original.task_id)
