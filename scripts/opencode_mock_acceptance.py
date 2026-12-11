@@ -115,6 +115,10 @@ def main() -> int:
             "--mount", f"type=bind,src={args.system_config},dst=/tmp/opencode,readonly",
             "--env", "HOME=/tmp",
             "--env", "XDG_CONFIG_HOME=/tmp",
+            # Do not rely on implicit XDG directory discovery in a container whose
+            # config mount is read-only. Pin the exact trusted file for every CLI
+            # process (models preflight and inference) so both load identical config.
+            "--env", "OPENCODE_CONFIG=/tmp/opencode/opencode.json",
             # Keep writable runtime state separate from the read-only global
             # config mount at /tmp/opencode. Reusing /tmp for XDG_DATA_HOME or
             # XDG_CACHE_HOME makes OpenCode try to create state beneath that
