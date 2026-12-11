@@ -88,7 +88,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
     def test_system_config_allows_only_loopback_provider_and_workspace_read_edit(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
-        self.assertEqual(config["model"], "localmock/mock")
+        self.assertEqual(config["model"], "openai/mock")
         provider = config["providers"]["localmock"]
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(provider["settings"]["provider"], "localmock")
@@ -155,7 +155,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("XDG_CONFIG_HOME=/tmp/opencode-debug-xdg", harness)
         self.assertIn("The catalogue preflight must do the same", harness)
         self.assertIn('report["debug_config_exit_code"]', harness)
-        self.assertIn('report["debug_config_mentions_localmock"]', harness)
+        self.assertIn('report["debug_config_mentions_openai"]', harness)
         self.assertIn('report["debug_config_mentions_trusted_file"]', harness)
         self.assertIn('debug_config_output = debug_config.stdout + b"\\n" + debug_config.stderr', harness)
         self.assertIn('stdout_path.open("ab")', harness)
@@ -173,9 +173,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("The catalogue preflight must do the same", harness)
         self.assertIn('preflight_output = preflight.stdout + b"\\n" + preflight.stderr', harness)
         self.assertIn('if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+", line.strip())', harness)
-        self.assertIn('"localmock/mock" in catalog_lines', harness)
+        self.assertIn('"openai/mock" in catalog_lines', harness)
         self.assertIn('report["provider_model_preflight_matching_provider_models"]', harness)
-        self.assertNotIn('b"localmock/mock" in preflight_output', harness)
+        self.assertNotIn('b"openai/mock" in preflight_output', harness)
         self.assertIn('"opencode_provider_model_not_registered"', harness)
         self.assertIn('report.get("provider_model_preflight_found") is not True', harness)
         self.assertIn('"--read-only"', harness)
