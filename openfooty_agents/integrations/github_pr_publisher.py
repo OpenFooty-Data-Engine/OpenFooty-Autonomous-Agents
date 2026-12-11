@@ -318,6 +318,9 @@ class GitHubPullRequestPublisher:
             raise PublishError("GitHub did not return a valid repair commit")
 
         ref_path = f"{prefix}/git/refs/heads/{quote(branch, safe='/')}"
+        current_ref = self._request("GET", ref_path)
+        if ((current_ref.get("object") or {}).get("sha")) != expected_head_sha:
+            raise PublishError("Reviewed PR branch moved during repair; refusing stale update")
         updated_ref = self._request("PATCH", ref_path, {
             "sha": commit_sha,
             "force": False,
