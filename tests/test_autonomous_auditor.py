@@ -54,6 +54,16 @@ class AutonomousAuditorTests(unittest.TestCase):
         failure = ProviderError("gemini", FailureKind.CONFIGURATION)
         self.assertEqual(_safe_provider_failure("cloudflare", failure), "gemini_configuration")
 
+    def test_provider_failure_metadata_is_read_from_compatible_sdk_exception(self):
+        class CompatibleProviderError(Exception):
+            provider = "gemini_live"
+            kind = "quota_exhausted"
+            status_code = 429
+        self.assertEqual(
+            _safe_provider_failure("cloudflare", CompatibleProviderError()),
+            "gemini_live_quota_exhausted_429",
+        )
+
     def test_low_risk_pr_is_approved_by_separate_identity_after_model_pass(self):
         read_api = FakeAPI(login="merge-actor")
         reviewer_api = FakeAPI()
