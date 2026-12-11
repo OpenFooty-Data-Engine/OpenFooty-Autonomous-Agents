@@ -58,6 +58,43 @@ class ProviderAdapterTests(unittest.TestCase):
                 "ZAI_MODEL": "model",
             })
 
+    def test_openrouter_requires_confirmed_exact_free_model(self):
+        base = {
+            "OPENROUTER_API_KEY": "secret",
+            "OPENROUTER_MODEL": "meta/muse-ember-1.1:free",
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+        }
+        cfg = load_provider_config("openrouter", base)
+        self.assertEqual(cfg.base_url, "https://openrouter.ai/api/v1")
+        self.assertTrue(cfg.zero_cost_confirmed)
+        with self.assertRaises(ProviderError):
+            load_provider_config("openrouter", {**base, "OPENROUTER_MODEL": "openai/gpt-4.1"})
+        with self.assertRaises(ProviderError):
+            load_provider_config("openrouter", {**base, "OPENROUTER_ZERO_COST_CONFIRMED": "false"})
+
+    def test_openrouter_request_is_pinned_to_free_model_and_no_provider_fallback(self):
+        cfg = ProviderConfig(
+            "openrouter", "secret", "recursive/flint-v1.1:free",
+            base_url="https://openrouter.ai/api/v1", zero_cost_confirmed=True,
+        )
+        with patch.dict(os.environ, {"OPENROUTER_ZERO_COST_CONFIRMED": "true"}), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": '{"ok":true}'}}]},
+        ) as post:
+            result = generate(
+                "openrouter", "Return JSON", config=cfg,
+                response_mime_type="application/json",
+                response_schema={"type": "OBJECT", "properties": {"ok": {"type": "BOOLEAN"}}, "required": ["ok"]},
+            )
+        self.assertEqual(result.provider, "openrouter")
+        self.assertTrue(result.json_mode)
+        self.assertTrue(result.schema_passed)
+        self.assertEqual(post.call_args.args[0], "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(post.call_args.args[1]["model"], "recursive/flint-v1.1:free")
+        self.assertEqual(post.call_args.args[1]["provider"], {"allow_fallbacks": False})
+        self.assertEqual(post.call_args.args[1]["response_format"]["type"], "json_schema")
+        self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
+
     def test_gemini_request_shape_and_response(self):
         cfg = ProviderConfig("gemini", "secret", "gemini-test", zero_cost_confirmed=True)
         schema = {
