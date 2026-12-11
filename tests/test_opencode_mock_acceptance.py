@@ -167,6 +167,8 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("candidate_payload = json.loads(response.read().decode(\"utf-8\"))", harness)
         self.assertIn("plugin_payload = candidate_payload", harness)
         self.assertIn("except urllib.error.HTTPError as exc:", harness)
+        self.assertIn("except json.JSONDecodeError:", harness)
+        self.assertIn("keep the previous valid payload", harness)
         self.assertIn("models_dev_plugin_seen", harness)
         self.assertIn("plugin_http_status = response.status", harness)
         self.assertIn('"http_status": plugin_http_status if path == "/api/plugin" and plugin_payload is not None else response.status', harness)
