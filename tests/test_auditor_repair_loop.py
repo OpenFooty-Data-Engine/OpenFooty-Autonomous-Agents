@@ -360,6 +360,7 @@ class AuditorRepairLoopTests(unittest.TestCase):
             work_items=(WorkItem(f"old-item-{index}", "Prior repair",
                                  ("src/feature.py",), ("Prior feedback",)),),
             acceptance_criteria=("Prior feedback",), repair_of=original.task_id,
+            status=TaskStatus.FAILED,
         ) for index in range(3))
         store = MemoryStore(LedgerSnapshot((original,) + old_repairs))
 
