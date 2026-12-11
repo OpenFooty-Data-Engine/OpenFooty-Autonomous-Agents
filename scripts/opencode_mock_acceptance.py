@@ -170,6 +170,13 @@ def main() -> int:
         report.setdefault("mock_errors", ["mock_state_report_missing"])
         report.setdefault("mock_auth_header_seen", False)
 
+    # A failed catalog preflight is the root diagnostic; do not mask it
+    # with the expected "no edit occurred" check from the synthetic task.
+    if report.get("provider_model_preflight_found") is not True:
+        report["status"] = "failed"
+        print(json.dumps(report, sort_keys=True))
+        return 1
+
     try:
         final_app = (args.workspace / "app.py").read_bytes()
         final_test = (args.workspace / "test_app.py").read_bytes()
