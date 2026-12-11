@@ -266,14 +266,23 @@ try:
     activation_deadline = time.monotonic() + 20
     plugin_payload = None
     plugin_http_status = None
-    while time.monotonic() < activation_deadline and p.poll() is None:
+    while time.monotonic() < activation_deadline:
+        # Keep the process-liveness guard explicit inside the loop as well as
+        # in the loop condition: a crashed server must end polling promptly.
+        if p.poll() is not None:
+            break
         try:
             with open_api("/api/plugin", timeout=3) as response:
                 plugin_http_status = response.status
-                plugin_payload = json.loads(response.read().decode("utf-8"))
+                candidate_payload = json.loads(response.read().decode("utf-8"))
+            # Retain the last successfully decoded response even when the
+            # catalog plugin is absent, so timeout diagnostics remain useful.
+            plugin_payload = candidate_payload
             plugin_ids = collect(plugin_payload, {"id", "name", "pluginID", "pluginId"})
             if "opencode.models.dev" in plugin_ids:
                 break
+        except urllib.error.HTTPError as exc:
+            plugin_http_status = exc.code
         except Exception:
             pass
         time.sleep(0.25)
