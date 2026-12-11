@@ -265,9 +265,11 @@ try:
     # a merely early empty provider/model snapshot.
     activation_deadline = time.monotonic() + 20
     plugin_payload = None
+    plugin_http_status = None
     while time.monotonic() < activation_deadline and p.poll() is None:
         try:
             with open_api("/api/plugin", timeout=3) as response:
+                plugin_http_status = response.status
                 plugin_payload = json.loads(response.read().decode("utf-8"))
             plugin_ids = collect(plugin_payload, {"id", "name", "pluginID", "pluginId"})
             if "opencode.models.dev" in plugin_ids:
@@ -279,7 +281,7 @@ try:
         try:
             with open_api(path, timeout=5) as response:
                 payload = plugin_payload if path == "/api/plugin" and plugin_payload is not None else json.loads(response.read().decode("utf-8"))
-                result["endpoints"][path] = {"http_status": response.status if path != "/api/plugin" else 200, "payload_type": type(payload).__name__, "top_level_keys": sorted(payload.keys())[:40] if isinstance(payload, dict) else [], **summarize_data(payload)}
+                result["endpoints"][path] = {"http_status": plugin_http_status if path == "/api/plugin" and plugin_payload is not None else response.status, "payload_type": type(payload).__name__, "top_level_keys": sorted(payload.keys())[:40] if isinstance(payload, dict) else [], **summarize_data(payload)}
                 if path == "/api/provider":
                     result["provider_ids"] = collect(payload, {"id", "providerID", "providerId"})
                 elif path == "/api/model":
