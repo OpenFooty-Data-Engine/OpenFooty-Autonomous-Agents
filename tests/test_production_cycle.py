@@ -14,7 +14,7 @@ from openfooty_agents.coordinator.production_cycle import (
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
     _append_external_review_candidate, _safe_reconciliation_exception_reason,
-    _is_transient_auditor_failure,
+    _is_transient_auditor_failure, _safe_auditor_provider_failure_code,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -62,6 +62,37 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertFalse(_is_transient_auditor_failure(
             "auditor_provider_unavailable_gemini_quota_exhausted_429"
         ))
+
+    def test_safe_auditor_failure_code_preserves_provider_and_category_only(self):
+        self.assertEqual(
+            _safe_auditor_provider_failure_code(
+                "auditor_provider_unavailable_gemini_transient_503"
+            ),
+            "gemini_transient_503",
+        )
+        self.assertEqual(
+            _safe_auditor_provider_failure_code(
+                "auditor_provider_unavailable_cloudflare_quota_exhausted_429"
+            ),
+            "cloudflare_quota_exhausted_429",
+        )
+        self.assertEqual(
+            _safe_auditor_provider_failure_code(
+                "auditor_provider_unavailable_gemini_live_transient"
+            ),
+            "gemini_live_transient",
+        )
+
+    def test_safe_auditor_failure_code_rejects_untrusted_or_unrecognized_text(self):
+        for detail in (
+            "auditor_provider_unavailable_gemini_transient_secret=token",
+            "auditor_provider_unavailable_unknown_transient",
+            "provider timeout: api_key=secret",
+            "auditor_model_unavailable_gemini_transient",
+        ):
+            with self.subTest(detail=detail):
+                self.assertEqual(_safe_auditor_provider_failure_code(detail), "")
+
 
     def test_sandbox_preflight_scope_excludes_control_plane_review_tasks(self):
         from types import SimpleNamespace
