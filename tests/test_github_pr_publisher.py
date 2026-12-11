@@ -218,7 +218,7 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
                         "number": 42,
                         "html_url": "https://github.com/OpenFooty-Data-Engine/football-prediction-app/pull/42",
                         "state": "open", "draft": False,
-                        "head": {"ref": branch_name, "sha": head},
+                        "head": {"ref": branch_name, "sha": head, "repo": {"full_name": "OpenFooty-Data-Engine/football-prediction-app"}},
                         "base": {"ref": "main", "sha": BASE},
                     }
                 if method == "GET" and path.endswith(f"/git/commits/{head}"):
@@ -270,7 +270,7 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
                 if method == "GET" and path.endswith("/pulls/42"):
                     return {
                         "number": 42, "state": "open", "draft": False,
-                        "head": {"ref": "agent/existing-feature", "sha": "e" * 40},
+                        "head": {"ref": "agent/existing-feature", "sha": "e" * 40, "repo": {"full_name": "OpenFooty-Data-Engine/football-prediction-app"}},
                         "base": {"ref": "main", "sha": BASE},
                     }
                 raise AssertionError((method, path, payload))
