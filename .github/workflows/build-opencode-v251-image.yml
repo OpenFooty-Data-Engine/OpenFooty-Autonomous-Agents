@@ -137,7 +137,7 @@ jobs:
           name: opencode-v2.5.1-disposable-evaluation-image
           path: ${{ runner.temp }}/opencode-artifact/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
 
       - name: Remove quarantined release and build context
         if: always()
