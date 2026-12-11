@@ -91,11 +91,10 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(config["model"], "opencode/openfooty-mock")
         self.assertEqual(set(config["providers"]), {"opencode"})
         provider = config["providers"]["opencode"]
-        self.assertNotIn("package", provider)
+        self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         model = provider["models"]["openfooty-mock"]
-        self.assertEqual(model["modelID"], "big-pickle")
+        self.assertEqual(model["modelID"], MODEL_ID)
         self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
-        self.assertEqual(model["body"]["model"], MODEL_ID)
         self.assertNotIn("apiKey", model["settings"])
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
