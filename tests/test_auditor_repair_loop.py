@@ -255,12 +255,11 @@ class AuditorRepairLoopTests(unittest.TestCase):
         original = waiting_task()
         store = MemoryStore(LedgerSnapshot((original,)))
         now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
-        new_base = "e" * 40
         new_tree = "f" * 40
         new_head = "a" * 40
         repair_checkpoint = encode_review_checkpoint(ReviewCheckpoint(
-            repository=REPOSITORY, pull_request=43,
-            tested_base_sha=new_base, tested_tree_sha=new_tree,
+            repository=REPOSITORY, pull_request=42,
+            tested_base_sha=BASE, tested_tree_sha=new_tree,
             required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
         ))
         calls = []
@@ -285,12 +284,12 @@ class AuditorRepairLoopTests(unittest.TestCase):
 
         class Reader:
             def read(self, **kwargs):
-                if kwargs["pull_request"] == 42:
+                if kwargs["tested_tree_sha"] == TREE:
                     return rejection()
                 return CompletionEvidence(
-                    repository=REPOSITORY, pull_request=43, pr_state="open",
+                    repository=REPOSITORY, pull_request=42, pr_state="open",
                     is_draft=False, merged=False, author_id="engineering-agent",
-                    pr_head_sha=new_head, tested_base_sha=new_base,
+                    pr_head_sha=new_head, tested_base_sha=BASE,
                     tested_tree_sha=new_tree, published_tree_sha=new_tree,
                     required_checks=("unit-tests",),
                     check_runs=(CheckEvidence("unit-tests", new_head, "completed", "success"),),
@@ -304,7 +303,7 @@ class AuditorRepairLoopTests(unittest.TestCase):
 
         def executor(selected):
             calls.append(selected)
-            self.assertEqual(selected.reconnaissance_base_sha, new_base)
+            self.assertEqual(selected.reconnaissance_base_sha, HEAD)
             return ExecutionOutcome(
                 False, message="Reviewable PR published",
                 awaiting_review=True, checkpoint=repair_checkpoint,
