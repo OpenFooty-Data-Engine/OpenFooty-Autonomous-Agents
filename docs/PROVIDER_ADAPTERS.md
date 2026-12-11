@@ -6,7 +6,8 @@ The runtime contains stdlib HTTP adapters for the following provider APIs:
 |---|---|---|---|
 | Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ZERO_COST_CONFIRMED=true` | Gemini generateContent | Eligible only when the selected model/account is on its free tier |
 | Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL`, `CLOUDFLARE_ZERO_COST_CONFIRMED=true` | Workers AI run | Eligible only within the account's free allowance |
-| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | **Dormant: hosted endpoint entitlement not verified** |\n| OpenRouter | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Adapter available for exact allowlisted `:free` models; not yet in production role routing |
+| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | **Dormant: hosted endpoint entitlement not verified** |
+| OpenRouter | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Adapter available for exact allowlisted `:free` models; not yet in production role routing |
 | Z.ai | Not configured | OpenAI-compatible chat completions | **Disabled: no verified $0 entitlement** |
 | Kimi direct API | `KIMI_API_KEY`, `KIMI_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
 | DeepSeek direct API | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
@@ -47,7 +48,11 @@ exhaustion instead of spending money.
 - Safety refusals are terminal and must not be routed around.
 - Preserve at least 15% quota headroom where the provider exposes enough data.
 
-OpenRouter currently permits free-model use without purchased credits, but free requests are limited to 20 per minute and 50 per day on accounts below its credit threshold. Failed attempts count toward the daily limit. The adapter therefore accepts only these exact free model IDs: `meta/muse-ember-1.1:free`, `recursive/flint-v1.1:free`, and `nvidia/nemotron-3-ultra:free`. It sends `provider.allow_fallbacks=false` so the gateway cannot silently substitute a different upstream provider.\n\nOpenRouter integration is initially disabled from role routing. A persistent daily request ledger, quota-headroom enforcement, live account verification, and benchmark results are required before enabling it for engineering. `OPENROUTER_ZERO_COST_CONFIRMED=true` is an owner attestation, not proof of free entitlement or a hard spend cap.\n\nNo API keys are required until the repository is ready for credential setup.
+OpenRouter currently permits free-model use without purchased credits, but free requests are limited to 20 per minute and 50 per day on accounts below its credit threshold. Failed attempts count toward the daily limit. The adapter therefore accepts only these exact free model IDs: `meta/muse-ember-1.1:free`, `recursive/flint-v1.1:free`, and `nvidia/nemotron-3-ultra:free`. It sends `provider.allow_fallbacks=false` so the gateway cannot silently substitute a different upstream provider.
+
+OpenRouter integration is initially disabled from role routing. A persistent daily request ledger, quota-headroom enforcement, live account verification, and benchmark results are required before enabling it for engineering. `OPENROUTER_ZERO_COST_CONFIRMED=true` is an owner attestation, not proof of free entitlement or a hard spend cap.
+
+No API keys are required until the repository is ready for credential setup.
 
 
 ## Consolidated setup checklist (only when ready)
@@ -58,7 +63,8 @@ add its key, model ID and matching confirmation flag to GitHub Actions secrets:
 | Provider | Credential/config names | Required zero-cost confirmation |
 |---|---|---|
 | Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` | `GEMINI_ZERO_COST_CONFIRMED=true` |
-| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | `NVIDIA_ZERO_COST_CONFIRMED=true` |\n| OpenRouter | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | `OPENROUTER_ZERO_COST_CONFIRMED=true` |
+| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | `NVIDIA_ZERO_COST_CONFIRMED=true` |
+| OpenRouter | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | `OPENROUTER_ZERO_COST_CONFIRMED=true` |
 | Cloudflare | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL` | `CLOUDFLARE_ZERO_COST_CONFIRMED=true` |
 
 The confirmation flag is an explicit owner attestation, not an automated
