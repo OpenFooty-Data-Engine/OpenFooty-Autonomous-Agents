@@ -15,8 +15,8 @@ MODEL = "nvidia/nemotron-3.5-lightning:free"
 URL = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
 FILES = {
     "pricing.py": (
-        "def apply_discount(price, discount_percent):\\n"
-        "    return round(price - discount_percent, 2)\\n"
+        "def apply_discount(price, discount_percent):\n"
+        "    return round(price - discount_percent, 2)\n"
     )
 }
 PROMPT = """Make one focused change to pricing.py.
@@ -40,8 +40,8 @@ def normalize_patch_output(value):
     if not isinstance(value, str):
         return value
     candidate = value.strip()
-    if candidate.startswith("```diff\\n") and candidate.endswith("\\n```"):
-        candidate = candidate[len("```diff\\n"):-len("\\n```")].strip()
+    if candidate.startswith("```diff\n") and candidate.endswith("\n```"):
+        candidate = candidate[len("```diff\n"):-len("\n```")].strip()
     return candidate
 
 
@@ -64,7 +64,7 @@ def main():
         with urlopen(request, timeout=180) as response:
             raw = response.read()
     except HTTPError as exc:
-        detail = exc.read(240).decode("utf-8", "replace").replace("\\n", " ")[:200]
+        detail = exc.read(240).decode("utf-8", "replace").replace("\n", " ")[:200]
         fail(f"HTTP {exc.code}; response={detail}; no retry")
     except TimeoutError:
         fail(f"request timed out after {time.monotonic() - started:.1f}s; no retry")
@@ -82,7 +82,7 @@ def main():
         finish_reason = choice.get("finish_reason")
         actual_model = data.get("model")
     except (json.JSONDecodeError, AttributeError, KeyError, IndexError, TypeError) as exc:
-        preview = raw[:160].decode("utf-8", "replace").replace("\\n", " ")[:160]
+        preview = raw[:160].decode("utf-8", "replace").replace("\n", " ")[:160]
         fail(f"invalid completion JSON/shape after {elapsed:.1f}s: {type(exc).__name__}; preview={preview}")
 
     usage = data.get("usage") or {}
