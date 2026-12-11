@@ -110,6 +110,9 @@ def main() -> int:
             "--env", "XDG_DATA_HOME=/tmp",
             "--env", "TMPDIR=/tmp",
             "--env", "OPENCODE_DISABLE_AUTOUPDATE=true",
+            # The sandbox has no egress; use OpenCode's bundled model catalog and
+            # prevent a remote models.opencode.ai refresh during provider registration.
+            "--env", "OPENCODE_DISABLE_MODELS_FETCH=1",
             # Pin the exact mounted config file; do not depend on implicit config discovery.
             "--env", "OPENCODE_CONFIG=/etc/opencode/opencode.json",
             "--workdir", "/workspace",
