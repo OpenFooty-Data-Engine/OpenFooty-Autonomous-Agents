@@ -64,10 +64,9 @@ def main() -> int:
             raise RuntimeError("synthetic_task_initial_state_mismatch")
         if any(p.is_symlink() or not p.is_file() for p in args.workspace.iterdir()):
             raise RuntimeError("synthetic_workspace_file_type_invalid")
-        # The synthetic workspace is intentionally not a Git repository. OpenCode
-        # project config discovery walks to a Git root, so a root-level opencode.json
-        # is not dependable here. Use the documented XDG global config location
-        # instead: XDG_CONFIG_HOME=/tmp resolves to /tmp/opencode/opencode.json.
+        # Use the documented XDG global config location rather than relying on the
+        # project-level discovery path for this isolated, synthetic task:
+        # XDG_CONFIG_HOME=/tmp resolves to /tmp/opencode/opencode.json.
         config_file = args.system_config / "opencode.json"
         if not config_file.is_file() or config_file.is_symlink():
             raise RuntimeError("trusted_system_config_missing_or_invalid")
