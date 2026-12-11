@@ -67,6 +67,7 @@ ENV = {
     "zai": ("ZAI_API_KEY", "ZAI_MODEL"),
     "kimi": ("KIMI_API_KEY", "KIMI_MODEL"),
     "deepseek": ("DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"),
+    "openrouter": ("OPENROUTER_API_KEY", "OPENROUTER_MODEL"),
 }
 # Direct Kimi/DeepSeek and unverified Z.ai routes are disabled under the $0 policy.
 DISABLED_PROVIDERS = frozenset({"kimi", "deepseek", "zai"})
@@ -74,6 +75,7 @@ ZERO_COST_CONFIRMATION_ENV = {
     "gemini": "GEMINI_ZERO_COST_CONFIRMED",
     "cloudflare": "CLOUDFLARE_ZERO_COST_CONFIRMED",
     "nvidia": "NVIDIA_ZERO_COST_CONFIRMED",
+    "openrouter": "OPENROUTER_ZERO_COST_CONFIRMED",
 }
 
 
@@ -82,6 +84,7 @@ DEFAULT_ENDPOINTS = {
     "zai": "https://api.z.ai/api/paas/v4",
     "kimi": "https://api.moonshot.ai/v1",
     "deepseek": "https://api.deepseek.com",
+    "openrouter": "https://openrouter.ai/api/v1",
 }
 
 
@@ -105,6 +108,11 @@ def load_provider_config(provider: str, environ: Mapping[str, str] | None = None
         if not account_id:
             raise ProviderError(name, FailureKind.CONFIGURATION)
         return ProviderConfig(name, key, model, account_id=account_id, zero_cost_confirmed=True)
+    if name == "openrouter" and model not in {
+        "meta/muse-ember-1.1:free", "recursive/flint-v1.1:free",
+        "nvidia/nemotron-3-ultra:free",
+    }:
+        raise ProviderError(name, FailureKind.CONFIGURATION)
     base_url = values.get(f"{name.upper()}_BASE_URL", DEFAULT_ENDPOINTS.get(name, "")).strip()
     if name != "gemini" and not base_url:
         raise ProviderError(name, FailureKind.CONFIGURATION)
@@ -338,6 +346,10 @@ def generate(
                     "json_schema": json_schema,
                 }
         headers = {"Authorization": f"Bearer {selected.api_key}"}
+        if name == "openrouter":
+            # Never let OpenRouter silently substitute a different model/provider.
+            payload["provider"] = {"allow_fallbacks": False}
+            payload["temperature"] = 0
     else:
         url = (selected.base_url or "").rstrip("/") + "/chat/completions"
         payload = {
