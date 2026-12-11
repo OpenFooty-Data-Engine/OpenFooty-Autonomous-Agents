@@ -22,6 +22,19 @@ class ProviderReadinessTests(unittest.TestCase):
         self.assertNotIn("GEMINI_MODEL", result["providers"]["gemini"]["missing_or_unconfirmed"])
         self.assertNotIn("secret-value", str(result))
 
+    def test_openrouter_requires_key_model_and_explicit_zero_cost_attestation(self):
+        values = {
+            "OPENROUTER_API_KEY": "secret-value",
+            "OPENROUTER_MODEL": "meta/muse-ember-1.1:free",
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+        }
+        result = inspect_provider_readiness(values)
+        self.assertTrue(result["providers"]["openrouter"]["ready"])
+        self.assertNotIn("secret-value", str(result))
+        self.assertFalse(result["account_entitlement_verified"])
+        result = inspect_provider_readiness({**values, "OPENROUTER_ZERO_COST_CONFIRMED": "false"})
+        self.assertFalse(result["providers"]["openrouter"]["ready"])
+
     def test_groq_is_not_a_supported_provider(self):
         result = inspect_provider_readiness({
             "GROQ_API_KEY": "secret-value",
