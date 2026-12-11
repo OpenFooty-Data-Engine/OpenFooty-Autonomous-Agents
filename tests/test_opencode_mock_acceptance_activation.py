@@ -1,4 +1,4 @@
-"""Regression tests for the OpenCode v2.5.1 mock acceptance activation path."""
+"""Regression tests for the OpenCode v2.5.1 catalog-backed mock alias path."""
 from pathlib import Path
 import unittest
 
@@ -11,7 +11,10 @@ class OpenCodeMockAcceptanceActivationTests(unittest.TestCase):
             / "opencode_mock_acceptance.py"
         ).read_text(encoding="utf-8")
 
-        self.assertIn('"run", "--standalone", "--model", "openfooty-mock/big-pickle"', source)
+        self.assertIn(
+            '"run", "--standalone", "--model", "opencode/openfooty-mock"',
+            source,
+        )
         self.assertIn(
             "completed = run(opencode_command, timeout=120, check=False)",
             source,
@@ -39,11 +42,11 @@ class OpenCodeMockAcceptanceActivationTests(unittest.TestCase):
             source,
         )
         self.assertIn(
-            'report["registry_openfooty_model_ids"] = registry_models',
+            'report["registry_catalog_alias_model_ids"] = registry_models',
             source,
         )
         self.assertIn(
-            'report["registry_selected_model_available"] = "openfooty-mock/big-pickle" in registry_models',
+            'report["registry_selected_model_available"] = "opencode/openfooty-mock" in registry_models',
             source,
         )
         self.assertIn('value + ",readonly"', source)
