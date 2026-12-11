@@ -176,7 +176,7 @@ def main() -> int:
         debug_config = run(debug_config_command, timeout=30, check=False)
         debug_config_output = debug_config.stdout + b"\n" + debug_config.stderr
         report["debug_config_exit_code"] = debug_config.returncode
-        report["debug_config_mentions_opencode"] = b'"providerID": "openai"' in debug_config_output and b'"model": "openfooty-mock"' in debug_config_output
+        report["debug_config_mentions_opencode"] = b'"providerID": "openfooty-mock"' in debug_config_output and b'"model": "openfooty-mock"' in debug_config_output
         report["debug_config_mentions_trusted_file"] = b"/tmp/opencode/opencode.json" in debug_config_output
         report["debug_config_output_chars"] = len(debug_config_output)
         stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
