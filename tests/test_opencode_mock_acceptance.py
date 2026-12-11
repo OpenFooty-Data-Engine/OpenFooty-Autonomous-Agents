@@ -143,6 +143,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('"--network", f"container:{server_name}"', harness)
         self.assertIn('"--entrypoint", "/usr/local/bin/opencode"', harness)
         self.assertIn('preflight_command = opencode_command[:opencode_command.index(args.image) + 1] + ["models"]', harness)
+        self.assertIn('preflight_output = preflight.stdout + b"\\n" + preflight.stderr', harness)
         self.assertIn('if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+", line.strip())', harness)
         self.assertIn('"localmock/mock" in catalog_lines', harness)
         self.assertIn('report["provider_model_preflight_matching_provider_models"]', harness)
