@@ -22,6 +22,30 @@ class ProviderReadinessTests(unittest.TestCase):
         self.assertNotIn("GEMINI_MODEL", result["providers"]["gemini"]["missing_or_unconfirmed"])
         self.assertNotIn("secret-value", str(result))
 
+    def test_kilo_readiness_needs_cost_and_data_policy_attestations_without_api_key(self):
+        result = inspect_provider_readiness({})
+        self.assertFalse(result["providers"]["kilo"]["ready"])
+        self.assertIn("KILO_FREE_ZERO_COST_CONFIRMED", result["providers"]["kilo"]["missing_or_unconfirmed"])
+        self.assertIn("KILO_FREE_DATA_POLICY_CONFIRMED", result["providers"]["kilo"]["missing_or_unconfirmed"])
+        values = {
+            "KILO_FREE_ZERO_COST_CONFIRMED": "true",
+            "KILO_FREE_DATA_POLICY_CONFIRMED": "true",
+        }
+        result = inspect_provider_readiness(values)
+        self.assertTrue(result["providers"]["kilo"]["ready"])
+        self.assertEqual(result["providers"]["kilo"]["selected_model"], "recursive/flint-v1.1:free")
+        self.assertFalse(result["account_entitlement_verified"])
+        self.assertNotIn("KILO_API_KEY", str(result))
+
+    def test_kilo_readiness_rejects_unapproved_model(self):
+        result = inspect_provider_readiness({
+            "KILO_FREE_ZERO_COST_CONFIRMED": "true",
+            "KILO_FREE_DATA_POLICY_CONFIRMED": "true",
+            "KILO_FREE_MODEL": "kilo-auto/free",
+        })
+        self.assertFalse(result["providers"]["kilo"]["ready"])
+        self.assertIn("KILO_FREE_MODEL_NOT_ALLOWLISTED", result["providers"]["kilo"]["missing_or_unconfirmed"])
+
     def test_groq_is_not_a_supported_provider(self):
         result = inspect_provider_readiness({
             "GROQ_API_KEY": "secret-value",

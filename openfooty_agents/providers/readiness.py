@@ -12,6 +12,8 @@ PROVIDER_REQUIREMENTS = {
         "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID",
         "CLOUDFLARE_MODEL", "CLOUDFLARE_ZERO_COST_CONFIRMED",
     ),
+    # Anonymous Kilo access needs no API key; both attestations are required.
+    "kilo": ("KILO_FREE_ZERO_COST_CONFIRMED", "KILO_FREE_DATA_POLICY_CONFIRMED"),
 }
 DISABLED_PROVIDERS = ("nvidia", "kimi_direct", "deepseek_direct", "zai")
 
@@ -26,13 +28,20 @@ def inspect_provider_readiness(environ: Mapping[str, str] | None = None) -> dict
             value = values.get(name, "")
             if not isinstance(value, str) or not value.strip():
                 missing.append(name)
-        confirmation = required[-1]
-        if values.get(confirmation, "").strip().lower() != "true" and confirmation not in missing:
-            missing.append(confirmation)
+            elif name.endswith("_CONFIRMED") and value.strip().lower() != "true":
+                missing.append(name)
+        if provider == "kilo":
+            selected_model = values.get("KILO_FREE_MODEL", "").strip() or "recursive/flint-v1.1:free"
+            if selected_model != "recursive/flint-v1.1:free":
+                missing.append("KILO_FREE_MODEL_NOT_ALLOWLISTED")
         providers[provider] = {
             "ready": not missing,
             "missing_or_unconfirmed": missing,
         }
+        if provider == "kilo":
+            providers[provider]["selected_model"] = (
+                values.get("KILO_FREE_MODEL", "").strip() or "recursive/flint-v1.1:free"
+            )
     for provider in DISABLED_PROVIDERS:
         providers[provider] = {
             "ready": False,
