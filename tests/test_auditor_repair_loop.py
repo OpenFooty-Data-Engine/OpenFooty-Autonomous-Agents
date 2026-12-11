@@ -287,7 +287,7 @@ class AuditorRepairLoopTests(unittest.TestCase):
                 "schema_version": 1,
                 "repository_root_name": "football-prediction-app",
                 "repository": selected.repository,
-                "git": {"head_sha": new_base, "working_tree_status": ""},
+                "git": {"head_sha": HEAD, "working_tree_status": ""},
                 "inventory": [],
                 "inventory_truncated": False,
                 "scan_policy": {
