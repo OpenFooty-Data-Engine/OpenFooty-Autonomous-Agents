@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-MAX_TAIL = 500
+MAX_TAIL = 4000
 _SECRET_PATTERNS = (
     re.compile(r"(?i)\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{12,})\b"),
     re.compile(r"(?i)\bBearer\s+[^\s,;]+"),
