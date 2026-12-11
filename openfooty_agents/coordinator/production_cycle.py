@@ -644,6 +644,48 @@ def _safe_auditor_provider_failure_code(detail: str) -> str:
     return provider + "_" + category + ("_" + status if status else "")
 
 
+_RUNTIME_CONFIGURATION_ERROR_REASONS = {
+    "Runtime policy must be valid JSON": "runtime_policy_invalid_json",
+    "Runtime policy schema is invalid": "runtime_policy_schema_invalid",
+    "A unique trusted task submitter allowlist is required": "runtime_policy_submitter_allowlist_invalid",
+    "A unique trusted auditor allowlist is required": "runtime_policy_auditor_allowlist_invalid",
+    "At least one target repository policy is required": "runtime_policy_no_repositories",
+    "Runtime policy includes an unapproved repository": "runtime_policy_unapproved_repository",
+    "Runtime policy assigns an execution profile to a review-only repository": "runtime_policy_review_only_profile",
+    "A multi-repository policy must name execution_targets": "runtime_policy_execution_targets_required",
+    "Execution targets must be a unique non-empty list": "runtime_policy_execution_targets_invalid",
+    "Execution targets need a reviewed repository policy": "runtime_policy_execution_target_unknown",
+    "Execution targets must be approved repositories": "runtime_policy_execution_target_unapproved",
+    "Review-only repositories cannot be execution targets": "runtime_policy_execution_target_review_only",
+    "A target-repository publisher credential is required": "publisher_credential_missing",
+    "Publisher credential identity is unavailable": "publisher_identity_unavailable",
+    "Publisher credential does not match the verified workflow identity": "publisher_identity_mismatch",
+}
+
+_RUNTIME_CONFIGURATION_ERROR_PREFIXES = (
+    ("Execution policy is invalid for ", "runtime_policy_execution_profile_invalid"),
+    ("Required checks are invalid for ", "runtime_policy_required_checks_invalid"),
+    ("Trusted test commands are invalid for ", "runtime_policy_test_commands_invalid"),
+    ("Command timeout is invalid for ", "runtime_policy_timeout_invalid"),
+    ("Owner sign-off policy is invalid for ", "runtime_policy_owner_signoff_invalid"),
+    ("Owner login allowlist is invalid for ", "runtime_policy_owner_logins_invalid"),
+    ("Required owner sign-off needs owner logins for ", "runtime_policy_owner_signoff_missing_logins"),
+    ("Allowed paths are invalid for ", "runtime_policy_allowed_paths_invalid"),
+)
+
+
+def _safe_runtime_configuration_reason(exc: RuntimeConfigurationError) -> str:
+    """Map a fixed configuration error to a bounded, content-free reason code."""
+    message = str(exc)
+    reason = _RUNTIME_CONFIGURATION_ERROR_REASONS.get(message)
+    if reason:
+        return reason
+    for prefix, code in _RUNTIME_CONFIGURATION_ERROR_PREFIXES:
+        if message.startswith(prefix):
+            return code
+    return "unclassified_runtime_configuration_error"
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -1297,9 +1339,10 @@ def main(argv: list[str] | None = None) -> int:
             if result.dispatch.status == "idle" or result.dispatch.task_id is None:
                 break
     except Exception as exc:  # noqa: BLE001 - emit only safe exception class
-        print(json.dumps({
-            "ok": False, "error": f"coordinator_cycle_failed_{type(exc).__name__}",
-        }, sort_keys=True))
+        payload = {"ok": False, "error": f"coordinator_cycle_failed_{type(exc).__name__}"}
+        if isinstance(exc, RuntimeConfigurationError):
+            payload["reason"] = _safe_runtime_configuration_reason(exc)
+        print(json.dumps(payload, sort_keys=True))
         return 1
     attempted_task_ids = list(dict.fromkeys(
         item["dispatch_task"] for item in cycles if item["dispatch_task"]

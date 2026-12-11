@@ -15,6 +15,7 @@ from openfooty_agents.coordinator.production_cycle import (
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
     _append_external_review_candidate, _safe_reconciliation_exception_reason,
     _is_transient_auditor_failure, _safe_auditor_provider_failure_code,
+    _safe_runtime_configuration_reason,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -345,6 +346,27 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         configured["repositories"][REPOSITORY]["owner_signoff_required"] = True
         with self.assertRaises(RuntimeConfigurationError):
             load_runtime_policy(json.dumps(configured))
+
+    def test_runtime_configuration_errors_emit_bounded_reason_codes(self):
+        self.assertEqual(
+            _safe_runtime_configuration_reason(RuntimeConfigurationError(
+                "A multi-repository policy must name execution_targets")),
+            "runtime_policy_execution_targets_required",
+        )
+        self.assertEqual(
+            _safe_runtime_configuration_reason(RuntimeConfigurationError(
+                "Allowed paths are invalid for owner/repo")),
+            "runtime_policy_allowed_paths_invalid",
+        )
+        self.assertEqual(
+            _safe_runtime_configuration_reason(RuntimeConfigurationError(
+                "Execution policy is invalid for owner/repo")),
+            "runtime_policy_execution_profile_invalid",
+        )
+        self.assertEqual(
+            _safe_runtime_configuration_reason(RuntimeConfigurationError("unexpected detail")),
+            "unclassified_runtime_configuration_error",
+        )
 
     def test_production_dispatch_requires_explicit_owner_approval_interlock(self):
         coordinator = Path(".github/workflows/coordinator-cycle.yml").read_text(encoding="utf-8")
