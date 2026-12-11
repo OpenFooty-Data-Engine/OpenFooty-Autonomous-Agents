@@ -88,12 +88,12 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
     def test_system_config_allows_only_loopback_provider_and_workspace_read_edit(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
-        self.assertEqual(config["model"], "localmock/mock")
-        provider = config["providers"]["localmock"]
+        self.assertEqual(config["model"], "openai/mock")
+        provider = config["providers"]["openai"]
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
-        self.assertEqual(provider["settings"]["provider"], "localmock")
-        # A custom provider must not inherit OpenCode account identity: canonical changes
-        # the AI SDK provider identity and can make the local model disappear from the catalogue.
+        self.assertEqual(provider["settings"]["provider"], "openai")
+        # Keep the catalog provider's runtime identity aligned with the model prefix; canonical
+        # would rewrite that identity and is not needed for this loopback override.
         self.assertNotIn("canonical", provider)
         self.assertIs(provider["settings"]["apiKey"], False)  # explicitly suppress environment/API-key auth
         self.assertEqual(provider["models"]["mock"]["modelID"], MODEL_ID)
@@ -101,7 +101,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
-        self.assertIn(("provider.use", "localmock", "allow"), policies)
+        self.assertIn(("provider.use", "openai", "allow"), policies)
         self.assertIn(("tool.use", "*", "deny"), policies)
         self.assertIn(("tool.use", "read:/workspace/*", "allow"), policies)
         self.assertIn(("tool.use", "edit:/workspace/*", "allow"), policies)
@@ -155,7 +155,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("XDG_CONFIG_HOME=/tmp/opencode-debug-xdg", harness)
         self.assertIn("The catalogue preflight must do the same", harness)
         self.assertIn('report["debug_config_exit_code"]', harness)
-        self.assertIn('report["debug_config_mentions_localmock"]', harness)
+        self.assertIn('report["debug_config_mentions_openai"]', harness)
         self.assertIn('report["debug_config_mentions_trusted_file"]', harness)
         self.assertIn('debug_config_output = debug_config.stdout + b"\\n" + debug_config.stderr', harness)
         self.assertIn('stdout_path.open("ab")', harness)
@@ -173,9 +173,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("The catalogue preflight must do the same", harness)
         self.assertIn('preflight_output = preflight.stdout + b"\\n" + preflight.stderr', harness)
         self.assertIn('if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+", line.strip())', harness)
-        self.assertIn('"localmock/mock" in catalog_lines', harness)
+        self.assertIn('"openai/mock" in catalog_lines', harness)
         self.assertIn('report["provider_model_preflight_matching_provider_models"]', harness)
-        self.assertNotIn('b"localmock/mock" in preflight_output', harness)
+        self.assertNotIn('b"openai/mock" in preflight_output', harness)
         self.assertIn('"opencode_provider_model_not_registered"', harness)
         self.assertIn('report.get("provider_model_preflight_found") is not True', harness)
         self.assertIn('"--read-only"', harness)

@@ -1,18 +1,19 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "localmock/mock",
+  "model": "openai/mock",
   "update": "disable",
   "plugins": [],
   "mcp": { "servers": {} },
   "snapshots": false,
   "tool_output": { "max_lines": 200, "max_bytes": 16000 },
   "providers": {
-    "localmock": {
+    "openai": {
       "name": "OpenFooty loopback mock",
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
-        "provider": "localmock",
+        "provider": "openai",
         "apiKey": false,
+        "transport": "http",
         "baseURL": "http://127.0.0.1:8765/v1",
         "encoding": "none",
         "timeout": 5000
@@ -51,7 +52,7 @@
   },
   "policies": [
     { "action": "provider.use", "resource": "*", "effect": "deny" },
-    { "action": "provider.use", "resource": "localmock", "effect": "allow" },
+    { "action": "provider.use", "resource": "openai", "effect": "allow" },
     { "action": "tool.use", "resource": "*", "effect": "deny" },
     { "action": "tool.use", "resource": "read:/workspace/*", "effect": "allow" },
     { "action": "tool.use", "resource": "edit:/workspace/*", "effect": "allow" },
