@@ -182,6 +182,90 @@ def main() -> int:
         stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
         stderr_path.write_bytes(debug_config.stderr[-1_000_000:])
 
+        # Query OpenCode's live HTTP registry directly, after loading the same
+        # immutable config and in the same no-egress network namespace. The CLI
+        # inventory alone cannot distinguish provider registration from model
+        # alias registration or plugin activation.
+        runtime_probe_prefix = opencode_command[:opencode_command.index(args.image)]
+        for index, value in enumerate(runtime_probe_prefix[:-1]):
+            if value == "--entrypoint":
+                runtime_probe_prefix[index + 1] = "python3"
+        for index, value in enumerate(runtime_probe_prefix):
+            if value == f"type=bind,src={args.workspace},dst=/workspace":
+                runtime_probe_prefix[index] = value + ",readonly"
+        runtime_probe_code = r'''import json, subprocess, time, urllib.request, urllib.error
+p = subprocess.Popen(["/usr/local/bin/opencode", "serve", "--hostname", "127.0.0.1", "--port", "4096"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+base = "http://127.0.0.1:4096"
+paths = ("/api/provider", "/api/model", "/api/plugin")
+result = {"endpoints": {}, "provider_ids": [], "model_ids": [], "plugin_ids": []}
+def collect(value, keys):
+    found = set()
+    def visit(node):
+        if isinstance(node, dict):
+            for key, item in node.items():
+                if key in keys and isinstance(item, str):
+                    found.add(item)
+                if key in ("providers", "models", "plugins") and isinstance(item, dict):
+                    found.update(str(k) for k in item.keys())
+                visit(item)
+        elif isinstance(node, list):
+            for item in node: visit(item)
+    visit(value)
+    return sorted(found)[:200]
+try:
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline and p.poll() is None:
+        try:
+            with urllib.request.urlopen(base + "/api/provider", timeout=2) as response:
+                response.read()
+            break
+        except Exception:
+            time.sleep(0.25)
+    for path in paths:
+        try:
+            with urllib.request.urlopen(base + path, timeout=5) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+                result["endpoints"][path] = {"http_status": response.status, "payload_type": type(payload).__name__, "top_level_keys": sorted(payload.keys())[:40] if isinstance(payload, dict) else []}
+                if path == "/api/provider":
+                    result["provider_ids"] = collect(payload, {"id", "providerID", "providerId"})
+                elif path == "/api/model":
+                    result["model_ids"] = collect(payload, {"id", "modelID", "modelId"})
+                else:
+                    result["plugin_ids"] = collect(payload, {"id", "name", "pluginID", "pluginId"})
+        except urllib.error.HTTPError as exc:
+            result["endpoints"][path] = {"http_status": exc.code, "error": "http_error"}
+        except Exception as exc:
+            result["endpoints"][path] = {"error_type": type(exc).__name__}
+    result["server_exit_code"] = p.poll()
+finally:
+    if p.poll() is None:
+        p.terminate()
+        try: p.wait(timeout=5)
+        except subprocess.TimeoutExpired: p.kill(); p.wait(timeout=2)
+print("OPENFOOTY_RUNTIME_REGISTRY=" + json.dumps(result, sort_keys=True))
+'''
+        runtime_probe = run(runtime_probe_prefix + [args.image, "-c", runtime_probe_code], timeout=45, check=False)
+        probe_output = (runtime_probe.stdout + b"\\n" + runtime_probe.stderr).decode("utf-8", "replace")
+        report["runtime_api_probe_exit_code"] = runtime_probe.returncode
+        marker = next((line.split("=", 1)[1] for line in probe_output.splitlines() if line.startswith("OPENFOOTY_RUNTIME_REGISTRY=")), None)
+        if marker:
+            try:
+                live_registry = json.loads(marker)
+                report["runtime_api_endpoints"] = live_registry.get("endpoints", {})
+                report["runtime_api_provider_ids"] = live_registry.get("provider_ids", [])
+                report["runtime_api_model_ids"] = live_registry.get("model_ids", [])
+                report["runtime_api_plugin_ids"] = live_registry.get("plugin_ids", [])
+                report["runtime_api_server_exit_code"] = live_registry.get("server_exit_code")
+            except (TypeError, ValueError):
+                report["runtime_api_probe_parse_error"] = True
+        else:
+            report["runtime_api_probe_marker_missing"] = True
+        with stdout_path.open("ab") as stream:
+            stream.write(b"\\nRUNTIME API REGISTRY PROBE\\n")
+            stream.write(runtime_probe.stdout[-200_000:])
+        with stderr_path.open("ab") as stream:
+            stream.write(runtime_probe.stderr[-200_000:])
+
         # The models CLI waits for plugin activation before querying /api/model.
         # This is deliberately different from a cold direct catalog HTTP read:
         # it tells us whether the configured provider/model actually materialized
