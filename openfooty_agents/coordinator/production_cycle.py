@@ -660,6 +660,14 @@ class ProductionExecutor:
                             1020, repository_policy["command_timeout_seconds"] + 30,
                         ),
                     )
+                    # The sandbox evidence must identify the exact checkout HEAD.
+                    # For in-place repair this is the old PR head, not the PR's
+                    # immutable main-branch base stored in the review checkpoint.
+                    if execution.success and execution.base_sha != base_sha:
+                        return ExecutionOutcome(
+                            False, FailureKind.INVALID_OUTPUT,
+                            "Isolated execution evidence does not match the exact checked-out base",
+                        )
                     if execution.success:
                         changed_files = {}
                         for relative in execution.changed_paths:
@@ -714,7 +722,7 @@ class ProductionExecutor:
                 auditors = tuple(policy["auditor_logins"])
                 # Validate the complete checkpoint shape before creating a PR.
                 owner_logins = tuple(repository_policy.get("owner_logins", ()))
-                checkpoint_base_sha = (
+                pr_base_sha = (
                     task.repair_pr_base_sha
                     if task.repair_pull_request is not None
                     else base_sha
@@ -724,7 +732,7 @@ class ProductionExecutor:
                         task.repair_pull_request
                         if task.repair_pull_request is not None else 1
                     ),
-                    tested_base_sha=checkpoint_base_sha,
+                    tested_base_sha=pr_base_sha,
                     tested_tree_sha=execution.result_tree_sha,
                     required_checks=checks, auditor_logins=auditors,
                     owner_signoff_required=owner_required,
@@ -765,7 +773,7 @@ class ProductionExecutor:
                 checkpoint = encode_review_checkpoint(ReviewCheckpoint(
                     repository=task.repository,
                     pull_request=published.pull_request_number,
-                    tested_base_sha=checkpoint_base_sha,
+                    tested_base_sha=pr_base_sha,
                     tested_tree_sha=execution.result_tree_sha,
                     required_checks=checks,
                     auditor_logins=auditors,
