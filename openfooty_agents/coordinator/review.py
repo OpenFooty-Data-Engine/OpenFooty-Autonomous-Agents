@@ -439,6 +439,8 @@ def reconcile_review_once(
             tasks[task.task_id] = replace(
                 task, status=TaskStatus.COMPLETED, owner=None, last_error="",
             )
+            if task.task_id in repairs:
+                repairs.remove(task.task_id)
             completed.append(task.task_id)
             changed = True
             # A repaired child represents the same PR and exact base checkpoint.
