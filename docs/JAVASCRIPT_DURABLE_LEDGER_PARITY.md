@@ -13,7 +13,7 @@
 
 clock/coordinator/ledger.js provides:
 
-- Version-1 decode, structural validation and deterministic encoding compatible with the Python dataclass schema, including exact PR branch/head/base metadata for in-place Engineering 2 repairs.
+- Version-1 decode, structural validation and deterministic encoding compatible with the Python dataclass schema, including exact PR branch/head and distinct PR-base metadata for in-place Engineering 2 repairs.
 - Python-compatible role, status, repository, task, work-item and claim validation.
 - GitHub Contents API load/save using the existing repository, branch and path.
 - Exact expected-blob-SHA writes; HTTP 409 is a CAS conflict, HTTP 422 is not reclassified as a conflict.
