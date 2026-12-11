@@ -13,15 +13,13 @@
   },
   "providers": {
     "opencode": {
+      "package": "@opencode/ai/providers/openai-compatible",
       "models": {
         "openfooty-mock": {
           "name": "OpenFooty deterministic mock model",
-          "modelID": "big-pickle",
+          "modelID": "mock-model",
           "settings": {
             "baseURL": "http://127.0.0.1:8765/v1"
-          },
-          "body": {
-            "model": "mock-model"
           },
           "capabilities": {
             "tools": true,
