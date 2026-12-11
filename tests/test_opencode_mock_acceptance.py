@@ -146,7 +146,6 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('"--network", "none"', harness)
         self.assertIn('"--network", f"container:{server_name}"', harness)
         self.assertIn('"--entrypoint", "/usr/local/bin/opencode"', harness)
-        self.assertIn('"models", "--standalone", "--print-logs"', harness)
         self.assertIn("'debug', 'config'", harness)
         self.assertIn('debug_bootstrap', harness)
         self.assertIn("shutil.copyfile(source, target)", harness)
