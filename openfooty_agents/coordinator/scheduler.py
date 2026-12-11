@@ -54,6 +54,7 @@ class Task:
     repair_pull_request: int | None = None
     repair_branch: str = ""
     repair_head_sha: str = ""
+    # Immutable PR base for review completion; reconnaissance_base_sha is the PR head used for execution.
     repair_pr_base_sha: str = ""
 
 
