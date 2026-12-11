@@ -173,192 +173,21 @@ def main() -> int:
         stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
         stderr_path.write_bytes(debug_config.stderr[-1_000_000:])
 
-        # Keep the model-list command as diagnostic evidence, but do not use it as
-        # an execution gate. In OpenCode v2.5.1, the one-shot "models" handler calls
-        # waitForPlugins(), which returns as soon as *any* plugin is listed. It does
-        # not await the plugin service's full activation barrier. ConfigProviderPlugin
-        # is late in the internal post-plugin sequence, so this can observe an empty
-        # model registry even though the config has parsed correctly. Session creation
-        # in the actual "run" path awaits Plugin.awaitActivation; let that path make
-        # the authoritative model-availability decision before any mock request.
-        # The preflight still uses the same image, config, environment, and network
-        # namespace, and its result remains visible in the sanitized report.
-        preflight_command = opencode_command[:opencode_command.index(args.image) + 1] + [
-            "models", "--standalone", "--print-logs"
-        ]
-        preflight = run(preflight_command, timeout=30, check=False)
-        preflight_output = preflight.stdout + b"\n" + preflight.stderr
-        with stdout_path.open("ab") as stream:
-            stream.write(preflight.stdout[-1_000_000:])
-        with stderr_path.open("ab") as stream:
-            stream.write(preflight.stderr[-1_000_000:])
-        report["provider_model_preflight_exit_code"] = preflight.returncode
-        # Compare parser output with a sanitized raw-token check. ANSI formatting and
-        # CLI presentation changes must not be mistaken for missing registration.
-        decoded_preflight = preflight_output.decode("utf-8", "replace")
-        ansi_free_preflight = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", decoded_preflight)
-        catalog_lines = [
-            line.strip()
-            for line in ansi_free_preflight.splitlines()
-            if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+", line.strip())
-        ]
-        report["provider_model_preflight_stdout_chars"] = len(preflight.stdout)
-        report["provider_model_preflight_stderr_chars"] = len(preflight.stderr)
-        report["provider_model_preflight_raw_mentions_openfooty_mock"] = bool(
-            re.search(r"(?<![A-Za-z0-9_.-])openfooty/mock(?![A-Za-z0-9_./:-])", ansi_free_preflight)
-        )
-        report["provider_model_preflight_model_count"] = len(catalog_lines)
-        report["provider_model_preflight_matching_provider_models"] = [
-            item for item in catalog_lines if item.startswith("openfooty/")
-        ][:10]
-        report["provider_model_preflight_found"] = report["provider_model_preflight_raw_mentions_openfooty_mock"]
-
-        # Keep a headless server alive while the configured provider is published.
-        # Wait for the exact provider/model, then use run --attach against that server.
-        run(["docker", "rm", "-f", registry_name], check=False)
-        image_index = opencode_command.index(args.image)
-        registry_command = (
-            ["docker", "run", "-d", "--name", registry_name]
-            + opencode_command[opencode_command.index("--network"):image_index + 1]
-            + ["serve", "--hostname", "127.0.0.1", "--port", "4096"]
-        )
-        registry_start = run(registry_command, timeout=30, check=False)
-        report["provider_registry_server_started"] = registry_start.returncode == 0
-        if registry_start.returncode != 0:
-            raise RuntimeError("opencode_registry_server_start_failed")
-
-        # A successful HTTP response with an empty/stale registry is not readiness.
-        probe_code = """import json, time, urllib.request
-base = "http://127.0.0.1:4096"
-
-def fetch(path):
-    # Location-scoped catalog endpoints must receive the same directory as the
-    # OpenCode CLI so the probe observes the synthetic workspace registry.
-    request = urllib.request.Request(
-        base + path,
-        headers={"x-opencode-directory": "/workspace"},
-    )
-    with urllib.request.urlopen(request, timeout=2) as response:
-        return json.load(response)
-
-def walk(value):
-    if isinstance(value, dict):
-        yield value
-        for child in value.values():
-            yield from walk(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from walk(child)
-
-deadline = time.monotonic() + 25
-provider_ids = []
-model_ids = []
-plugin_ids = []
-plugin_failed_ids = []
-plugin_inventory_ready = False
-probe_ok = False
-last_error = None
-while time.monotonic() < deadline:
-    try:
-        # /api/plugin is the user/plugin inventory, not the internal provider
-        # configuration activation barrier. This test intentionally has no
-        # external plugins, so an empty plugin inventory is expected and must
-        # never prevent inspection of the provider/model catalogs.
-        try:
-            plugins = fetch("/api/plugin")
-            plugin_data = plugins.get("data", []) if isinstance(plugins, dict) else plugins
-            if isinstance(plugin_data, list):
-                plugin_ids = sorted({
-                    item["id"] for item in plugin_data
-                    if isinstance(item, dict) and isinstance(item.get("id"), str)
-                })
-                plugin_failed_ids = sorted({
-                    item["id"] for item in plugin_data
-                    if isinstance(item, dict)
-                    and isinstance(item.get("id"), str)
-                    and isinstance(item.get("state"), dict)
-                    and item["state"].get("status") == "failed"
-                })
-                plugin_inventory_ready = len(plugin_data) > 0
-        except Exception:
-            # Plugin inventory is supplemental diagnostics; provider/model
-            # catalog endpoints below are the authoritative readiness signal.
-            pass
-
-        providers = fetch("/api/provider")
-        models = fetch("/api/model")
-        provider_ids = sorted({
-            item["id"] for item in walk(providers)
-            if isinstance(item, dict) and isinstance(item.get("id"), str)
-        })
-        model_ids = sorted({
-            item["providerID"] + "/" + item["id"] for item in walk(models)
-            if isinstance(item, dict)
-            and isinstance(item.get("providerID"), str)
-            and isinstance(item.get("id"), str)
-        })
-        probe_ok = True
-        if "openfooty" in provider_ids and "openfooty/mock" in model_ids:
-            break
-    except Exception as exc:
-        last_error = type(exc).__name__
-    time.sleep(0.25)
-ready = "openfooty" in provider_ids and "openfooty/mock" in model_ids
-print(json.dumps({
-    "plugin_inventory_ready": plugin_inventory_ready,
-    "plugin_ids": plugin_ids[:50],
-    "plugin_failed_ids": plugin_failed_ids[:30],
-    "provider_ids": provider_ids,
-    "model_ids": model_ids,
-    "probe_ok": probe_ok,
-    "ready": ready,
-    "last_error": last_error,
-}))
-"""
-        probe = run(["docker", "exec", registry_name, "python3", "-c", probe_code], timeout=35, check=False)
-        report["provider_registry_probe_exit_code"] = probe.returncode
-        try:
-            registry = json.loads(probe.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
-        except (ValueError, IndexError):
-            registry = {"probe_ok": False, "ready": False, "provider_ids": [], "model_ids": []}
-        report["provider_registry_probe_ok"] = registry.get("probe_ok") is True
-        report["provider_registry_directory"] = "/workspace"
-        report["provider_registry_plugin_inventory_ready"] = registry.get("plugin_inventory_ready") is True
-        report["provider_registry_plugin_ids"] = registry.get("plugin_ids", [])[:50]
-        report["provider_registry_plugin_failed_ids"] = registry.get("plugin_failed_ids", [])[:30]
-        report["provider_registry_ready"] = registry.get("ready") is True
-        report["provider_registry_provider_ids"] = registry.get("provider_ids", [])[:30]
-        report["provider_registry_model_ids"] = registry.get("model_ids", [])[:50]
-        report["provider_registry_has_openfooty"] = "openfooty" in report["provider_registry_provider_ids"]
-        report["provider_registry_has_openfooty_mock"] = "openfooty/mock" in report["provider_registry_model_ids"]
-        if not report["provider_registry_ready"]:
-            server_logs = run(["docker", "logs", registry_name], check=False).stdout
-            with stderr_path.open("ab") as stream:
-                stream.write(server_logs[-200_000:])
-            # The plugin inventory is supplemental only. An empty /api/plugin
-            # response is normal when no user plugins are configured and says
-            # nothing about the internal configured-provider catalog.
-            raise RuntimeError("opencode_provider_model_not_registered")
-
+        # OpenCode v2.5.1's provider/model HTTP catalog routes do not themselves
+        # await Plugin.awaitActivation. A cold location can therefore return an
+        # empty catalog even though a real session entry point will wait for the
+        # internal ConfigProviderPlugin and other plugins to finish activating.
+        # Do not mistake that early, non-blocking catalog snapshot for failure.
+        # Run the actual task through the standalone session path, which owns the
+        # activation barrier. The mock server remains the authoritative proof that
+        # the configured provider/model worked: it rejects any other model and
+        # requires exactly read -> edit -> final with no auth headers.
         report["provider_model_preflight_gate_skipped"] = True
-        report["opencode_execution_mode"] = "attached_to_warmed_server"
-
-        # The server and CLI client share one isolated network namespace and mounts.
-        # The attached run uses the settled registry, not a second cold server.
-        attached_opencode_command = (
-            opencode_command[:image_index + 1]
-            + [
-                "run", "--attach", "http://127.0.0.1:4096",
-                "--dir", "/workspace",
-                "--model", "openfooty/mock",
-                "--agent", "acceptance",
-                "--format", "json",
-                PROMPT,
-            ]
-        )
+        report["provider_registry_readiness_source"] = "standalone_session_activation"
+        report["opencode_execution_mode"] = "standalone_session"
 
         try:
-            completed = run(attached_opencode_command, timeout=120, check=False)
+            completed = run(opencode_command, timeout=120, check=False)
             opencode_exit = completed.returncode
             with stdout_path.open("ab") as stream:
                 stream.write(completed.stdout[-1_000_000:])
@@ -373,6 +202,7 @@ print(json.dumps({
         report["opencode_exit_code"] = opencode_exit
         if opencode_exit != 0 and "error" not in report:
             report["error"] = "opencode_nonzero_exit"
+
 
     except Exception as exc:
         report["error"] = str(exc)[:100] if isinstance(exc, RuntimeError) else type(exc).__name__
