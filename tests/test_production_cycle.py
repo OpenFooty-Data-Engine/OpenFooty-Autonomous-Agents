@@ -393,7 +393,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         # Correctable model diffs get more than one chance, but retries stay bounded.
         self.assertEqual(_MAX_PATCH_PROPOSAL_ATTEMPTS, 3)
 
-    def test_patch_repair_feedback_is_fixed_and_limited_to_apply_failures(self):
+    def test_patch_repair_feedback_includes_bounded_trusted_test_failure_output(self):
         from types import SimpleNamespace
 
         self.assertEqual(
@@ -404,10 +404,18 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             _patch_repair_feedback(SimpleNamespace(failure="Patch failed git apply --check")),
             "The previous diff did not apply to the exact base revision. Rebuild it using exact source lines and correct unified-diff hunk line numbers.",
         )
-        self.assertEqual(
-            _patch_repair_feedback(SimpleNamespace(failure="A trusted test command failed")),
-            "",
-        )
+        feedback = _patch_repair_feedback(SimpleNamespace(
+            failure="A trusted test command failed",
+            checks=(
+                SimpleNamespace(returncode=0, output="passing output"),
+                SimpleNamespace(returncode=1, output="\\x1b[31mAssertionError\\x1b[0m: expected 2, got None"),
+            ),
+        ))
+        self.assertIn("trusted test command failed", feedback)
+        self.assertIn("AssertionError: expected 2, got None", feedback)
+        self.assertNotIn("passing output", feedback)
+        self.assertNotIn("\\x1b", feedback)
+        self.assertLessEqual(len(feedback), 10_000)
         self.assertEqual(
             _patch_repair_feedback(SimpleNamespace(failure="secret raw worker output")),
             "",
@@ -416,6 +424,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             _patch_repair_feedback(SimpleNamespace(failure="Patch failed semantic validation")),
             "",
         )
+
 
     def test_isolated_execution_diagnostic_records_failure_without_test_output(self):
         from types import SimpleNamespace
