@@ -13,7 +13,7 @@
 
 clock/coordinator/ledger.js provides:
 
-- Version-1 decode, structural validation and deterministic encoding compatible with the Python dataclass schema.
+- Version-1 decode, structural validation and deterministic encoding compatible with the Python dataclass schema, including exact PR branch/head/base metadata for in-place Engineering 2 repairs.
 - Python-compatible role, status, repository, task, work-item and claim validation.
 - GitHub Contents API load/save using the existing repository, branch and path.
 - Exact expected-blob-SHA writes; HTTP 409 is a CAS conflict, HTTP 422 is not reclassified as a conflict.
@@ -47,7 +47,7 @@ clock/coordinator/ledger.test.js exercises:
 14. Lost PUT response reconciliation and ambiguous outcome handling.
 15. Credential and response-body non-disclosure.
 16. Stale reconnaissance scan, parallel-branch HEAD drift and checkout-base mismatch rejection.
-17. Deep immutability of loaded snapshots and rejection of in-place mutation by a callback.
+17. Deep immutability of loaded snapshots and rejection of in-place mutation by a callback.\n18. In-place repair PR identity round-trip and validation parity with Python.
 
 The sandbox scheduler failure transition was also changed to return detached nested task data. Its tests now freeze caller-owned state and verify that a failure transition cannot mutate or share those arrays.
 
