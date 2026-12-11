@@ -155,7 +155,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("Session creation", harness)
         self.assertIn("Plugin.awaitActivation", harness)
         self.assertIn('report["debug_config_exit_code"]', harness)
-        self.assertIn('report["debug_config_mentions_openai"]', harness)
+        self.assertIn('report["debug_config_mentions_openfooty"]', harness)
         self.assertIn('report["debug_config_mentions_trusted_file"]', harness)
         self.assertIn('debug_config_output = debug_config.stdout + b"\\n" + debug_config.stderr', harness)
         self.assertIn('stdout_path.open("ab")', harness)
