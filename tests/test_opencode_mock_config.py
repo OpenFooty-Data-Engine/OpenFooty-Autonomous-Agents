@@ -28,7 +28,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
         self.assertEqual(model["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertEqual(model["body"]["model"], MODEL_ID)
-        self.assertNotIn("apiKey", model["settings"])
+        self.assertIs(model["settings"]["apiKey"], False)
         self.assertNotIn("headers", model)
         self.assertNotIn("env", provider)
 
