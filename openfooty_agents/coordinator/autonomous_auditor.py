@@ -262,6 +262,11 @@ def _fetch_current_file_context(read_api, repository: str, files: list[dict], he
 def _safe_provider_failure(provider: str, exc: Exception) -> str:
     """Expose only allowlisted provider failure metadata, never raw error content."""
     if isinstance(exc, ProviderError):
+        # A fallback can fail on a different provider than the original lane.
+        # Report the provider carried by the final exception, not the first lane.
+        actual_provider = exc.provider
+        if actual_provider in {"cloudflare", "gemini", "gemini_live"}:
+            provider = actual_provider
         kind = getattr(exc.kind, "value", "")
         allowed = {
             "transient", "quota_exhausted", "configuration",
