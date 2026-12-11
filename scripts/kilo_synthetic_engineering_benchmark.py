@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-import json, os, re, subprocess, sys, tempfile
+"""One-shot, synthetic-only coding benchmark for the pinned Kilo free model."""
+import json
+import math
+import re
+import subprocess
+import sys
+import tempfile
+import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
@@ -7,82 +14,139 @@ from urllib.error import HTTPError, URLError
 MODEL = "recursive/flint-v1.1:free"
 URL = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
 FILES = {
- "pricing.py": "def apply_discount(price, discount_percent):\n    return round(price - discount_percent, 2)\n",
- "README.md": "# Synthetic Pricing Module\n\nDiscounts currently subtract a flat amount.\n",
+    "pricing.py": (
+        "def apply_discount(price, discount_percent):\n"
+        "    return round(price - discount_percent, 2)\n"
+    )
 }
-PROMPT = """Fix the synthetic pricing module. Implement percentage discounts using
-price * (1 - discount_percent / 100), rounded to 2 decimals. Reject with
-ValueError any price that is not a finite non-negative int/float, and any
-discount that is not a finite int/float from 0 through 100 inclusive.
-Booleans are invalid. Update README to describe percentage discounts and
-validation. Preserve function name and signature. Return ONLY a standard
-unified git diff for exactly pricing.py and README.md, no fences or prose.
+PROMPT = """Make one focused change to pricing.py.
+Implement percentage discounts: price * (1 - discount_percent / 100), rounded
+to 2 decimals. Raise ValueError unless price is a finite non-negative int/float
+and discount_percent is a finite int/float from 0 to 100 inclusive. Reject
+booleans (they are ints in Python). Keep the function name and signature.
+Return ONLY a unified git diff changing pricing.py, with no fences or prose.
 
-pricing.py:
-""" + FILES["pricing.py"] + """
-README.md:
-""" + FILES["README.md"]
+Current pricing.py:
+""" + FILES["pricing.py"]
 
-def fail(msg):
- print("FAIL: " + msg)
- raise SystemExit(1)
+
+def fail(message):
+    print("FAIL: " + message, flush=True)
+    raise SystemExit(1)
+
 
 def main():
- body = {"model": MODEL, "messages": [{"role":"user","content":PROMPT}],
-         "max_tokens":8192, "temperature":0}
- req = Request(URL, data=json.dumps(body).encode(),
-               headers={"Content-Type":"application/json","Accept":"application/json"})
- try:
-  with urlopen(req, timeout=180) as response:
-   raw=response.read()
- except HTTPError as e:
-  detail=e.read(240).decode("utf-8","replace").replace("\\n"," ")[:200]
-  fail("HTTP " + str(e.code) + "; response=" + detail + "; no retry")
- except TimeoutError:
-  fail("request timed out after 180 seconds; no retry")
- except URLError as e:
-  reason=getattr(e,"reason",e)
-  fail("network error " + type(reason).__name__ + ": " + str(reason)[:180] + "; no retry")
- try:
-  data=json.loads(raw)
- except json.JSONDecodeError as e:
-  preview=raw[:160].decode("utf-8","replace").replace("\\n"," ")
-  fail("gateway returned invalid JSON at line " + str(e.lineno) + ", column " + str(e.colno) + "; bytes=" + str(len(raw)) + "; preview=" + preview[:160] + "; no retry")
- try:
-  model=data.get("model"); choice=data["choices"][0]
-  patch=choice["message"]["content"]; reason=choice.get("finish_reason")
- except (AttributeError,KeyError,IndexError,TypeError): fail("invalid completion shape")
- print("Model:",model,"finish:",reason,"usage:",data.get("usage"))
- if model and model != MODEL: fail("model mismatch")
- if reason not in (None,"stop"): fail("abnormal finish reason")
- if not isinstance(patch,str) or len(patch)>20000 or not patch.startswith("diff --git "):
-  fail("missing/oversized unified diff")
- headers=re.findall(r"^diff --git a/(.+?) b/(.+?)$",patch,re.M)
- paths={p for pair in headers for p in pair}
- expected={"pricing.py","README.md"}
- if len(headers)!=2 or paths!=expected: fail("patch must change exactly the two fixture files")
- with tempfile.TemporaryDirectory() as tmp:
-  root=Path(tmp)
-  for name,text in FILES.items(): (root/name).write_text(text)
-  subprocess.run(["git","init","-q"],cwd=root,check=True)
-  subprocess.run(["git","config","user.email","test@example.invalid"],cwd=root,check=True)
-  subprocess.run(["git","config","user.name","Synthetic Test"],cwd=root,check=True)
-  subprocess.run(["git","add","."],cwd=root,check=True)
-  subprocess.run(["git","commit","-qm","fixture"],cwd=root,check=True)
-  check=subprocess.run(["git","apply","--check","-"],cwd=root,input=patch,text=True,capture_output=True)
-  if check.returncode: fail("patch does not apply: "+check.stderr[:400])
-  subprocess.run(["git","apply","-"],cwd=root,input=patch,text=True,check=True)
-  tests = "import math, unittest\nfrom pricing import apply_discount\nclass T(unittest.TestCase):\n"
-  tests += " def test_percent(self): self.assertEqual(apply_discount(100,15),85); self.assertEqual(apply_discount(19.99,10),17.99)\n"
-  tests += " def test_edges(self): self.assertEqual(apply_discount(10,0),10); self.assertEqual(apply_discount(10,100),0)\n"
-  tests += " def test_bad_bounds(self):\n  for x in (-1, math.nan, math.inf):\n   with self.assertRaises(ValueError): apply_discount(x,10)\n  for x in (-1,100.1,math.nan,math.inf):\n   with self.assertRaises(ValueError): apply_discount(10,x)\n"
-  tests += " def test_types(self):\n  for p,d in ((True,10),(10,False),('10',10),(10,'10')):\n   with self.assertRaises(ValueError): apply_discount(p,d)\n"
-  tests += " def test_docs(self):\n  s=open('README.md').read().lower(); self.assertIn('percentage',s); self.assertIn('valid',s)\n"
-  tests += "if __name__=='__main__': unittest.main(verbosity=2)\n"
-  (root/"test_benchmark.py").write_text(tests)
-  result=subprocess.run([sys.executable,"-m","unittest","-v","test_benchmark"],cwd=root,text=True,capture_output=True,timeout=15,env={"PATH":"/usr/bin:/bin"})
-  print(result.stdout[-4000:]); print(result.stderr[-4000:])
-  if result.returncode: fail("engineering tests failed")
- print("PASS: Kilo produced an applicable patch and all synthetic tests passed.")
+    body = {
+        "model": MODEL,
+        "messages": [{"role": "user", "content": PROMPT}],
+        "max_tokens": 4096,
+        "temperature": 0,
+    }
+    request = Request(
+        URL,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+    )
+    started = time.monotonic()
+    print("Requesting pinned synthetic coding task from", MODEL, flush=True)
+    try:
+        with urlopen(request, timeout=180) as response:
+            raw = response.read()
+    except HTTPError as exc:
+        detail = exc.read(240).decode("utf-8", "replace").replace("\\n", " ")[:200]
+        fail(f"HTTP {exc.code}; response={detail}; no retry")
+    except TimeoutError:
+        fail(f"request timed out after {time.monotonic() - started:.1f}s; no retry")
+    except URLError as exc:
+        reason = getattr(exc, "reason", exc)
+        fail(f"network error {type(reason).__name__}: {str(reason)[:180]}; no retry")
 
-if __name__ == "__main__": main()
+    elapsed = time.monotonic() - started
+    try:
+        data = json.loads(raw)
+        choice = data["choices"][0]
+        message = choice["message"]
+        patch = message["content"]
+        finish_reason = choice.get("finish_reason")
+        actual_model = data.get("model")
+    except (json.JSONDecodeError, AttributeError, KeyError, IndexError, TypeError) as exc:
+        preview = raw[:160].decode("utf-8", "replace").replace("\\n", " ")
+        fail(f"invalid completion JSON/shape after {elapsed:.1f}s: {type(exc).__name__}; preview={preview}")
+
+    print(
+        "Model:", actual_model,
+        "elapsed_seconds:", round(elapsed, 1),
+        "finish_reason:", finish_reason,
+        "usage:", data.get("usage"),
+        flush=True,
+    )
+    if actual_model and actual_model != MODEL:
+        fail("model mismatch")
+    if finish_reason not in (None, "stop"):
+        fail("abnormal finish reason")
+    if not isinstance(patch, str) or len(patch) > 12000 or not patch.startswith("diff --git "):
+        fail("missing/oversized unified diff")
+
+    headers = re.findall(r"^diff --git a/(.+?) b/(.+?)$", patch, re.M)
+    paths = {path for pair in headers for path in pair}
+    if len(headers) != 1 or paths != {"pricing.py"}:
+        fail("patch must change exactly pricing.py")
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        root = Path(temp_dir)
+        for name, source in FILES.items():
+            (root / name).write_text(source, encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=root, check=True)
+        subprocess.run(["git", "config", "user.name", "Synthetic Test"], cwd=root, check=True)
+        subprocess.run(["git", "add", "."], cwd=root, check=True)
+        subprocess.run(["git", "commit", "-qm", "fixture"], cwd=root, check=True)
+        check = subprocess.run(
+            ["git", "apply", "--check", "-"], cwd=root, input=patch,
+            text=True, capture_output=True,
+        )
+        if check.returncode:
+            fail("patch does not apply: " + check.stderr[:400])
+        subprocess.run(["git", "apply", "-"], cwd=root, input=patch, text=True, check=True)
+
+        tests = """import math
+import unittest
+from pricing import apply_discount
+
+class PricingTests(unittest.TestCase):
+    def test_percentage_math(self):
+        self.assertEqual(apply_discount(100, 15), 85)
+        self.assertEqual(apply_discount(19.99, 10), 17.99)
+
+    def test_boundaries(self):
+        self.assertEqual(apply_discount(10, 0), 10)
+        self.assertEqual(apply_discount(10, 100), 0)
+
+    def test_invalid_prices(self):
+        for value in (-1, math.nan, math.inf, -math.inf, True, "10", None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                apply_discount(value, 10)
+
+    def test_invalid_discounts(self):
+        for value in (-1, 100.1, math.nan, math.inf, -math.inf, True, "10", None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                apply_discount(10, value)
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
+"""
+        (root / "test_benchmark.py").write_text(tests, encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-m", "unittest", "-v", "test_benchmark"],
+            cwd=root, text=True, capture_output=True, timeout=15,
+            env={"PATH": "/usr/bin:/bin"},
+        )
+        print(result.stdout[-3000:])
+        print(result.stderr[-3000:])
+        if result.returncode:
+            fail("synthetic engineering tests failed")
+    print("PASS: applicable one-file patch; all synthetic contract tests passed.")
+
+
+if __name__ == "__main__":
+    main()
