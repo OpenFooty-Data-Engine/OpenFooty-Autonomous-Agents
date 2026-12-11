@@ -151,14 +151,14 @@ class TaskLedgerTests(unittest.TestCase):
             repair_pull_request=42,
             repair_branch="agent/feature-branch",
             repair_head_sha="d" * 40,
-            repair_base_sha="b" * 40,
+            repair_pr_base_sha="b" * 40,
         )
         snapshot = LedgerSnapshot((repair,))
         restored = decode_snapshot(encode_snapshot(snapshot))
         self.assertEqual(restored.tasks[0].repair_pull_request, 42)
         self.assertEqual(restored.tasks[0].repair_branch, "agent/feature-branch")
         self.assertEqual(restored.tasks[0].repair_head_sha, "d" * 40)
-        self.assertEqual(restored.tasks[0].repair_base_sha, "b" * 40)
+        self.assertEqual(restored.tasks[0].repair_pr_base_sha, "b" * 40)
 
     def test_rejects_partial_or_malformed_in_place_repair_metadata(self):
         from openfooty_agents.coordinator.scheduler import Task, WorkItem, validate_task
@@ -177,7 +177,7 @@ class TaskLedgerTests(unittest.TestCase):
             validate_task(base)
         invalid_branch = replace(
             base, repair_branch="../main", repair_head_sha="d" * 40,
-            repair_base_sha="b" * 40,
+            repair_pr_base_sha="b" * 40,
         )
         with self.assertRaisesRegex(ValueError, "branch name"):
             validate_task(invalid_branch)
