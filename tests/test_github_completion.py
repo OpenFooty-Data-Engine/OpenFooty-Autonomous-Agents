@@ -69,7 +69,7 @@ class GitHubCompletionReaderTests(unittest.TestCase):
 
     def test_collects_exact_head_checks_tree_and_independent_review(self):
         evidence = self.read()
-        self.assertEqual(evidence.pr_head_sha, HEAD)\n        self.assertEqual(evidence.pr_head_branch, "agent/feature-branch")
+        self.assertEqual(evidence.pr_head_sha, HEAD)\n        self.assertEqual(evidence.pr_head_branch, "agent/feature-branch")\n        self.assertEqual(evidence.pr_head_repository, "OpenFooty-Data-Engine/football-prediction-app")
         self.assertEqual(evidence.published_tree_sha, TREE)
         self.assertTrue(is_completion_ready(evidence))
 
