@@ -318,7 +318,7 @@ print("OPENFOOTY_RUNTIME_REGISTRY=" + json.dumps(result, sort_keys=True))
         registry_output = (registry.stdout + b"\n" + registry.stderr).decode("utf-8", "replace")
         registry_models = sorted({
             match.group(0) for line in registry_output.splitlines() if (match := re.search(r"(?<![A-Za-z0-9._-])opencode/[A-Za-z0-9._:-]+", line))
-            if re.search(r"(?<![A-Za-z0-9._-])openfooty-mock/[A-Za-z0-9._:-]+", line)
+            if re.search(r"(?<![A-Za-z0-9._-])opencode/[A-Za-z0-9._:-]+", line)
         })
         report["registry_model_inventory_exit_code"] = registry.returncode
         report["registry_catalog_alias_model_ids"] = registry_models
