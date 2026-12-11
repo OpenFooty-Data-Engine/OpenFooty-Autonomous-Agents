@@ -132,7 +132,7 @@ def main() -> int:
             "--env", "OPENCODE_DISABLE_MODELS_FETCH=1",
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
-            "run", "--standalone", "--model", "openai/mock",
+            "run", "--standalone", "--model", "openfooty/mock",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
         # Inspect the effective config using OpenCode's own diagnostic command
@@ -166,7 +166,7 @@ def main() -> int:
         debug_config = run(debug_config_command, timeout=30, check=False)
         debug_config_output = debug_config.stdout + b"\n" + debug_config.stderr
         report["debug_config_exit_code"] = debug_config.returncode
-        report["debug_config_mentions_openai"] = b'"providerID": "openai"' in debug_config_output and b'"model": "mock"' in debug_config_output
+        report["debug_config_mentions_openfooty"] = b'"providerID": "openfooty"' in debug_config_output and b'"model": "mock"' in debug_config_output
         report["debug_config_mentions_trusted_file"] = b"/tmp/opencode/opencode.json" in debug_config_output
         report["debug_config_output_chars"] = len(debug_config_output)
         stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
@@ -203,14 +203,14 @@ def main() -> int:
         ]
         report["provider_model_preflight_stdout_chars"] = len(preflight.stdout)
         report["provider_model_preflight_stderr_chars"] = len(preflight.stderr)
-        report["provider_model_preflight_raw_mentions_openai_mock"] = bool(
-            re.search(r"(?<![A-Za-z0-9_.-])openai/mock(?![A-Za-z0-9_./:-])", ansi_free_preflight)
+        report["provider_model_preflight_raw_mentions_openfooty_mock"] = bool(
+            re.search(r"(?<![A-Za-z0-9_.-])openfooty/mock(?![A-Za-z0-9_./:-])", ansi_free_preflight)
         )
         report["provider_model_preflight_model_count"] = len(catalog_lines)
         report["provider_model_preflight_matching_provider_models"] = [
-            item for item in catalog_lines if item.startswith("openai/")
+            item for item in catalog_lines if item.startswith("openfooty/")
         ][:10]
-        report["provider_model_preflight_found"] = report["provider_model_preflight_raw_mentions_openai_mock"]
+        report["provider_model_preflight_found"] = report["provider_model_preflight_raw_mentions_openfooty_mock"]
 
         # Independently inspect OpenCode's v2.5.1 HTTP registry. These exact routes
         # are defined by the pinned release's protocol: GET /api/provider and GET
@@ -272,8 +272,8 @@ print(json.dumps({"provider_ids": provider_ids, "model_ids": model_ids, "probe_o
         report["provider_registry_probe_ok"] = registry.get("probe_ok") is True
         report["provider_registry_provider_ids"] = registry.get("provider_ids", [])[:30]
         report["provider_registry_model_ids"] = registry.get("model_ids", [])[:50]
-        report["provider_registry_has_openai"] = "openai" in report["provider_registry_provider_ids"]
-        report["provider_registry_has_openai_mock"] = "openai/mock" in report["provider_registry_model_ids"]
+        report["provider_registry_has_openfooty"] = "openfooty" in report["provider_registry_provider_ids"]
+        report["provider_registry_has_openfooty_mock"] = "openfooty/mock" in report["provider_registry_model_ids"]
         run(["docker", "rm", "-f", registry_name], check=False)
 
         report["provider_model_preflight_gate_skipped"] = True;
