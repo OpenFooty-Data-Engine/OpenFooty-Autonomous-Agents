@@ -26,14 +26,14 @@ jobs:
 
           endpoint = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
           model = "recursive/flint-v1.1:free"
-          expected = "OPENFOOTY_KILO_FREE_SMOKE_OK"
+          expected = "OK"
           payload = {
               "model": model,
               "messages": [{
                   "role": "user",
-                  "content": "This is a synthetic provider smoke test. Reply with exactly OPENFOOTY_KILO_FREE_SMOKE_OK and nothing else."
+                  "content": "This is a synthetic provider smoke test. Reply with the single word OK and nothing else."
               }],
-              "max_tokens": 32,
+              "max_tokens": 64,
               "temperature": 0
           }
           request = Request(
@@ -54,22 +54,29 @@ jobs:
 
           try:
               actual_model = result.get("model")
-              response_text = result["choices"][0]["message"]["content"]
+              choice = result["choices"][0]
+              response_text = choice["message"]["content"]
+              finish_reason = choice.get("finish_reason")
+              usage = result.get("usage")
           except (AttributeError, KeyError, IndexError, TypeError):
               print("Kilo smoke test failed: response shape was not a chat completion.")
               raise SystemExit(1)
 
-          # The request and response are synthetic. Log only bounded diagnostic
-          # data so a mismatch can be diagnosed without exposing repository data.
+          # The request and response are synthetic. Log only bounded diagnostics.
           print(f"Gateway-reported model: {actual_model!r}")
           print(f"Response content type: {type(response_text).__name__}")
-          print(f"Response preview (max 160 chars): {str(response_text)[:160]!r}")
+          print(f"Response preview (max 80 chars): {str(response_text)[:80]!r}")
+          print(f"Finish reason: {finish_reason!r}")
+          print(f"Token usage: {usage!r}")
 
           if actual_model and actual_model != model:
               print("FAIL: gateway reported a different model than requested.")
               raise SystemExit(1)
           if not isinstance(response_text, str) or response_text.strip() != expected:
-              print("FAIL: synthetic response did not match the expected marker.")
+              print("FAIL: model did not return the minimal expected response.")
+              raise SystemExit(1)
+          if finish_reason not in (None, "stop"):
+              print("FAIL: model did not finish normally.")
               raise SystemExit(1)
 
           print(f"PASS: anonymous request succeeded for pinned model {model}.")
