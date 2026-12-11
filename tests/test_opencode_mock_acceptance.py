@@ -89,9 +89,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
         self.assertEqual(config["model"], "openai/mock")
-        provider = config["providers"]["localmock"]
+        provider = config["providers"]["openai"]
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
-        self.assertEqual(provider["settings"]["provider"], "localmock")
+        self.assertEqual(provider["settings"]["provider"], "openai")
         # A custom provider must not inherit OpenCode account identity: canonical changes
         # the AI SDK provider identity and can make the local model disappear from the catalogue.
         self.assertNotIn("canonical", provider)
