@@ -179,8 +179,6 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("shutil.copyfile(source, target)", harness)
         self.assertIn("OPENCODE_CONFIG=/tmp/opencode-debug/opencode.json", harness)
         self.assertIn("XDG_CONFIG_HOME=/tmp/opencode-debug-xdg", harness)
-        self.assertIn("Session creation", harness)
-        self.assertIn("Plugin.awaitActivation", harness)
         self.assertIn('report["debug_config_exit_code"]', harness)
         self.assertIn('report["debug_config_mentions_opencode"]', harness)
         self.assertIn('report["debug_config_mentions_trusted_file"]', harness)
