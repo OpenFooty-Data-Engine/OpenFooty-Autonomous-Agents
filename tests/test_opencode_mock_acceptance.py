@@ -171,7 +171,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("documented XDG global config location", harness)
         self.assertNotIn('dst=/workspace/opencode.json', harness)
         self.assertNotIn('project_config_path', harness)
-        self.assertIn("The catalogue preflight must do the same", harness)
+        self.assertIn('report["provider_model_preflight_gate_skipped"] = True', harness)
         self.assertIn('preflight_output = preflight.stdout + b"\\n" + preflight.stderr', harness)
         self.assertIn('if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+", line.strip())', harness)
         self.assertIn('"openai/mock" in catalog_lines', harness)
