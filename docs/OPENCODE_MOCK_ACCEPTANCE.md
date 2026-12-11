@@ -13,7 +13,7 @@ This harness targets the already authenticated OpenCode v2.5.1 binary and image 
 - `settings.apiKey: false` remains explicit so the compatible package cannot inherit ambient provider credentials. `settings.transport: "http"` overrides the OpenAI catalog provider's normal WebSocket default because the deterministic mock serves ordinary OpenAI-compatible HTTP requests. The mock rejects any non-empty authentication header, and the container receives no provider secrets or API-key environment variables.
 - A custom model declares tool support through its capabilities.
 - The read tool accepts a path, offset, and limit; the edit tool accepts a path, exact old text, replacement text, and optional replace-all.
-- The acceptance harness supplies trusted configuration through the explicit `OPENCODE_CONFIG=/tmp/opencode/opencode.json` file override, with the same file mounted read-only at the documented XDG global location (`XDG_CONFIG_HOME=/tmp`). Before model enumeration it runs `opencode debug config` against a byte-for-byte disposable writable copy, then runs `opencode models --standalone --print-logs`. This separates configuration discovery/parsing from model registration; raw diagnostic streams are still passed through the existing sanitizer and deleted before artifact publication. It deliberately avoids project-level discovery for this isolated synthetic task. Policies can deny tools, providers, MCP servers, plugins, skills, web search, integrations, and remote pairing.
+- The acceptance harness supplies trusted configuration through the explicit `OPENCODE_CONFIG=/tmp/opencode/opencode.json` file override, with the same file mounted read-only at the documented XDG global location (`XDG_CONFIG_HOME=/tmp`). It runs `opencode debug config` against a byte-for-byte disposable writable copy, then records `opencode models --standalone --print-logs` as diagnostic evidence. The model-list command is not an execution gate: the pinned v2.5.1 CLI handler waits only until at least one plugin is listed, whereas the internal plugin service exposes a separate full-activation barrier. The configured-provider plugin is late in the internal post-plugin sequence. The harness therefore lets the actual `opencode run` session path make the authoritative model-availability decision after plugin activation. Raw diagnostic streams are still passed through the existing sanitizer and deleted before artifact publication. It deliberately avoids project-level discovery for this isolated synthetic task. Policies can deny tools, providers, MCP servers, plugins, skills, web search, integrations, and remote pairing.
 
 Pinned references:
 - https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/cli/commands.mdx
@@ -27,6 +27,10 @@ Pinned references:
 - https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/aisdk-native.ts
 - https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/tool/plugin/read.ts
 - https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/tool/plugin/edit.ts
+- https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/commands/handlers/models.ts
+- https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/services/plugin-startup.ts
+- https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/plugin/service.ts
+- https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/config/plugin/provider.ts
 
 ## Runtime boundary
 
