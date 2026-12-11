@@ -420,10 +420,10 @@ def generate_with_fallback(
                 current, prompt, timeout_seconds=timeout_seconds,
                 max_tokens=max_tokens,
                 response_mime_type=(
-                    response_mime_type if current in ("gemini", "cloudflare") else None
+                    response_mime_type if current in ("gemini", "cloudflare", "openrouter") else None
                 ),
                 response_schema=(
-                    response_schema if current in ("gemini", "cloudflare") else None
+                    response_schema if current in ("gemini", "cloudflare", "openrouter") else None
                 ),
             )
         except ProviderError as exc:
