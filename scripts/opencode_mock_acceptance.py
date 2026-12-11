@@ -283,6 +283,10 @@ try:
                 break
         except urllib.error.HTTPError as exc:
             plugin_http_status = exc.code
+        except json.JSONDecodeError:
+            # A transient partial/invalid response is not a fatal activation
+            # error; keep the previous valid payload and continue polling.
+            pass
         except Exception:
             pass
         time.sleep(0.25)
