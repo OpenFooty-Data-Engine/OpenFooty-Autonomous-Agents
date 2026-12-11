@@ -322,6 +322,7 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
     # same provider once more before considering the separate Live fallback.
     # Never retry daily quota exhaustion, permission/configuration failures,
     # invalid structured output, or a long persisted cooldown.
+    last_error = None
     for attempt in range(2):
         try:
             response = generate_with_fallback(
@@ -331,6 +332,7 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
             )
             return response.model, _parse_review(response.text)
         except ProviderError as exc:
+            last_error = exc
             raw_kind = getattr(exc, "kind", None)
             kind = getattr(raw_kind, "value", raw_kind)
             transient = (
@@ -347,10 +349,10 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
             time.sleep(float(delay))
         except Exception:
             raise
-    else:
-        raise ProviderError(provider, FailureKind.TRANSIENT)
     try:
-        raise exc
+        if last_error is None:
+            raise ProviderError(provider, FailureKind.TRANSIENT)
+        raise last_error
     except Exception as exc:
         if (
             os.environ.get("GEMINI_LIVE_REVIEW_FALLBACK_ENABLED", "true").strip().lower() == "false"
