@@ -67,6 +67,8 @@ ENV = {
     "zai": ("ZAI_API_KEY", "ZAI_MODEL"),
     "kimi": ("KIMI_API_KEY", "KIMI_MODEL"),
     "deepseek": ("DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"),
+    # Kilo's anonymous route needs no API key; the model is pinned to a free ID.
+    "kilo": ("", "KILO_FREE_MODEL"),
 }
 # Direct Kimi/DeepSeek and unverified Z.ai routes are disabled under the $0 policy.
 DISABLED_PROVIDERS = frozenset({"kimi", "deepseek", "zai"})
@@ -74,6 +76,7 @@ ZERO_COST_CONFIRMATION_ENV = {
     "gemini": "GEMINI_ZERO_COST_CONFIRMED",
     "cloudflare": "CLOUDFLARE_ZERO_COST_CONFIRMED",
     "nvidia": "NVIDIA_ZERO_COST_CONFIRMED",
+    "kilo": "KILO_FREE_ZERO_COST_CONFIRMED",
 }
 
 
@@ -82,6 +85,7 @@ DEFAULT_ENDPOINTS = {
     "zai": "https://api.z.ai/api/paas/v4",
     "kimi": "https://api.moonshot.ai/v1",
     "deepseek": "https://api.deepseek.com",
+    "kilo": "https://ai-gateway.kilo.ai/api/v1",
 }
 
 
@@ -96,8 +100,22 @@ def load_provider_config(provider: str, environ: Mapping[str, str] | None = None
     if not confirmation_name or values.get(confirmation_name, "").strip().lower() != "true":
         raise ProviderError(name, FailureKind.CONFIGURATION)
     key_name, model_name = ENV[name]
-    key = values.get(key_name, "").strip()
     model = values.get(model_name, "").strip()
+    if name == "kilo":
+        # Anonymous Kilo access is limited to exact :free models. Do not use
+        # kilo-auto/free: its upstream provider can change without this repo's
+        # review, including to providers with broader data-use terms.
+        if values.get("KILO_FREE_DATA_POLICY_CONFIRMED", "").strip().lower() != "true":
+            raise ProviderError(name, FailureKind.CONFIGURATION)
+        model = model or "recursive/flint-v1.1:free"
+        if model != "recursive/flint-v1.1:free":
+            raise ProviderError(name, FailureKind.CONFIGURATION)
+        return ProviderConfig(
+            name, "", model,
+            base_url=DEFAULT_ENDPOINTS[name],
+            zero_cost_confirmed=True,
+        )
+    key = values.get(key_name, "").strip()
     if not key or not model:
         raise ProviderError(name, FailureKind.CONFIGURATION)
     if name == "cloudflare":
@@ -277,6 +295,8 @@ def generate(
         or not confirmation_name
         or os.environ.get(confirmation_name, "").strip().lower() != "true"
         or name in DISABLED_PROVIDERS
+        or (name == "kilo" and os.environ.get("KILO_FREE_DATA_POLICY_CONFIRMED", "").strip().lower() != "true")
+        or (name == "kilo" and selected.model != "recursive/flint-v1.1:free")
     ):
         raise ProviderError(name, FailureKind.CONFIGURATION)
     if not isinstance(prompt, str) or not prompt.strip():
@@ -338,6 +358,22 @@ def generate(
                     "json_schema": json_schema,
                 }
         headers = {"Authorization": f"Bearer {selected.api_key}"}
+    elif name == "kilo":
+        # Kilo documents anonymous access for :free models. No Authorization
+        # header is sent, and no dynamic/paid router or fallback is requested.
+        url = (selected.base_url or "").rstrip("/") + "/chat/completions"
+        payload = {
+            "model": selected.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": max_tokens,
+            "temperature": 0,
+        }
+        if response_mime_type == "application/json":
+            # Flint advertises response_format but not structured_outputs;
+            # request JSON mode only and leave schema enforcement to the
+            # repository's strict downstream parser.
+            payload["response_format"] = {"type": "json_object"}
+        headers = {}
     else:
         url = (selected.base_url or "").rstrip("/") + "/chat/completions"
         payload = {
@@ -351,13 +387,22 @@ def generate(
         response = _post(url, payload, headers, timeout_seconds)
     except ProviderError as exc:
         if exc.provider == "provider":
+            # Kilo's anonymous free allowance is IP-scoped. Treat every 429 as
+            # exhausted for this invocation; do not retry the same IP window.
+            if name == "kilo" and exc.status_code == 429:
+                raise ProviderError(name, FailureKind.QUOTA_EXHAUSTED, 429) from None
             raise ProviderError(
                 name, exc.kind, exc.status_code,
                 retry_after_seconds=exc.retry_after_seconds,
                 daily_quota_exhausted=exc.daily_quota_exhausted,
             ) from None
         raise
-    return _extract_text(name, selected.model, response, json_mode=response_mime_type == "application/json", schema_passed=response_schema is not None)
+    return _extract_text(
+        name, selected.model, response,
+        json_mode=response_mime_type == "application/json",
+        # Kilo supports JSON mode, not advertised JSON-schema enforcement.
+        schema_passed=response_schema is not None and name != "kilo",
+    )
 
 
 
