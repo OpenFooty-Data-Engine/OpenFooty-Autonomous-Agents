@@ -63,7 +63,9 @@ def rejection(**overrides):
     values = dict(
         repository=REPOSITORY, pull_request=42, pr_state="open",
         is_draft=False, merged=False, author_id="engineering-agent",
-        pr_head_sha=HEAD, pr_head_branch="agent/feature-branch",\n        pr_head_repository=REPOSITORY,\n        tested_base_sha=BASE, tested_tree_sha=TREE,
+        pr_head_sha=HEAD, pr_head_branch="agent/feature-branch",
+        pr_head_repository=REPOSITORY,
+        tested_base_sha=BASE, tested_tree_sha=TREE,
         published_tree_sha=TREE, required_checks=("unit-tests",),
         check_runs=(CheckEvidence("unit-tests", HEAD, "completed", "success"),),
         independent_review=IndependentReview("", "", "", ""),
