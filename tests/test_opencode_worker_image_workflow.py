@@ -28,6 +28,7 @@ class OpenCodeImageBuildWorkflowTests(unittest.TestCase):
         self.assertNotIn("docker push", workflow)
         self.assertNotIn("docker run", workflow)
         self.assertIn("Execution: NOT RUN", workflow)
+        self.assertIn("retention-days: 90", workflow)
         self.assertIn("Hosted inference/provider calls: NONE", workflow)
 
     def test_dedicated_image_is_digest_pinned_and_unprivileged(self):
