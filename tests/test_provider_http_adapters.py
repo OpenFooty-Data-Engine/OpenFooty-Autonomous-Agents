@@ -85,6 +85,40 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(post.call_args.args[1]["response_format"], {"type": "json_object"})
         self.assertNotIn("Authorization", post.call_args.args[2])
 
+    def test_kilo_rejects_manual_endpoint_or_credential_override(self):
+        values = {
+            "KILO_FREE_ZERO_COST_CONFIRMED": "true",
+            "KILO_FREE_DATA_POLICY_CONFIRMED": "true",
+        }
+        with patch.dict(os.environ, values, clear=True):
+            for cfg in (
+                ProviderConfig("kilo", "", "recursive/flint-v1.1:free",
+                               base_url="https://attacker.invalid/api/v1", zero_cost_confirmed=True),
+                ProviderConfig("kilo", "unexpected-key", "recursive/flint-v1.1:free",
+                               base_url="https://ai-gateway.kilo.ai/api/v1", zero_cost_confirmed=True),
+            ):
+                with self.subTest(config=cfg), self.assertRaises(ProviderError):
+                    generate("kilo", "synthetic", config=cfg)
+
+    def test_kilo_429_is_terminal_quota_exhaustion_for_the_attempt(self):
+        from io import BytesIO
+        from urllib.error import HTTPError
+        cfg = ProviderConfig(
+            "kilo", "", "recursive/flint-v1.1:free",
+            base_url="https://ai-gateway.kilo.ai/api/v1", zero_cost_confirmed=True,
+        )
+        error = HTTPError("https://ai-gateway.kilo.ai/", 429, "limited", {}, BytesIO(b"{}"))
+        with patch.dict(os.environ, {
+            "KILO_FREE_ZERO_COST_CONFIRMED": "true",
+            "KILO_FREE_DATA_POLICY_CONFIRMED": "true",
+        }, clear=True), patch(
+            "openfooty_agents.providers.http_adapters.urlopen", side_effect=error,
+        ):
+            with self.assertRaises(ProviderError) as caught:
+                generate("kilo", "synthetic", config=cfg)
+        self.assertEqual(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
+        self.assertEqual(caught.exception.status_code, 429)
+
     def test_kilo_requires_both_cost_and_data_policy_attestations(self):
         with self.assertRaises(ProviderError):
             load_provider_config("kilo", {
