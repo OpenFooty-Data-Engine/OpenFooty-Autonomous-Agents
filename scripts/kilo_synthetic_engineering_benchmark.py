@@ -68,7 +68,7 @@ def main():
   tests += " def test_docs(self):\n  s=open('README.md').read().lower(); self.assertIn('percentage',s); self.assertIn('valid',s)\n"
   tests += "if __name__=='__main__': unittest.main(verbosity=2)\n"
   (root/"test_benchmark.py").write_text(tests)
-  result=subprocess.run([sys.executable,"-I","-m","unittest","-v","test_benchmark"],cwd=root,text=True,capture_output=True,timeout=15,env={"PATH":"/usr/bin:/bin","PYTHONPATH":str(root)})
+  result=subprocess.run([sys.executable,"-I","-m","unittest","-v","test_benchmark"],cwd=root,text=True,capture_output=True,timeout=15,env={"PATH":"/usr/bin:/bin"})
   print(result.stdout[-4000:]); print(result.stderr[-4000:])
   if result.returncode: fail("engineering tests failed")
  print("PASS: Kilo produced an applicable patch and all synthetic tests passed.")
