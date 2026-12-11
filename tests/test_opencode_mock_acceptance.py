@@ -89,7 +89,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
         self.assertEqual(config["model"], "opencode/big-pickle")
-        # OpenCode v2.5.1 does not materialize new model ID: override the existing catalog entry so model resolution
+        # The pinned runtime did not resolve a newly added model ID; override the existing catalog entry so model resolution
         # cannot depend on alias materialization in the active registry.
         provider = config["providers"]["opencode"]
         self.assertNotIn("package", provider)

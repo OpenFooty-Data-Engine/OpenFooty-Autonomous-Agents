@@ -34,7 +34,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
 
     def test_mock_model_remains_loopback_only_and_tool_capable(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        model = config["providers"]["opencode"]["models"]["mock"]
+        model = config["providers"]["opencode"]["models"]["big-pickle"]
 
         self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertTrue(model["capabilities"]["tools"])
