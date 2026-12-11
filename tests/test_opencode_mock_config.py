@@ -22,8 +22,8 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
         self.assertNotIn("canonical", provider)
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(provider["settings"]["provider"], "localmock")
-        # Unauthenticated loopback endpoints omit apiKey rather than setting it false.
-        self.assertNotIn("apiKey", provider["settings"])
+        # Explicit false prevents ambient environment credentials from being loaded.
+        self.assertIs(provider["settings"]["apiKey"], False)
         self.assertEqual(model["modelID"], MODEL_ID)
         self.assertNotIn("body", model)
 
