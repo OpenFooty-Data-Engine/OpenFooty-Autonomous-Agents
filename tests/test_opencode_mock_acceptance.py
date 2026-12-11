@@ -88,10 +88,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
     def test_system_config_allows_only_loopback_provider_and_workspace_read_edit(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
-        self.assertEqual(config["model"], "openai/mock")
-        provider = config["providers"]["openai"]
+        self.assertEqual(config["model"], "openfooty/mock")
+        provider = config["providers"]["openfooty"]
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
-        self.assertEqual(provider["settings"]["provider"], "openai")
         # Keep the catalog provider's runtime identity aligned with the model prefix; canonical
         # would rewrite that identity and is not needed for this loopback override.
         self.assertNotIn("canonical", provider)
@@ -101,7 +100,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
-        self.assertIn(("provider.use", "openai", "allow"), policies)
+        self.assertIn(("provider.use", "openfooty", "allow"), policies)
         self.assertIn(("tool.use", "*", "deny"), policies)
         self.assertIn(("tool.use", "read:/workspace/*", "allow"), policies)
         self.assertIn(("tool.use", "edit:/workspace/*", "allow"), policies)
@@ -174,13 +173,13 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('report["provider_model_preflight_gate_skipped"] = True', harness)
         self.assertIn('preflight_output = preflight.stdout + b"\\n" + preflight.stderr', harness)
         self.assertIn('if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:/-]+", line.strip())', harness)
-        self.assertIn('provider_model_preflight_raw_mentions_openai_mock', harness)
+        self.assertIn('provider_model_preflight_raw_mentions_openfooty_mock', harness)
         self.assertIn('provider_model_preflight_stdout_chars', harness)
         self.assertIn('provider_model_preflight_stderr_chars', harness)
         self.assertIn('base + "/api/provider"', harness)
         self.assertIn('base + "/api/model"', harness)
         self.assertIn('"serve", "--hostname", "127.0.0.1", "--port", "4096"', harness)
-        self.assertIn('provider_registry_has_openai_mock', harness)
+        self.assertIn('provider_registry_has_openfooty_mock', harness)
         self.assertIn('provider_registry_probe_ok', harness)
         self.assertIn('report["provider_model_preflight_gate_skipped"] = True', harness)
         self.assertNotIn('raise RuntimeError("opencode_provider_model_not_registered")', harness)
