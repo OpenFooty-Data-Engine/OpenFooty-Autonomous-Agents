@@ -137,6 +137,51 @@ class TaskLedgerTests(unittest.TestCase):
         self.assertEqual(decoded.tasks[0].reconnaissance_base_sha, BASE_SHA)
         self.assertEqual(encode_snapshot(decoded), encoded)
 
+    def test_in_place_repair_target_survives_ledger_round_trip(self):
+        from openfooty_agents.coordinator.scheduler import TaskStatus, WorkItem, Task
+        repair = Task(
+            task_id="repair-task-42",
+            repository="OpenFooty-Data-Engine/football-prediction-app",
+            title="Repair reviewed PR",
+            priority=1,
+            work_items=(WorkItem("finding-1", "Fix reviewer finding", ("src/example.py",), ("Fix issue",)),),
+            acceptance_criteria=("Fix issue",),
+            repair_of="task-original",
+            role="engineering2",
+            repair_pull_request=42,
+            repair_branch="agent/feature-branch",
+            repair_head_sha="d" * 40,
+            repair_base_sha="b" * 40,
+        )
+        snapshot = LedgerSnapshot((repair,))
+        restored = decode_snapshot(encode_snapshot(snapshot))
+        self.assertEqual(restored.tasks[0].repair_pull_request, 42)
+        self.assertEqual(restored.tasks[0].repair_branch, "agent/feature-branch")
+        self.assertEqual(restored.tasks[0].repair_head_sha, "d" * 40)
+        self.assertEqual(restored.tasks[0].repair_base_sha, "b" * 40)
+
+    def test_rejects_partial_or_malformed_in_place_repair_metadata(self):
+        from openfooty_agents.coordinator.scheduler import Task, WorkItem, validate_task
+        base = Task(
+            task_id="repair-task-43",
+            repository="OpenFooty-Data-Engine/football-prediction-app",
+            title="Repair reviewed PR",
+            priority=1,
+            work_items=(WorkItem("finding-1", "Fix reviewer finding", ("src/example.py",), ("Fix issue",)),),
+            acceptance_criteria=("Fix issue",),
+            repair_of="task-original",
+            role="engineering2",
+            repair_pull_request=43,
+        )
+        with self.assertRaisesRegex(ValueError, "requires the PR number"):
+            validate_task(base)
+        invalid_branch = replace(
+            base, repair_branch="../main", repair_head_sha="d" * 40,
+            repair_base_sha="b" * 40,
+        )
+        with self.assertRaisesRegex(ValueError, "branch name"):
+            validate_task(invalid_branch)
+
     def test_malformed_or_unsupported_ledger_is_rejected(self):
         with self.assertRaises(ValueError):
             decode_snapshot("{bad json")
