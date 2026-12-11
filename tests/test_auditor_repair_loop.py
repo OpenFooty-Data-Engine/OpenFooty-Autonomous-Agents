@@ -136,6 +136,18 @@ class AuditorRepairLoopTests(unittest.TestCase):
         self.assertFalse(result.repair_task_ids)
         self.assertEqual(len(store.snapshot.tasks), 1)
 
+    def test_cross_fork_reviewed_pr_cannot_be_repaired_in_place(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(pr_head_repository="someone-else/football-prediction-app")
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertFalse(result.repair_task_ids)
+        self.assertEqual(len(store.snapshot.tasks), 1)
+
     def test_stale_review_sha_cannot_trigger_repair(self):
         store = MemoryStore(LedgerSnapshot((waiting_task(),)))
 
