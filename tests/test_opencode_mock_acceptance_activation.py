@@ -11,7 +11,7 @@ class OpenCodeMockAcceptanceActivationTests(unittest.TestCase):
             / "opencode_mock_acceptance.py"
         ).read_text(encoding="utf-8")
 
-        self.assertIn('"run", "--standalone", "--model", "opencode/mock"', source)
+        self.assertIn('"run", "--standalone", "--model", "opencode/big-pickle"', source)
         self.assertIn(
             "completed = run(opencode_command, timeout=120, check=False)",
             source,

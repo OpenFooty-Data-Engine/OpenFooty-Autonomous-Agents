@@ -12,17 +12,17 @@ CONFIG_PATH = ROOT / ".github" / "opencode-mock-system-config.json"
 
 
 class OpenCodeMockProviderConfigTests(unittest.TestCase):
-    def test_mock_alias_uses_existing_catalog_provider_and_model(self):
+    def test_mock_overrides_existing_catalog_model_without_creating_alias(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(config["model"], "opencode/mock")
+        self.assertEqual(config["model"], "opencode/big-pickle")
         self.assertEqual(set(config["providers"]), {"opencode"})
         provider = config["providers"]["opencode"]
         self.assertNotIn("package", provider)
         self.assertNotIn("canonical", provider)
-        self.assertEqual(set(provider["models"]), {"mock"})
-        model = provider["models"]["mock"]
+        self.assertEqual(set(provider["models"]), {"big-pickle"})
+        model = provider["models"]["big-pickle"]
 
-        # big-pickle is an existing catalog model used only as the carrier ID.
+        # Reuse the existing big-pickle catalog entry directly; do not create a new model ID.
         # The model-level body override is the name sent to our deterministic mock.
         self.assertEqual(model["modelID"], "big-pickle")
         self.assertEqual(model["package"], "@opencode/ai/providers/openai-compatible")
@@ -32,7 +32,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
         self.assertNotIn("headers", model)
         self.assertNotIn("env", provider)
 
-    def test_mock_alias_remains_loopback_only_and_tool_capable(self):
+    def test_mock_model_remains_loopback_only_and_tool_capable(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         model = config["providers"]["opencode"]["models"]["mock"]
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "opencode/mock",
+  "model": "opencode/big-pickle",
   "update": "disable",
   "plugins": [],
   "mcp": {
@@ -14,7 +14,7 @@
   "providers": {
     "opencode": {
       "models": {
-        "mock": {
+        "big-pickle": {
           "name": "OpenFooty deterministic mock model",
           "modelID": "big-pickle",
           "package": "@opencode/ai/providers/openai-compatible",

@@ -88,13 +88,13 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
     def test_system_config_allows_only_loopback_provider_and_workspace_read_edit(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
-        self.assertEqual(config["model"], "opencode/mock")
-        # OpenCode v2.5.1 does not materialize new custom provider IDs into its
-        # active catalog. Reuse the built-in catalog provider and add a model alias.
+        self.assertEqual(config["model"], "opencode/big-pickle")
+        # OpenCode v2.5.1 does not materialize new model ID: override the existing catalog entry so model resolution
+        # cannot depend on alias materialization in the active registry.
         provider = config["providers"]["opencode"]
         self.assertNotIn("package", provider)
         self.assertNotIn("canonical", provider)
-        model = provider["models"]["mock"]
+        model = provider["models"]["big-pickle"]
         self.assertEqual(model["modelID"], "big-pickle")
         self.assertEqual(model["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
@@ -198,7 +198,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertNotIn('project_config_path', harness)
         self.assertIn('report["provider_model_preflight_gate_skipped"] = True', harness)
         self.assertIn('report["provider_registry_readiness_source"] = "standalone_session_activation"', harness)
-        self.assertIn('"run", "--standalone", "--model", "opencode/mock"', harness)
+        self.assertIn('"run", "--standalone", "--model", "opencode/big-pickle"', harness)
         self.assertIn("completed = run(opencode_command, timeout=120, check=False)", harness)
         self.assertNotIn("registry_command =", harness)
         self.assertNotIn("opencode_provider_model_not_registered", harness)
