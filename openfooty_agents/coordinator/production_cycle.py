@@ -715,7 +715,7 @@ class ProductionExecutor:
                 # Validate the complete checkpoint shape before creating a PR.
                 owner_logins = tuple(repository_policy.get("owner_logins", ()))
                 checkpoint_base_sha = (
-                    task.repair_base_sha
+                    task.repair_pr_base_sha
                     if task.repair_pull_request is not None
                     else base_sha
                 )
@@ -738,7 +738,7 @@ class ProductionExecutor:
                         pull_request=task.repair_pull_request,
                         branch=task.repair_branch,
                         expected_head_sha=task.repair_head_sha,
-                        tested_base_sha=task.repair_base_sha,
+                        tested_base_sha=task.repair_pr_base_sha,
                         files=changed_files,
                         patch=proposal.patch,
                         execution=execution,
