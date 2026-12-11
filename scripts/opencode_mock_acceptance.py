@@ -232,8 +232,22 @@ def main() -> int:
 base = "http://127.0.0.1:4096"
 
 def fetch(path):
-    with urllib.request.urlopen(base + path, timeout=2) as response:
+    # Location-scoped catalog endpoints must receive the same directory as the
+    # OpenCode CLI. Without this header, the server can answer from its default
+    # location, which may be a different registry from the synthetic workspace.
+    request = urllib.request.Request(
+        base + path,
+        headers={"x-opencode-directory": "/workspace"},
+    )
+    with urllib.request.urlopen(request, timeout=2) as response:
         return json.load(response)
+
+def records(value):
+    if isinstance(value, dict) and isinstance(value.get("data"), list):
+        return value["data"]
+    if isinstance(value, list):
+        return value
+    return []
 
 def walk(value):
     if isinstance(value, dict):
@@ -247,28 +261,52 @@ def walk(value):
 deadline = time.monotonic() + 25
 provider_ids = []
 model_ids = []
+plugin_ids = []
+plugin_failed_ids = []
+plugin_inventory_ready = False
 probe_ok = False
 last_error = None
 while time.monotonic() < deadline:
     try:
-        providers = fetch("/api/provider")
-        models = fetch("/api/model")
+        # OpenCode's catalog handlers return the currently loaded snapshot; they
+        # do not wait for plugin activation. Match the v2.5.1 CLI startup contract:
+        # poll the location-scoped plugin inventory before reading providers/models.
+        plugins = fetch("/api/plugin")
+        plugin_records = records(plugins)
+        plugin_ids = sorted({
+            item["id"] for item in plugin_records
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        })
+        plugin_failed_ids = sorted({
+            item["id"] for item in plugin_records
+            if isinstance(item, dict)
+            and isinstance(item.get("id"), str)
+            and isinstance(item.get("state"), dict)
+            and item["state"].get("status") == "failed"
+        })
+        plugin_inventory_ready = len(plugin_records) > 0
         probe_ok = True
-        provider_ids = sorted({
-            item["id"] for item in walk(providers)
-            if isinstance(item.get("id"), str)
-        })
-        model_ids = sorted({
-            item["providerID"] + "/" + item["id"] for item in walk(models)
-            if isinstance(item.get("providerID"), str) and isinstance(item.get("id"), str)
-        })
-        if "openfooty" in provider_ids and "openfooty/mock" in model_ids:
-            break
+        if plugin_inventory_ready:
+            providers = fetch("/api/provider")
+            models = fetch("/api/model")
+            provider_ids = sorted({
+                item["id"] for item in walk(providers)
+                if isinstance(item.get("id"), str)
+            })
+            model_ids = sorted({
+                item["providerID"] + "/" + item["id"] for item in walk(models)
+                if isinstance(item.get("providerID"), str) and isinstance(item.get("id"), str)
+            })
+            if "openfooty" in provider_ids and "openfooty/mock" in model_ids:
+                break
     except Exception as exc:
         last_error = type(exc).__name__
     time.sleep(0.25)
-ready = "openfooty" in provider_ids and "openfooty/mock" in model_ids
+ready = plugin_inventory_ready and "openfooty" in provider_ids and "openfooty/mock" in model_ids
 print(json.dumps({
+    "plugin_inventory_ready": plugin_inventory_ready,
+    "plugin_ids": plugin_ids[:50],
+    "plugin_failed_ids": plugin_failed_ids[:30],
     "provider_ids": provider_ids,
     "model_ids": model_ids,
     "probe_ok": probe_ok,
@@ -283,6 +321,10 @@ print(json.dumps({
         except (ValueError, IndexError):
             registry = {"probe_ok": False, "ready": False, "provider_ids": [], "model_ids": []}
         report["provider_registry_probe_ok"] = registry.get("probe_ok") is True
+        report["provider_registry_directory"] = "/workspace"
+        report["provider_registry_plugin_inventory_ready"] = registry.get("plugin_inventory_ready") is True
+        report["provider_registry_plugin_ids"] = registry.get("plugin_ids", [])[:50]
+        report["provider_registry_plugin_failed_ids"] = registry.get("plugin_failed_ids", [])[:30]
         report["provider_registry_ready"] = registry.get("ready") is True
         report["provider_registry_provider_ids"] = registry.get("provider_ids", [])[:30]
         report["provider_registry_model_ids"] = registry.get("model_ids", [])[:50]
@@ -292,6 +334,10 @@ print(json.dumps({
             server_logs = run(["docker", "logs", registry_name], check=False).stdout
             with stderr_path.open("ab") as stream:
                 stream.write(server_logs[-200_000:])
+            if not report["provider_registry_plugin_inventory_ready"]:
+                raise RuntimeError("opencode_plugin_activation_not_ready")
+            if report["provider_registry_plugin_failed_ids"]:
+                raise RuntimeError("opencode_plugin_activation_failed")
             raise RuntimeError("opencode_provider_model_not_registered")
 
         report["provider_model_preflight_gate_skipped"] = True
