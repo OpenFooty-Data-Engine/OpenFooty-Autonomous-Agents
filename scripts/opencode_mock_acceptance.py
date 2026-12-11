@@ -113,7 +113,7 @@ def main() -> int:
             "--env", "OPENCODE_CONFIG=/etc/opencode/opencode.json",
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
-            "run", "--standalone", "--model", "localmock/mock",
+            "run", "--standalone", "--model", "openai/mock",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
         try:
