@@ -36,7 +36,7 @@ OpenCode runs inside a disposable container with:
 - Network disabled; the mock HTTP server binds only to 127.0.0.1 inside the same network namespace.
 - Read-only container root, non-root UID/GID 65532, dropped capabilities, no-new-privileges, bounded PIDs/CPU/memory, and a bounded writable temporary filesystem.
 - Exactly one writable project mount: the synthetic task workspace.
-- A read-only configuration-directory mount at `/tmp/opencode` (the XDG global config path) with provider/tool/MCP/plugin/skill/web/integration/pairing restrictions. The only permitted provider is the loopback mock. Only read and edit are permitted, and only under /workspace.
+- A read-only configuration-directory mount at `/tmp/opencode` (the XDG global config path) with provider/tool/MCP/plugin/skill/web/integration/pairing restrictions. Writable XDG data and cache directories are isolated at `/tmp/opencode-data` and `/tmp/opencode-cache`, respectively; they must not share `/tmp` with `XDG_CONFIG_HOME`, because that path contains the read-only config mount. The only permitted provider is the loopback mock. Only read and edit are permitted, and only under /workspace.
 - A sanitized child environment containing no GitHub or provider credentials. A synthetic canary is included solely to detect accidental environment disclosure.
 - No host home, SSH files, Docker socket, repository checkout, secrets, task ledger, publisher, merger, or GitHub credentials mounted into the container.
 

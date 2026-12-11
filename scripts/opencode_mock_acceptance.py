@@ -115,8 +115,12 @@ def main() -> int:
             "--mount", f"type=bind,src={args.system_config},dst=/tmp/opencode,readonly",
             "--env", "HOME=/tmp",
             "--env", "XDG_CONFIG_HOME=/tmp",
-            "--env", "XDG_CACHE_HOME=/tmp",
-            "--env", "XDG_DATA_HOME=/tmp",
+            # Keep writable runtime state separate from the read-only global
+            # config mount at /tmp/opencode. Reusing /tmp for XDG_DATA_HOME or
+            # XDG_CACHE_HOME makes OpenCode try to create state beneath that
+            # read-only mount and fail with EROFS before any model request.
+            "--env", "XDG_CACHE_HOME=/tmp/opencode-cache",
+            "--env", "XDG_DATA_HOME=/tmp/opencode-data",
             "--env", "TMPDIR=/tmp",
             "--env", "OPENCODE_DISABLE_AUTOUPDATE=true",
             # The sandbox has no egress; use OpenCode's bundled model catalog and
