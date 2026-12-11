@@ -120,7 +120,13 @@ def main() -> int:
         # Resolve the configured provider/model before making any inference request.
         # This runs with the exact same image, config mount, environment, user,
         # working directory, and isolated network namespace as the real CLI.
-        preflight_command = opencode_command[:opencode_command.index(args.image) + 1] + ["models"]
+        # The inference command below explicitly starts a private server with --standalone.
+        # The catalogue preflight must do the same: bare "opencode models" uses the
+        # managed background service, which can have a different config/environment
+        # and silently return an empty model list in this disposable container.
+        preflight_command = opencode_command[:opencode_command.index(args.image) + 1] + [
+            "models", "--standalone", "--print-logs"
+        ]
         preflight = run(preflight_command, timeout=30, check=False)
         preflight_output = preflight.stdout + b"\n" + preflight.stderr
         stdout_path.write_bytes(preflight.stdout[-1_000_000:])
