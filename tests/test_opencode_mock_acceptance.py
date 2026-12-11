@@ -152,7 +152,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('report["debug_config_exit_code"]', harness)
         self.assertIn('report["debug_config_mentions_localmock"]', harness)
         self.assertIn('report["debug_config_mentions_trusted_file"]', harness)
-        self.assertIn('debug_config_output = debug_config.stdout + b"\\\\n" + debug_config.stderr', harness)
+        self.assertIn('debug_config_output = debug_config.stdout + b"\\n" + debug_config.stderr', harness)
         self.assertIn('stdout_path.open("ab")', harness)
         self.assertIn('stderr_path.open("ab")', harness)
         self.assertIn('dst=/tmp/opencode,readonly', harness)
