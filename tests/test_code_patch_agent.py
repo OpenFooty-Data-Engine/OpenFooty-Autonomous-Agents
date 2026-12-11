@@ -2,7 +2,6 @@ import unittest
 import json
 from unittest.mock import patch
 from openfooty_agents.providers.code_patch_agent import (
-    SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK,
     build_patch_prompt,
     generate_code_patch_proposal,
     generate_code_patch_proposal_for_role,
