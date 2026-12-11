@@ -55,7 +55,7 @@ function makeTask(id = "task-1", overrides = {}) {
     repair_pull_request: null,
     repair_branch: "",
     repair_head_sha: "",
-    repair_base_sha: "",
+    repair_pr_base_sha: "",
     ...overrides,
   };
 }
@@ -117,7 +117,7 @@ test("serializes and decodes the Python v1 task-ledger shape deterministically",
     "last_error", "max_attempts", "owner", "priority", "reconnaissance_base_sha",
     "reconnaissance_sha", "repair_of", "repository", "role", "status", "task_id",
     "title", "work_items", "repair_pull_request", "repair_branch",
-    "repair_head_sha", "repair_base_sha",
+    "repair_head_sha", "repair_pr_base_sha",
   ].sort());
 });
 
@@ -128,7 +128,7 @@ test("in-place repair PR identity survives Python-compatible ledger round-trip",
     repair_pull_request: 42,
     repair_branch: "agent/feature-branch",
     repair_head_sha: "d".repeat(40),
-    repair_base_sha: "b".repeat(40),
+    repair_pr_base_sha: "b".repeat(40),
   });
   const decoded = decodeSnapshot(encodeSnapshot({ tasks: [repair], claims: [] }));
   assert.deepEqual(decoded.tasks[0], repair);
@@ -146,7 +146,7 @@ test("in-place repair metadata must be complete, exact and assigned to Engineeri
     tasks: [makeTask("wrong-role", {
       repair_of: "original-task", repair_pull_request: 42,
       repair_branch: "agent/feature-branch",
-      repair_head_sha: "d".repeat(40), repair_base_sha: "b".repeat(40),
+      repair_head_sha: "d".repeat(40), repair_pr_base_sha: "b".repeat(40),
     })],
     claims: [],
   }), /restricted to Engineering 2/);
@@ -154,7 +154,7 @@ test("in-place repair metadata must be complete, exact and assigned to Engineeri
     tasks: [makeTask("unsafe-branch", {
       role: "engineering2", repair_of: "original-task", repair_pull_request: 42,
       repair_branch: "../main",
-      repair_head_sha: "d".repeat(40), repair_base_sha: "b".repeat(40),
+      repair_head_sha: "d".repeat(40), repair_pr_base_sha: "b".repeat(40),
     })],
     claims: [],
   }), /branch name is invalid/);
