@@ -132,7 +132,7 @@ def main() -> int:
             "--env", "OPENCODE_DISABLE_MODELS_FETCH=1",
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
-            "run", "--standalone", "--model", "localmock/mock",
+            "run", "--standalone", "--model", "openai/mock",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
         # Inspect the effective config using OpenCode's own diagnostic command
@@ -166,7 +166,7 @@ def main() -> int:
         debug_config = run(debug_config_command, timeout=30, check=False)
         debug_config_output = debug_config.stdout + b"\n" + debug_config.stderr
         report["debug_config_exit_code"] = debug_config.returncode
-        report["debug_config_mentions_localmock"] = b"localmock" in debug_config_output
+        report["debug_config_mentions_openai"] = b"openai" in debug_config_output
         report["debug_config_mentions_trusted_file"] = b"/tmp/opencode/opencode.json" in debug_config_output
         report["debug_config_output_chars"] = len(debug_config_output)
         stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
@@ -197,9 +197,9 @@ def main() -> int:
         ]
         report["provider_model_preflight_model_count"] = len(catalog_lines)
         report["provider_model_preflight_matching_provider_models"] = [
-            item for item in catalog_lines if item.startswith("localmock/")
+            item for item in catalog_lines if item.startswith("openai/")
         ][:10]
-        report["provider_model_preflight_found"] = "localmock/mock" in catalog_lines
+        report["provider_model_preflight_found"] = "openai/mock" in catalog_lines
         if preflight.returncode != 0:
             raise RuntimeError("opencode_models_preflight_command_failed")
         if not report["provider_model_preflight_found"]:
