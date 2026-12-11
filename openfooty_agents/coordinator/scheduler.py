@@ -54,7 +54,7 @@ class Task:
     repair_pull_request: int | None = None
     repair_branch: str = ""
     repair_head_sha: str = ""
-    repair_base_sha: str = ""
+    repair_pr_base_sha: str = ""
 
 
 def validate_attempt_budget(attempts: int, max_attempts: int, *, maximum: int = 3) -> bool:
@@ -114,7 +114,7 @@ def validate_task(task: Task) -> None:
         task.repair_pull_request is not None,
         bool(task.repair_branch),
         bool(task.repair_head_sha),
-        bool(task.repair_base_sha),
+        bool(task.repair_pr_base_sha),
     )
     if any(repair_metadata) and not all(repair_metadata):
         raise ValueError("In-place repair requires the PR number, branch, exact head and tested base")
@@ -136,7 +136,7 @@ def validate_task(task: Task) -> None:
         raise ValueError("In-place repair branch name is invalid")
     if task.repair_head_sha and not _COMMIT_SHA.fullmatch(task.repair_head_sha):
         raise ValueError("In-place repair requires a full reviewed PR head SHA")
-    if task.repair_base_sha and not _COMMIT_SHA.fullmatch(task.repair_base_sha):
+    if task.repair_pr_base_sha and not _COMMIT_SHA.fullmatch(task.repair_pr_base_sha):
         raise ValueError("In-place repair requires a full tested PR base SHA")
     if (
         not isinstance(task.attempt_history, tuple)
