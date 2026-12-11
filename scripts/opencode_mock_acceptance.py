@@ -45,6 +45,7 @@ def main() -> int:
     }
     server_name = "openfooty-opencode-mock-server-" + str(os.environ.get("GITHUB_RUN_ID", "local"))
     opencode_name = server_name + "-client"
+    registry_name = opencode_name + "-registry"
     args.diagnostics.mkdir(parents=True, exist_ok=True)
     stdout_path = args.diagnostics / "opencode.stdout.raw"
     stderr_path = args.diagnostics / "opencode.stderr.raw"
@@ -212,11 +213,8 @@ def main() -> int:
         ][:10]
         report["provider_model_preflight_found"] = report["provider_model_preflight_raw_mentions_openfooty_mock"]
 
-        # Independently inspect OpenCode's v2.5.1 HTTP registry. These exact routes
-        # are defined by the pinned release's protocol: GET /api/provider and GET
-        # /api/model. The server shares only the mock's network namespace; a Python
-        # stdlib client inside that namespace queries loopback and emits IDs only.
-        registry_name = opencode_name + "-registry"
+        # Keep a headless server alive while the configured provider is published.
+        # Wait for the exact provider/model, then use run --attach against that server.
         run(["docker", "rm", "-f", registry_name], check=False)
         image_index = opencode_command.index(args.image)
         registry_command = (
@@ -226,20 +224,16 @@ def main() -> int:
         )
         registry_start = run(registry_command, timeout=30, check=False)
         report["provider_registry_server_started"] = registry_start.returncode == 0
+        if registry_start.returncode != 0:
+            raise RuntimeError("opencode_registry_server_start_failed")
+
+        # A successful HTTP response with an empty/stale registry is not readiness.
         probe_code = """import json, time, urllib.request
 base = "http://127.0.0.1:4096"
-deadline = time.monotonic() + 15
-result = None
-while time.monotonic() < deadline:
-    try:
-        with urllib.request.urlopen(base + "/api/provider", timeout=2) as response:
-            providers = json.load(response)
-        with urllib.request.urlopen(base + "/api/model", timeout=2) as response:
-            models = json.load(response)
-        result = (providers, models)
-        break
-    except Exception:
-        time.sleep(0.25)
+
+def fetch(path):
+    with urllib.request.urlopen(base + path, timeout=2) as response:
+        return json.load(response)
 
 def walk(value):
     if isinstance(value, dict):
@@ -250,36 +244,75 @@ def walk(value):
         for child in value:
             yield from walk(child)
 
-provider_data, model_data = result if result is not None else ([], [])
-provider_objects = list(walk(provider_data))
-model_objects = list(walk(model_data))
-provider_ids = sorted({
-    item["id"] for item in provider_objects
-    if isinstance(item.get("id"), str) and ("activation" in item or "package" in item)
-})
-model_ids = sorted({
-    item["providerID"] + "/" + item["id"] for item in model_objects
-    if isinstance(item.get("providerID"), str) and isinstance(item.get("id"), str)
-})
-print(json.dumps({"provider_ids": provider_ids, "model_ids": model_ids, "probe_ok": result is not None}))
+deadline = time.monotonic() + 25
+provider_ids = []
+model_ids = []
+probe_ok = False
+last_error = None
+while time.monotonic() < deadline:
+    try:
+        providers = fetch("/api/provider")
+        models = fetch("/api/model")
+        probe_ok = True
+        provider_ids = sorted({
+            item["id"] for item in walk(providers)
+            if isinstance(item.get("id"), str)
+        })
+        model_ids = sorted({
+            item["providerID"] + "/" + item["id"] for item in walk(models)
+            if isinstance(item.get("providerID"), str) and isinstance(item.get("id"), str)
+        })
+        if "openfooty" in provider_ids and "openfooty/mock" in model_ids:
+            break
+    except Exception as exc:
+        last_error = type(exc).__name__
+    time.sleep(0.25)
+ready = "openfooty" in provider_ids and "openfooty/mock" in model_ids
+print(json.dumps({
+    "provider_ids": provider_ids,
+    "model_ids": model_ids,
+    "probe_ok": probe_ok,
+    "ready": ready,
+    "last_error": last_error,
+}))
 """
-        probe = run(["docker", "exec", server_name, "python3", "-c", probe_code], timeout=25, check=False)
+        probe = run(["docker", "exec", server_name, "python3", "-c", probe_code], timeout=35, check=False)
         report["provider_registry_probe_exit_code"] = probe.returncode
         try:
             registry = json.loads(probe.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
         except (ValueError, IndexError):
-            registry = {"probe_ok": False, "provider_ids": [], "model_ids": []}
+            registry = {"probe_ok": False, "ready": False, "provider_ids": [], "model_ids": []}
         report["provider_registry_probe_ok"] = registry.get("probe_ok") is True
+        report["provider_registry_ready"] = registry.get("ready") is True
         report["provider_registry_provider_ids"] = registry.get("provider_ids", [])[:30]
         report["provider_registry_model_ids"] = registry.get("model_ids", [])[:50]
         report["provider_registry_has_openfooty"] = "openfooty" in report["provider_registry_provider_ids"]
         report["provider_registry_has_openfooty_mock"] = "openfooty/mock" in report["provider_registry_model_ids"]
-        run(["docker", "rm", "-f", registry_name], check=False)
+        if not report["provider_registry_ready"]:
+            server_logs = run(["docker", "logs", registry_name], check=False).stdout
+            with stderr_path.open("ab") as stream:
+                stream.write(server_logs[-200_000:])
+            raise RuntimeError("opencode_provider_model_not_registered")
 
-        report["provider_model_preflight_gate_skipped"] = True;
+        report["provider_model_preflight_gate_skipped"] = True
+        report["opencode_execution_mode"] = "attached_to_warmed_server"
+
+        # The server and CLI client share one isolated network namespace and mounts.
+        # The attached run uses the settled registry, not a second cold server.
+        attached_opencode_command = (
+            opencode_command[:image_index + 1]
+            + [
+                "run", "--attach", "http://127.0.0.1:4096",
+                "--dir", "/workspace",
+                "--model", "openfooty/mock",
+                "--agent", "acceptance",
+                "--format", "json",
+                PROMPT,
+            ]
+        )
 
         try:
-            completed = run(opencode_command, timeout=120, check=False)
+            completed = run(attached_opencode_command, timeout=120, check=False)
             opencode_exit = completed.returncode
             with stdout_path.open("ab") as stream:
                 stream.write(completed.stdout[-1_000_000:])
@@ -301,6 +334,7 @@ print(json.dumps({"provider_ids": provider_ids, "model_ids": model_ids, "probe_o
         # Ensure a timed-out CLI cannot leave an OpenCode container running
         # against the writable synthetic workspace after the host harness exits.
         run(["docker", "rm", "-f", opencode_name], check=False)
+        run(["docker", "rm", "-f", registry_name], check=False)
         if server_started:
             run(["docker", "stop", "--time", "5", server_name], check=False)
             run(["docker", "rm", "-f", server_name], check=False)
