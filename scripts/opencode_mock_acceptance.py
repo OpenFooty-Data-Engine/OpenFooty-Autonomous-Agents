@@ -272,7 +272,7 @@ print(json.dumps({"provider_ids": provider_ids, "model_ids": model_ids, "probe_o
         report["provider_registry_probe_ok"] = registry.get("probe_ok") is True
         report["provider_registry_provider_ids"] = registry.get("provider_ids", [])[:30]
         report["provider_registry_model_ids"] = registry.get("model_ids", [])[:50]
-        report["provider_registry_has_openfooty"] = "openai" in report["provider_registry_provider_ids"]
+        report["provider_registry_has_openfooty"] = "openfooty" in report["provider_registry_provider_ids"]
         report["provider_registry_has_openfooty_mock"] = "openfooty/mock" in report["provider_registry_model_ids"]
         run(["docker", "rm", "-f", registry_name], check=False)
 
