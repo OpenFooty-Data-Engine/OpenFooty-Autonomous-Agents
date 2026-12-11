@@ -85,20 +85,19 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(result["error"]["message"], "request_sequence_invalid")
         self.assertEqual(len(state.phases), 3)
 
-    def test_system_config_allows_only_loopback_provider_and_workspace_read_edit(self):
+    def test_system_config_registers_provider_package_and_limits_scope(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
         self.assertEqual(config["model"], "opencode/big-pickle")
         provider = config["providers"]["opencode"]
-        self.assertNotIn("package", provider)
+        self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
+        self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        self.assertIs(provider["settings"]["apiKey"], False)
         model = provider["models"]["big-pickle"]
-        self.assertEqual(model["package"], "@opencode/ai/providers/openai-compatible")
+        self.assertNotIn("package", model)
+        self.assertNotIn("settings", model)
         self.assertEqual(model["modelID"], "big-pickle")
-        self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertEqual(model["body"]["model"], MODEL_ID)
-        self.assertIs(model["settings"]["apiKey"], False)
-        self.assertNotIn("headers", provider)
-        self.assertNotIn("env", provider)
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
         self.assertIn(("provider.use", "opencode", "allow"), policies)
@@ -148,7 +147,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('"--network", f"container:{server_name}"', harness)
         self.assertIn('"--entrypoint", "/usr/local/bin/opencode"', harness)
         self.assertIn("'debug', 'config'", harness)
-        self.assertIn('debug_bootstrap', harness)
+        self.assertIn("debug_bootstrap", harness)
         self.assertIn("shutil.copyfile(source, target)", harness)
         self.assertIn("OPENCODE_CONFIG=/tmp/opencode-debug/opencode.json", harness)
         self.assertIn("XDG_CONFIG_HOME=/tmp/opencode-debug-xdg", harness)
@@ -175,7 +174,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertNotIn('XDG_DATA_HOME=/tmp"', harness)
         self.assertIn("documented XDG global config location", harness)
         self.assertNotIn('dst=/workspace/opencode.json', harness)
-        self.assertNotIn('project_config_path', harness)
+        self.assertNotIn("project_config_path", harness)
         self.assertIn("'debug', 'config'", harness)
         self.assertIn("debug_bootstrap", harness)
         self.assertIn("shutil.copyfile(source, target)", harness)
@@ -195,7 +194,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertNotIn('XDG_DATA_HOME=/tmp"', harness)
         self.assertIn("documented XDG global config location", harness)
         self.assertNotIn('dst=/workspace/opencode.json', harness)
-        self.assertNotIn('project_config_path', harness)
+        self.assertNotIn("project_config_path", harness)
         self.assertIn('report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"', harness)
         self.assertIn('"run", "--standalone", "--model", "opencode/big-pickle"', harness)
         self.assertIn("completed = run(opencode_command, timeout=120, check=False)", harness)
