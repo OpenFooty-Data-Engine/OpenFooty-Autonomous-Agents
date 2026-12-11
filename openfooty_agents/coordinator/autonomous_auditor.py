@@ -448,7 +448,10 @@ def audit_and_submit_review(
                 try:
                     model, review = _model_review(prompt, provider)
                 except Exception as exc:  # noqa: BLE001 - expose only a fixed safe diagnostic
-                    failure_code = _safe_provider_failure(provider, exc)
+                    failure_code = _safe_provider_failure(
+                        exc.provider if isinstance(exc, ProviderError) else provider,
+                        exc,
+                    )
                     raise ValueError("auditor_provider_unavailable_" + failure_code) from None
                 actual_provider = "gemini_live" if model in TASK_MODEL_ORDER["live_audio"] else provider
                 model_reviews.append((actual_provider, model, review))
