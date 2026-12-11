@@ -458,10 +458,16 @@ def reconcile_review_once(
             while ancestor_id and ancestor_id in tasks and ancestor_id not in seen_ancestors:
                 seen_ancestors.add(ancestor_id)
                 ancestor = tasks[ancestor_id]
+                try:
+                    validate_task(ancestor)
+                except ValueError:
+                    break
                 if (
                     ancestor.repository != task.repository
                     or ancestor.status is not TaskStatus.AWAITING_REVIEW
                 ):
+                    break
+                if ancestor.repair_of is not None and ancestor.repair_of not in tasks:
                     break
                 try:
                     ancestor_checkpoint = decode_review_checkpoint(ancestor.checkpoint)
@@ -472,8 +478,6 @@ def reconcile_review_once(
                     or ancestor_checkpoint.pull_request != checkpoint.pull_request
                     or ancestor_checkpoint.tested_base_sha != checkpoint.tested_base_sha
                 ):
-                    break
-                if ancestor.repair_of is not None and ancestor.repair_of not in tasks:
                     break
                 tasks[ancestor_id] = replace(
                     ancestor, status=TaskStatus.COMPLETED, owner=None, last_error="",
