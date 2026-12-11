@@ -260,16 +260,26 @@ def _fetch_current_file_context(read_api, repository: str, files: list[dict], he
 
 
 def _safe_provider_failure(provider: str, exc: Exception) -> str:
-    """Expose only allowlisted provider failure metadata, never raw error content."""
-    if isinstance(exc, ProviderError):
-        kind = getattr(exc.kind, "value", "")
+    """Expose only allowlisted provider failure metadata, never raw error content.
+
+    Use the provider/kind attributes structurally: optional adapters and
+    SDK wrappers may raise compatible ProviderError instances from a
+    separately loaded module, for which isinstance() is not reliable.
+    """
+    actual_provider = getattr(exc, "provider", None)
+    if actual_provider in {"cloudflare", "gemini", "gemini_live"}:
+        provider = actual_provider
+    raw_kind = getattr(exc, "kind", None)
+    kind = getattr(raw_kind, "value", raw_kind)
+    if isinstance(kind, str):
         allowed = {
             "transient", "quota_exhausted", "configuration",
             "invalid_output", "refusal", "permission", "unknown",
+            "cooldown",
         }
         if kind in allowed:
             code = provider + "_" + kind
-            status = exc.status_code
+            status = getattr(exc, "status_code", None)
             if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
                 code += "_" + str(status)
             return code
@@ -282,14 +292,15 @@ def _safe_provider_failure(provider: str, exc: Exception) -> str:
 def _live_review_fallback_eligible(exc: Exception, provider: str) -> bool:
     """Decide whether a failed reviewer lane may use the temporary Gemini Live fallback.
 
-    Cloudflare operational failures can move to Gemini Live. Gemini's own
-    lane may use Live for transient, cooldown, quota, endpoint-configuration,
-    and malformed-output failures. Refusals and unknown failures remain closed.
-    The Live adapter independently enforces its allowlist, quota ledger, and
-    explicit zero-cost confirmation.
+    Use the normalized error attributes rather than isinstance(): wrapped or
+    separately loaded provider adapters can expose the same safe metadata
+    without sharing the exact Python exception class object.
     """
-    if isinstance(exc, ProviderError):
-        kind = getattr(exc.kind, "value", "")
+    raw_kind = getattr(exc, "kind", None)
+    kind = getattr(raw_kind, "value", raw_kind)
+    if isinstance(kind, str):
+        transient_cooldown = bool(getattr(exc, "transient_cooldown", False))
+        status_code = getattr(exc, "status_code", None)
         if provider == "cloudflare":
             return kind in {
                 "transient", "cooldown", "quota_exhausted",
@@ -297,8 +308,8 @@ def _live_review_fallback_eligible(exc: Exception, provider: str) -> bool:
             }
         return (
             kind in {"transient", "quota_exhausted", "invalid_output"}
-            or (kind == "cooldown" and bool(exc.transient_cooldown))
-            or (kind == "configuration" and exc.status_code == 404)
+            or (kind == "cooldown" and transient_cooldown)
+            or (kind == "configuration" and status_code == 404)
         )
     return isinstance(exc, ValueError) and str(exc).startswith("auditor_model_")
 
@@ -348,18 +359,13 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
                 ))
                 return response.model, _parse_review(response.text)
             except Exception as live_exc:
+                live_kind_raw = getattr(live_exc, "kind", None)
+                live_kind = getattr(live_kind_raw, "value", live_kind_raw)
                 retryable = (
-                    isinstance(live_exc, ProviderError)
-                    and (
-                        live_exc.kind in {
-                            FailureKind.TRANSIENT, FailureKind.QUOTA_EXHAUSTED,
-                            FailureKind.COOLDOWN, FailureKind.INVALID_OUTPUT,
-                        }
-                        or (
-                            live_exc.kind is FailureKind.CONFIGURATION
-                            and live_exc.status_code == 404
-                        )
-                    )
+                    live_kind in {
+                        "transient", "quota_exhausted", "cooldown", "invalid_output",
+                    }
+                    or (live_kind == "configuration" and getattr(live_exc, "status_code", None) == 404)
                 ) or (
                     isinstance(live_exc, ValueError)
                     and str(live_exc).startswith("auditor_model_")
@@ -448,7 +454,10 @@ def audit_and_submit_review(
                 try:
                     model, review = _model_review(prompt, provider)
                 except Exception as exc:  # noqa: BLE001 - expose only a fixed safe diagnostic
-                    failure_code = _safe_provider_failure(provider, exc)
+                    failure_code = _safe_provider_failure(
+                        exc.provider if isinstance(exc, ProviderError) else provider,
+                        exc,
+                    )
                     raise ValueError("auditor_provider_unavailable_" + failure_code) from None
                 actual_provider = "gemini_live" if model in TASK_MODEL_ORDER["live_audio"] else provider
                 model_reviews.append((actual_provider, model, review))

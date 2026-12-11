@@ -2,7 +2,7 @@ import base64
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review, _model_review, _parse_review
+from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review, _model_review, _parse_review, _safe_provider_failure, _live_review_fallback_eligible
 from openfooty_agents.coordinator.merge_gate import MergePolicy
 from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
 from openfooty_agents.providers.routing import FailureKind
@@ -50,6 +50,34 @@ class FakeAPI:
 
 
 class AutonomousAuditorTests(unittest.TestCase):
+    def test_fallback_failure_reports_the_provider_that_actually_failed(self):
+        failure = ProviderError("gemini", FailureKind.CONFIGURATION)
+        self.assertEqual(_safe_provider_failure("cloudflare", failure), "gemini_configuration")
+
+    def test_fallback_eligibility_accepts_compatible_provider_exception(self):
+        class CompatibleProviderError(Exception):
+            provider = "cloudflare"
+            kind = "transient"
+            status_code = 503
+        self.assertTrue(_live_review_fallback_eligible(CompatibleProviderError(), "cloudflare"))
+
+    def test_live_retry_accepts_compatible_provider_exception(self):
+        class CompatibleProviderError(Exception):
+            provider = "gemini"
+            kind = "quota_exhausted"
+            status_code = 429
+        self.assertTrue(_live_review_fallback_eligible(CompatibleProviderError(), "gemini"))
+
+    def test_provider_failure_metadata_is_read_from_compatible_sdk_exception(self):
+        class CompatibleProviderError(Exception):
+            provider = "gemini_live"
+            kind = "quota_exhausted"
+            status_code = 429
+        self.assertEqual(
+            _safe_provider_failure("cloudflare", CompatibleProviderError()),
+            "gemini_live_quota_exhausted_429",
+        )
+
     def test_low_risk_pr_is_approved_by_separate_identity_after_model_pass(self):
         read_api = FakeAPI(login="merge-actor")
         reviewer_api = FakeAPI()

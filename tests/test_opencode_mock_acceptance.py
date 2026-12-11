@@ -89,7 +89,11 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
         self.assertEqual(config["model"], "localmock/mock")
-        self.assertEqual(config["providers"]["localmock"]["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        provider = config["providers"]["localmock"]
+        self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
+        self.assertEqual(provider["settings"]["provider"], "localmock")
+        self.assertIs(provider["settings"]["apiKey"], False)
+        self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
         self.assertIn(("provider.use", "localmock", "allow"), policies)
@@ -129,6 +133,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertNotIn("schedule:", triggers)
         self.assertIn("confirm_mock_only", triggers)
         self.assertIn("confirm_no_provider_calls", triggers)
+        self.assertIn("image_build_run_id", triggers)
+        self.assertIn("run-id: ${{ inputs.image_build_run_id }}", workflow)
+        self.assertNotIn("run-id: 48534662219", workflow)
         self.assertIn("inputs.confirm_mock_only == true && inputs.confirm_no_provider_calls == true", workflow)
         self.assertIn("python scripts/opencode_mock_acceptance.py", workflow)
         harness = (root / "scripts/opencode_mock_acceptance.py").read_text()

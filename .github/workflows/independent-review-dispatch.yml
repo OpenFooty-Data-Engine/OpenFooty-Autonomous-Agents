@@ -47,6 +47,10 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Install and verify Gemini Live fallback SDK
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements-live.txt
+          python -c "from google import genai; print('Gemini Live SDK import verified')"
       - name: Verify independent auditor credential identity
         env:
           OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}
@@ -76,6 +80,33 @@ jobs:
           if login.casefold() != "cyghja002":
               raise SystemExit("Independent auditor credential identity mismatch; expected CyGhJa002")
           print("Independent auditor identity verified: " + login)
+          PY
+      - name: Diagnose model-provider readiness without exposing secrets
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
+          GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
+          GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
+          CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
+        run: |
+          python - <<'PY'
+          import json
+          from openfooty_agents.providers.readiness import inspect_provider_readiness
+
+          report = inspect_provider_readiness()
+          # The readiness report contains only variable names and booleans;
+          # never print secret values, model prompts, or provider responses.
+          print("OPENFOOTY_PROVIDER_READINESS " + json.dumps({
+              name: {
+                  "ready": details["ready"],
+                  "missing_or_unconfirmed": details["missing_or_unconfirmed"],
+              }
+              for name, details in report["providers"].items()
+              if name in {"cloudflare", "gemini"}
+          }, sort_keys=True))
           PY
       - name: Dispatch independent reviews only; never merge
         env:

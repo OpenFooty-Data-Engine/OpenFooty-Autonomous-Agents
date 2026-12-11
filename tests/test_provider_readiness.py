@@ -31,6 +31,19 @@ class ProviderReadinessTests(unittest.TestCase):
         self.assertNotIn("groq", result["providers"])
         self.assertNotIn("groq", result["ready_providers"])
 
+    def test_cloudflare_is_ready_only_with_all_four_explicit_settings(self):
+        values = {
+            "CLOUDFLARE_API_TOKEN": "secret-token",
+            "CLOUDFLARE_ACCOUNT_ID": "account-id",
+            "CLOUDFLARE_MODEL": "@cf/model",
+            "CLOUDFLARE_ZERO_COST_CONFIRMED": "true",
+        }
+        result = inspect_provider_readiness(values)
+        self.assertTrue(result["providers"]["cloudflare"]["ready"])
+        self.assertEqual(result["providers"]["cloudflare"]["missing_or_unconfirmed"], [])
+        self.assertNotIn("secret-token", str(result))
+        self.assertNotIn("account-id", str(result))
+
     def test_cloudflare_requires_account_id_too(self):
         values = {
             "CLOUDFLARE_API_TOKEN": "secret-value",
