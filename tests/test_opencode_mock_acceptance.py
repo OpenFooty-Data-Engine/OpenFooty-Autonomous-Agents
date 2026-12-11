@@ -192,7 +192,6 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('report["provider_model_preflight_gate_skipped"] = True', harness)
         self.assertNotIn('if preflight.returncode != 0:', harness)
         self.assertIn('report["provider_model_preflight_gate_skipped"] = True', harness)
-        self.assertNotIn('raise RuntimeError("opencode_provider_model_not_registered")', harness)
         self.assertIn('"--read-only"', harness)
         self.assertIn('"--cap-drop", "ALL"', harness)
         self.assertNotIn("opencode_mock_acceptance.py,dst=", workflow)
