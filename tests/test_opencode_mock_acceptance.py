@@ -88,21 +88,19 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
     def test_system_config_allows_only_loopback_provider_and_workspace_read_edit(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
-        self.assertEqual(config["model"], "openfooty-mock/big-pickle")
-        provider = config["providers"]["openfooty-mock"]
-        self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
-        self.assertNotIn("canonical", provider)
-        model = provider["models"]["big-pickle"]
+        self.assertEqual(config["model"], "opencode/openfooty-mock")
+        provider = config["providers"]["opencode"]
+        self.assertNotIn("package", provider)
+        model = provider["models"]["openfooty-mock"]
         self.assertEqual(model["modelID"], "big-pickle")
-        self.assertNotIn("package", model)
-        self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertEqual(model["body"]["model"], MODEL_ID)
-        self.assertIs(provider["settings"]["apiKey"], False)
+        self.assertNotIn("apiKey", model["settings"])
         self.assertNotIn("headers", provider)
         self.assertNotIn("env", provider)
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
-        self.assertIn(("provider.use", "openfooty-mock", "allow"), policies)
+        self.assertIn(("provider.use", "opencode", "allow"), policies)
         self.assertIn(("tool.use", "*", "deny"), policies)
         self.assertIn(("tool.use", "read:/workspace/*", "allow"), policies)
         self.assertIn(("tool.use", "edit:/workspace/*", "allow"), policies)
@@ -198,11 +196,11 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertNotIn('dst=/workspace/opencode.json', harness)
         self.assertNotIn('project_config_path', harness)
         self.assertIn('report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"', harness)
-        self.assertIn('"run", "--standalone", "--model", "openfooty-mock/big-pickle"', harness)
+        self.assertIn('"run", "--standalone", "--model", "opencode/openfooty-mock"', harness)
         self.assertIn("completed = run(opencode_command, timeout=120, check=False)", harness)
         self.assertIn("registry_command =", harness)
         self.assertIn('"models", "--standalone"', harness)
-        self.assertIn('report["registry_openfooty_model_ids"]', harness)
+        self.assertIn('report["registry_catalog_alias_model_ids"]', harness)
         self.assertIn('"--read-only"', harness)
         self.assertIn('"--cap-drop", "ALL"', harness)
         self.assertNotIn("opencode_mock_acceptance.py,dst=", workflow)
