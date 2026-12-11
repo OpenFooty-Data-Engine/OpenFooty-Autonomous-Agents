@@ -473,7 +473,7 @@ def reconcile_review_once(
 
         if not changed:
             return snapshot, ReviewReconcileResult(
-                tuple(completed), tuple(pending), tuple(blocked), tuple(repairs),
+                tuple(completed), tuple(pending), tuple(blocked), tuple(dict.fromkeys(repairs)),
             )
         original_ids = {item.task_id for item in snapshot.tasks}
         updated = LedgerSnapshot(
