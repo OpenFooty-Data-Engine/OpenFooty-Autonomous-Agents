@@ -192,7 +192,7 @@ def main() -> int:
         # Compare parser output with a sanitized raw-token check. ANSI formatting and
         # CLI presentation changes must not be mistaken for missing registration.
         decoded_preflight = preflight_output.decode("utf-8", "replace")
-        ansi_free_preflight = re.sub(r"\x1b\\[[0-?]*[ -/]*[@-~]", "", decoded_preflight)
+        ansi_free_preflight = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", decoded_preflight)
         catalog_lines = [
             line.strip()
             for line in ansi_free_preflight.splitlines()
