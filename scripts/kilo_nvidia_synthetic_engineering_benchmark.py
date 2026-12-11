@@ -40,9 +40,10 @@ def normalize_patch_output(value):
     if not isinstance(value, str):
         raise TypeError("completion message content must be a string")
     candidate = value.strip()
-    if candidate.startswith("```diff\n") and candidate.endswith("\n```"):
+    is_fenced = candidate.startswith("```diff\n") and candidate.endswith("\n```")
+    if is_fenced:
         candidate = candidate[len("```diff\n"):-len("\n```")].strip()
-    return candidate
+    return candidate, is_fenced
 
 
 def main():
@@ -78,7 +79,7 @@ def main():
         choice = data["choices"][0]
         message = choice["message"]
         raw_patch = message["content"]
-        patch = normalize_patch_output(raw_patch)
+        patch, is_fenced = normalize_patch_output(raw_patch)
         finish_reason = choice.get("finish_reason")
         actual_model = data.get("model")
     except (json.JSONDecodeError, AttributeError, KeyError, IndexError, TypeError) as exc:
@@ -91,7 +92,7 @@ def main():
         "elapsed_seconds:", round(elapsed, 1),
         "finish_reason:", finish_reason,
         "usage:", usage,
-        "response_format:", "single fenced diff" if raw_patch != patch else "raw diff",
+        "response_format:", "single fenced diff" if is_fenced else "raw diff",
         "patch_preview:", repr((patch or "")[:240]),
         flush=True,
     )
