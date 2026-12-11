@@ -47,7 +47,8 @@ clock/coordinator/ledger.test.js exercises:
 14. Lost PUT response reconciliation and ambiguous outcome handling.
 15. Credential and response-body non-disclosure.
 16. Stale reconnaissance scan, parallel-branch HEAD drift and checkout-base mismatch rejection.
-17. Deep immutability of loaded snapshots and rejection of in-place mutation by a callback.\n18. In-place repair PR identity round-trip and validation parity with Python.
+17. Deep immutability of loaded snapshots and rejection of in-place mutation by a callback.
+18. In-place repair PR identity round-trip and validation parity with Python.
 
 The sandbox scheduler failure transition was also changed to return detached nested task data. Its tests now freeze caller-owned state and verify that a failure transition cannot mutate or share those arrays.
 
