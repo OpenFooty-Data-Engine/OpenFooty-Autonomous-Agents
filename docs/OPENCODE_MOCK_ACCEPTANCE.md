@@ -8,6 +8,7 @@ This harness targets the already authenticated OpenCode v2.5.1 binary and image 
 
 - The non-interactive run command supports standalone mode, explicit model and agent selection, and newline-delimited JSON output.
 - Custom OpenAI-compatible providers use the official compatible provider package and a configured base URL.
+- The compatible provider declares `idFromSettings: true`; custom provider configuration must therefore pass the configured provider ID through `settings.provider`. Without it, the generic runtime identity can differ from the configured provider prefix, making the requested `provider/model` unavailable.
 - A custom model declares tool support through its capabilities.
 - The read tool accepts a path, offset, and limit; the edit tool accepts a path, exact old text, replacement text, and optional replace-all.
 - System configuration at /etc/opencode/opencode.json has higher precedence than project and user configuration. System policy statements outrank project configuration. Policies can deny tools, providers, MCP servers, plugins, skills, web search, integrations, and remote pairing.
@@ -18,6 +19,9 @@ Pinned references:
 - https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/models.mdx
 - https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/config.mdx
 - https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/policies.mdx
+- https://github.com/anomalyco/opencode/blob/v2.5.1/packages/ai/src/providers/openai-compatible.ts
+- https://github.com/anomalyco/opencode/blob/v2.5.1/packages/ai/src/provider.ts
+- https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/aisdk-native.ts
 - https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/tool/plugin/read.ts
 - https://github.com/anomalyco/opencode/blob/v2.5.1/packages/core/src/tool/plugin/edit.ts
 
