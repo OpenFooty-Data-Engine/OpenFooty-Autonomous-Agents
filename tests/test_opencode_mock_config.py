@@ -12,13 +12,13 @@ CONFIG_PATH = ROOT / ".github" / "opencode-mock-system-config.json"
 
 
 class OpenCodeMockProviderConfigTests(unittest.TestCase):
-    def test_mock_provider_uses_independent_local_identity_and_registered_model(self):
+    def test_mock_provider_uses_catalog_identity_and_registered_model(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         provider = config["providers"]["openai"]
         model = provider["models"]["mock"]
 
         self.assertEqual(config["model"], "openai/mock")
-        # canonical rewrites the runtime provider identity; this must stay localmock.
+        # canonical rewrites the runtime provider identity; the configured catalog identity must stay openai.
         self.assertNotIn("canonical", provider)
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(provider["settings"]["provider"], "openai")
