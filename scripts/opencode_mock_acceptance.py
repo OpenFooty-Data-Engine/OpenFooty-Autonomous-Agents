@@ -142,7 +142,7 @@ def main() -> int:
             # namespace level, not by changing OpenCode's model-catalog behavior.
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
-            "run", "--standalone", "--model", "opencode/openfooty-mock",
+            "run", "--standalone", "--model", "opencode/big-pickle",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
         # Inspect the effective config using OpenCode's own diagnostic command
@@ -295,7 +295,7 @@ print("OPENFOOTY_RUNTIME_REGISTRY=" + json.dumps(result, sort_keys=True))
         })
         report["registry_model_inventory_exit_code"] = registry.returncode
         report["registry_catalog_alias_model_ids"] = registry_models
-        report["registry_selected_model_available"] = "opencode/openfooty-mock" in registry_models
+        report["registry_selected_model_available"] = "opencode/big-pickle" in registry_models
         report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"
         report["opencode_execution_mode"] = "standalone_session"
         with stdout_path.open("ab") as stream:
