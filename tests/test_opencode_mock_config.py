@@ -14,18 +14,18 @@ CONFIG_PATH = ROOT / ".github" / "opencode-mock-system-config.json"
 class OpenCodeMockProviderConfigTests(unittest.TestCase):
     def test_mock_provider_registers_compatible_package_and_loopback_settings(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(config["model"], "opencode/big-pickle")
-        self.assertEqual(set(config["providers"]), {"opencode"})
-        provider = config["providers"]["opencode"]
+        self.assertEqual(config["model"], "openai/openfooty-mock")
+        self.assertEqual(set(config["providers"]), {"openai"})
+        provider = config["providers"]["openai"]
         self.assertEqual(provider["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertIs(provider["settings"]["apiKey"], False)
-        self.assertEqual(set(provider["models"]), {"big-pickle"})
-        model = provider["models"]["big-pickle"]
+        self.assertEqual(set(provider["models"]), {"openfooty-mock"})
+        model = provider["models"]["openfooty-mock"]
 
         # Provider runtime and endpoint belong to the provider definition;
         # modelID remains the upstream identifier sent to the local mock.
-        self.assertEqual(model["modelID"], "big-pickle")
+        self.assertEqual(model["modelID"], "gpt-5-nano")
         self.assertEqual(model["body"]["model"], MODEL_ID)
         self.assertNotIn("package", model)
         self.assertNotIn("settings", model)
@@ -35,8 +35,8 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
 
     def test_mock_model_remains_loopback_only_and_tool_capable(self):
         config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        provider = config["providers"]["opencode"]
-        model = provider["models"]["big-pickle"]
+        provider = config["providers"]["openai"]
+        model = provider["models"]["openfooty-mock"]
 
         self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         self.assertTrue(model["capabilities"]["tools"])
