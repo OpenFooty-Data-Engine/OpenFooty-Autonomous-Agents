@@ -237,6 +237,19 @@ def collect(value, keys):
             for item in node: visit(item)
     visit(value)
     return sorted(found)[:200]
+def summarize_data(payload):
+    data = payload.get("data") if isinstance(payload, dict) else payload
+    summary = {"data_type": type(data).__name__}
+    if isinstance(data, list):
+        summary["data_count"] = len(data)
+        summary["entries"] = [
+            {key: item[key] for key in ("id", "name", "status", "source", "error", "type") if isinstance(item, dict) and key in item and isinstance(item[key], (str, int, bool))}
+            for item in data[:12]
+        ]
+    elif isinstance(data, dict):
+        summary["data_count"] = len(data)
+        summary["data_keys"] = sorted(str(key) for key in data.keys())[:40]
+    return summary
 try:
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline and p.poll() is None:
@@ -246,11 +259,42 @@ try:
             break
         except Exception:
             time.sleep(0.25)
+    # The provider endpoint can answer before the built-in catalog plugin has
+    # settled. Poll plugin state separately and preserve a bounded, allowlisted
+    # summary so a failed or absent models.dev plugin is distinguishable from
+    # a merely early empty provider/model snapshot.
+    activation_deadline = time.monotonic() + 20
+    plugin_payload = None
+    plugin_http_status = None
+    while time.monotonic() < activation_deadline:
+        # Keep the process-liveness guard explicit inside the loop as well as
+        # in the loop condition: a crashed server must end polling promptly.
+        if p.poll() is not None:
+            break
+        try:
+            with open_api("/api/plugin", timeout=3) as response:
+                plugin_http_status = response.status
+                candidate_payload = json.loads(response.read().decode("utf-8"))
+            # Retain the last successfully decoded response even when the
+            # catalog plugin is absent, so timeout diagnostics remain useful.
+            plugin_payload = candidate_payload
+            plugin_ids = collect(plugin_payload, {"id", "name", "pluginID", "pluginId"})
+            if "opencode.models.dev" in plugin_ids:
+                break
+        except urllib.error.HTTPError as exc:
+            plugin_http_status = exc.code
+        except json.JSONDecodeError:
+            # A transient partial/invalid response is not a fatal activation
+            # error; keep the previous valid payload and continue polling.
+            pass
+        except Exception:
+            pass
+        time.sleep(0.25)
     for path in paths:
         try:
             with open_api(path, timeout=5) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-                result["endpoints"][path] = {"http_status": response.status, "payload_type": type(payload).__name__, "top_level_keys": sorted(payload.keys())[:40] if isinstance(payload, dict) else []}
+                payload = plugin_payload if path == "/api/plugin" and plugin_payload is not None else json.loads(response.read().decode("utf-8"))
+                result["endpoints"][path] = {"http_status": plugin_http_status if path == "/api/plugin" and plugin_payload is not None else response.status, "payload_type": type(payload).__name__, "top_level_keys": sorted(payload.keys())[:40] if isinstance(payload, dict) else [], **summarize_data(payload)}
                 if path == "/api/provider":
                     result["provider_ids"] = collect(payload, {"id", "providerID", "providerId"})
                 elif path == "/api/model":
@@ -261,6 +305,7 @@ try:
             result["endpoints"][path] = {"http_status": exc.code, "error": "http_error"}
         except Exception as exc:
             result["endpoints"][path] = {"error_type": type(exc).__name__}
+    result["models_dev_plugin_seen"] = "opencode.models.dev" in result["plugin_ids"]
     result["server_exit_code"] = p.poll()
 finally:
     if p.poll() is None:
