@@ -27,7 +27,7 @@ class FakeReader(GitHubCompletionEvidenceReader):
         if path.endswith("/pulls/42"):
             return {
                 "state": "open", "draft": False, "merged": False,
-                "head": {"ref": "agent/feature-branch", "sha": HEAD}, "base": {"sha": self.base_sha},
+                "head": {"ref": "agent/feature-branch", "sha": HEAD, "repo": {"full_name": "OpenFooty-Data-Engine/football-prediction-app"}}, "base": {"sha": self.base_sha},
                 "user": {"login": "engineering-agent"},
             }
         if path.endswith(f"/git/commits/{HEAD}"):
