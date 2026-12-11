@@ -26,6 +26,7 @@ jobs:
 
           endpoint = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
           model = "recursive/flint-v1.1:free"
+          expected = "OPENFOOTY_KILO_FREE_SMOKE_OK"
           payload = {
               "model": model,
               "messages": [{
@@ -45,7 +46,6 @@ jobs:
               with urlopen(request, timeout=45) as response:
                   result = json.loads(response.read().decode("utf-8"))
           except HTTPError as exc:
-              # Do not print provider response bodies or request details.
               print(f"Kilo smoke test failed with HTTP {exc.code}; no retry was attempted.")
               raise SystemExit(1)
           except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError):
@@ -54,17 +54,23 @@ jobs:
 
           try:
               actual_model = result.get("model")
-              text = result["choices"][0]["message"]["content"]
+              response_text = result["choices"][0]["message"]["content"]
           except (AttributeError, KeyError, IndexError, TypeError):
               print("Kilo smoke test failed: response shape was not a chat completion.")
               raise SystemExit(1)
 
-          if not isinstance(text, str) or text.strip() != "OPENFOOTY_KILO_FREE_SMOKE_OK":
-              print("Kilo smoke test failed: synthetic response did not match the expected marker.")
-              raise SystemExit(1)
+          # The request and response are synthetic. Log only bounded diagnostic
+          # data so a mismatch can be diagnosed without exposing repository data.
+          print(f"Gateway-reported model: {actual_model!r}")
+          print(f"Response content type: {type(response_text).__name__}")
+          print(f"Response preview (max 160 chars): {str(response_text)[:160]!r}")
 
-          print(f"PASS: anonymous request succeeded for pinned model {model}.")
           if actual_model and actual_model != model:
               print("FAIL: gateway reported a different model than requested.")
               raise SystemExit(1)
+          if not isinstance(response_text, str) or response_text.strip() != expected:
+              print("FAIL: synthetic response did not match the expected marker.")
+              raise SystemExit(1)
+
+          print(f"PASS: anonymous request succeeded for pinned model {model}.")
           PY
