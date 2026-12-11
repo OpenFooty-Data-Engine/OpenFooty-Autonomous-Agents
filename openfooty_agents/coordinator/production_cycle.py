@@ -361,14 +361,14 @@ def _patch_repair_feedback(execution) -> str:
         output = getattr(check, "output", "")
         if not isinstance(output, str) or not output.strip():
             continue
-        output = re.sub(r"\\x1b\\[[0-?]*[ -/]*[@-~]", "", output)
-        output = "".join(char for char in output if char in "\\n\\r\\t" or ord(char) >= 32)
+        output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
+        output = "".join(char for char in output if char in "\n\r\t" or ord(char) >= 32)
         output = output[-6_000:]
         parts.append(
             f"Untrusted output from failing trusted check {index + 1} "
-            f"(exit code {check.returncode}):\\n{output}"
+            f"(exit code {check.returncode}):\n{output}"
         )
-    return "\\n\\n".join(parts)[:10_000]
+    return "\n\n".join(parts)[:10_000]
 
 
 
