@@ -352,6 +352,18 @@ class AuditorRepairLoopTests(unittest.TestCase):
         original_after_repair = next(item for item in store.snapshot.tasks if item.task_id == original.task_id)
         self.assertEqual(original_after_repair.status, TaskStatus.COMPLETED)
 
+    def test_evidence_repository_must_match_task_and_checkpoint_repository(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(repository="someone-else/football-prediction-app")
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertFalse(result.repair_task_ids)
+        self.assertEqual(len(store.snapshot.tasks), 1)
+
     def test_ancestor_is_not_completed_when_its_pr_base_checkpoint_differs(self):
         original = waiting_task()
         other_base = "e" * 40
