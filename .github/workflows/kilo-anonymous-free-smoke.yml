@@ -1,0 +1,70 @@
+name: Kilo Anonymous Free-Model Smoke Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kilo-anonymous-free-model-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke-test:
+    name: Verify one anonymous Kilo free-model request
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Send synthetic non-sensitive prompt to pinned free model
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError, URLError
+
+          endpoint = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
+          model = "recursive/flint-v1.1:free"
+          payload = {
+              "model": model,
+              "messages": [{
+                  "role": "user",
+                  "content": "This is a synthetic provider smoke test. Reply with exactly OPENFOOTY_KILO_FREE_SMOKE_OK and nothing else."
+              }],
+              "max_tokens": 32,
+              "temperature": 0
+          }
+          request = Request(
+              endpoint,
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json", "Accept": "application/json"},
+              method="POST",
+          )
+          try:
+              with urlopen(request, timeout=45) as response:
+                  result = json.loads(response.read().decode("utf-8"))
+          except HTTPError as exc:
+              # Do not print provider response bodies or request details.
+              print(f"Kilo smoke test failed with HTTP {exc.code}; no retry was attempted.")
+              raise SystemExit(1)
+          except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError):
+              print("Kilo smoke test failed due to transport or invalid JSON; no retry was attempted.")
+              raise SystemExit(1)
+
+          try:
+              actual_model = result.get("model")
+              text = result["choices"][0]["message"]["content"]
+          except (AttributeError, KeyError, IndexError, TypeError):
+              print("Kilo smoke test failed: response shape was not a chat completion.")
+              raise SystemExit(1)
+
+          if not isinstance(text, str) or text.strip() != "OPENFOOTY_KILO_FREE_SMOKE_OK":
+              print("Kilo smoke test failed: synthetic response did not match the expected marker.")
+              raise SystemExit(1)
+
+          print(f"PASS: anonymous request succeeded for pinned model {model}.")
+          if actual_model and actual_model != model:
+              print("FAIL: gateway reported a different model than requested.")
+              raise SystemExit(1)
+          PY
