@@ -12,7 +12,7 @@ This harness targets the already authenticated OpenCode v2.5.1 binary and image 
 - The compatible provider defaults to API-key authentication. Because this loopback server intentionally accepts no credentials, `settings.apiKey: false` is required to suppress authentication headers and avoid a missing-credential failure.
 - A custom model declares tool support through its capabilities.
 - The read tool accepts a path, offset, and limit; the edit tool accepts a path, exact old text, replacement text, and optional replace-all.
-- System configuration at /etc/opencode/opencode.json has higher precedence than project and user configuration. System policy statements outrank project configuration. Policies can deny tools, providers, MCP servers, plugins, skills, web search, integrations, and remote pairing.
+- The acceptance harness supplies trusted configuration through the documented XDG global configuration path. With `XDG_CONFIG_HOME=/tmp`, OpenCode reads `/tmp/opencode/opencode.json`. This avoids relying on project discovery in the synthetic workspace, which intentionally has no Git repository. Policies can deny tools, providers, MCP servers, plugins, skills, web search, integrations, and remote pairing.
 
 Pinned references:
 - https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/cli/commands.mdx
@@ -36,7 +36,7 @@ OpenCode runs inside a disposable container with:
 - Network disabled; the mock HTTP server binds only to 127.0.0.1 inside the same network namespace.
 - Read-only container root, non-root UID/GID 65532, dropped capabilities, no-new-privileges, bounded PIDs/CPU/memory, and a bounded writable temporary filesystem.
 - Exactly one writable project mount: the synthetic task workspace.
-- A read-only system configuration mount with provider/tool/MCP/plugin/skill/web/integration/pairing restrictions. The only permitted provider is the loopback mock. Only read and edit are permitted, and only under /workspace.
+- A read-only configuration-directory mount at `/tmp/opencode` (the XDG global config path) with provider/tool/MCP/plugin/skill/web/integration/pairing restrictions. The only permitted provider is the loopback mock. Only read and edit are permitted, and only under /workspace.
 - A sanitized child environment containing no GitHub or provider credentials. A synthetic canary is included solely to detect accidental environment disclosure.
 - No host home, SSH files, Docker socket, repository checkout, secrets, task ledger, publisher, merger, or GitHub credentials mounted into the container.
 
