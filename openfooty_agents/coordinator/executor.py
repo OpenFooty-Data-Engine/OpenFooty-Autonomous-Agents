@@ -29,7 +29,7 @@ from openfooty_agents.coordinator.review import (
 )
 from openfooty_agents.coordinator.runtime import run_cycle
 from openfooty_agents.coordinator.runtime_policy import (
-    RuntimeConfigurationError, load_runtime_policy, require_sandbox_only_policy,
+    RuntimeConfigurationError, _execution_profile, load_runtime_policy,
 )
 from openfooty_agents.coordinator.ledger import mutate_snapshot, recover_expired_claims
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, select_ready_tasks
@@ -464,11 +464,7 @@ class ProductionExecutor:
             allowed_paths = tuple(dict.fromkeys(
                 path for item in task.work_items for path in item.paths
             ))
-            profile = {
-                APP_PROFILE.repository: APP_PROFILE,
-                ENGINE_PROFILE.repository: ENGINE_PROFILE,
-                SANDBOX_PROFILE.repository: SANDBOX_PROFILE,
-            }.get(task.repository)
+            profile = _execution_profile(task.repository, repository_policy)
             if (
                 profile is None or not allowed_paths or len(allowed_paths) > MAX_TARGETS
                 or not all(safe_relative(path, profile) for path in allowed_paths)

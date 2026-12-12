@@ -18,6 +18,10 @@ jobs:
     if: ${{ vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED == 'true' && vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    env:
+      # The queue precheck must see the same policy as the cycle so it can
+      # detect work for every owner-selected execution target.
+      OPENFOOTY_RUNTIME_POLICY_JSON: ${{ secrets.OPENFOOTY_RUNTIME_POLICY_JSON || vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
     strategy:
       fail-fast: false
       max-parallel: 2
