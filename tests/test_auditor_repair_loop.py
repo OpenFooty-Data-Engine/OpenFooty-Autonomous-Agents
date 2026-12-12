@@ -606,3 +606,56 @@ class BlockedReviewSettlementTests(unittest.TestCase):
 
         self.assertEqual(result.completed_task_ids, ())
         self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
+
+
+class StaleCheckpointSettlementTests(unittest.TestCase):
+    """A checkpoint that cannot be proven must not stay blocked forever."""
+
+    def store(self):
+        return MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+    def reconcile(self, store, state):
+        from openfooty_agents.coordinator.completion import StaleReviewCheckpointError
+
+        class Reader:
+            def read(self, **kwargs):
+                raise StaleReviewCheckpointError("PR head is not ahead of the exact tested base commit")
+
+            def merge_state(self, **kwargs):
+                if state is None:
+                    raise RuntimeError("github unavailable")
+                return state
+
+        return reconcile_review_once(store, Reader())
+
+    def record(self, store):
+        return next(item for item in store.snapshot.tasks if item.task_id == "task-original")
+
+    def test_merged_pull_request_ends_the_record_instead_of_blocking_it(self):
+        store = self.store()
+        result = self.reconcile(store, "merged")
+        record = self.record(store)
+        self.assertEqual(record.status, TaskStatus.FAILED)
+        self.assertEqual(
+            record.last_error,
+            "Merged pull request does not descend from the tested base; completion could not be verified",
+        )
+        self.assertEqual(result.failed_task_ids, ("task-original",))
+        self.assertEqual(result.blocked_task_ids, ())
+
+    def test_open_pull_request_stays_blocked_because_a_human_can_still_act(self):
+        store = self.store()
+        result = self.reconcile(store, "open")
+        self.assertEqual(self.record(store).status, TaskStatus.BLOCKED)
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertEqual(result.failed_task_ids, ())
+
+    def test_closed_unmerged_pull_request_stays_blocked(self):
+        store = self.store()
+        self.reconcile(store, "closed")
+        self.assertEqual(self.record(store).status, TaskStatus.BLOCKED)
+
+    def test_unreadable_state_never_settles_the_record(self):
+        store = self.store()
+        self.reconcile(store, None)
+        self.assertEqual(self.record(store).status, TaskStatus.BLOCKED)

@@ -103,6 +103,28 @@ class GitHubCompletionEvidenceReader:
                 return results
         raise CompletionReadError(f"{label.capitalize()} evidence exceeds the bounded pagination limit")
 
+    def merge_state(self, *, repository: str, pull_request: int) -> str:
+        """Report "merged", "closed" or "open" without reading completion evidence.
+
+        Reconciliation needs one fact when a checkpoint can no longer be proven:
+        whether the pull request is already merged. That decides between a
+        terminal record and one a human can still act on.
+        """
+        if repository not in ALLOWED_REPOSITORIES:
+            raise ValueError("Repository is outside the approved project scope")
+        if isinstance(pull_request, bool) or not isinstance(pull_request, int) or pull_request < 1:
+            raise ValueError("Pull request number must be positive")
+        owner, name = repository.split("/", 1)
+        pr = self._request(f"/repos/{quote(owner)}/{quote(name)}/pulls/{pull_request}")
+        if not isinstance(pr, dict):
+            raise CompletionReadError("GitHub returned a malformed pull request response")
+        state = pr.get("state")
+        if state == "closed":
+            return "merged" if pr.get("merged") is True else "closed"
+        if state == "open":
+            return "open"
+        raise CompletionReadError("GitHub pull request response omitted a known state")
+
     def read(
         self,
         *,

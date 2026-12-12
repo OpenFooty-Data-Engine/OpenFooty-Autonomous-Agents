@@ -198,3 +198,20 @@ class GitHubCompletionEvidenceRepairTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MergeStateTests(unittest.TestCase):
+    def reader(self, payload):
+        reader = GitHubCompletionEvidenceReader("read-only-token")
+        with patch.object(reader, "_request", return_value=payload):
+            return reader.merge_state(repository=REPOSITORY, pull_request=42)
+
+    def test_reports_each_lifecycle_state(self):
+        self.assertEqual(self.reader({"state": "open", "merged": False}), "open")
+        self.assertEqual(self.reader({"state": "closed", "merged": True}), "merged")
+        self.assertEqual(self.reader({"state": "closed", "merged": False}), "closed")
+
+    def test_unknown_state_is_an_error_not_a_guess(self):
+        from openfooty_agents.integrations.github_completion import CompletionReadError
+        with self.assertRaises(CompletionReadError):
+            self.reader({"merged": False})
