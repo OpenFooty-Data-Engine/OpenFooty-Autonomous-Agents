@@ -118,6 +118,61 @@ def decode_review_checkpoint(raw: str) -> ReviewCheckpoint:
         raise ValueError("Stored review checkpoint is invalid") from None
 
 
+def _merged_head_is_trusted(evidence, checkpoint: ReviewCheckpoint) -> bool:
+    """Prove a merged head carries the exact-head approval the gate would demand."""
+    if getattr(evidence, "repository", None) != checkpoint.repository:
+        return False
+    if getattr(evidence, "pull_request", None) != checkpoint.pull_request:
+        return False
+    if getattr(evidence, "tested_base_sha", None) != checkpoint.tested_base_sha:
+        return False
+    if getattr(evidence, "is_draft", True):
+        return False
+    head = getattr(evidence, "pr_head_sha", None)
+    if not isinstance(head, str) or not _SHA.fullmatch(head):
+        return False
+    required = getattr(evidence, "required_checks", None)
+    if not isinstance(required, tuple) or set(required) != set(checkpoint.required_checks):
+        return False
+    runs = getattr(evidence, "check_runs", ()) or ()
+    for name in checkpoint.required_checks:
+        matching = [run for run in runs if getattr(run, "name", "") == name]
+        if not matching:
+            return False
+        if any(
+            getattr(run, "head_sha", "") != head
+            or getattr(run, "status", "") != "completed"
+            or getattr(run, "conclusion", "") != "success"
+            for run in matching
+        ):
+            return False
+    review = getattr(evidence, "independent_review", None)
+    if getattr(review, "decision", "") != "approved":
+        return False
+    if getattr(review, "reviewed_sha", None) != head:
+        return False
+    if getattr(review, "reviewer_role", "") != "auditor":
+        return False
+    if getattr(review, "reviewer_id", None) not in checkpoint.auditor_logins:
+        return False
+    return True
+
+
+def repair_is_moot(task: Task, tasks: dict[str, Task]) -> bool:
+    """A repair whose lineage already completed has nothing left to repair."""
+    seen = {task.task_id}
+    parent = task.repair_of
+    while parent is not None:
+        if parent in seen or parent not in tasks:
+            return False
+        seen.add(parent)
+        ancestor = tasks[parent]
+        if ancestor.status is TaskStatus.COMPLETED:
+            return True
+        parent = ancestor.repair_of
+    return False
+
+
 def _evidence_matches_checkpoint(evidence, checkpoint: ReviewCheckpoint) -> bool:
     """Bind the returned packet to the exact checkpoint and trusted reviewer."""
     if getattr(evidence, "repository", None) != checkpoint.repository:
@@ -386,7 +441,28 @@ def reconcile_review_once(
                 changed = True
                 continue
 
-            if getattr(evidence, "published_tree_sha", None) != checkpoint.tested_tree_sha:
+            published_tree = getattr(evidence, "published_tree_sha", None)
+            merged_pr = (
+                getattr(evidence, "pr_state", "") == "closed"
+                and getattr(evidence, "merged", False) is True
+            )
+            if published_tree != checkpoint.tested_tree_sha and merged_pr and _merged_head_is_trusted(evidence, checkpoint):
+                # Repairs move the head after the checkpoint was recorded, so a
+                # merged PR legitimately publishes a different tree. Re-anchor the
+                # checkpoint on the approved merged head instead of blocking work
+                # that is already finished.
+                tasks[task.task_id] = replace(
+                    task, status=TaskStatus.COMPLETED, owner=None, last_error="",
+                    checkpoint=encode_review_checkpoint(
+                        replace(checkpoint, tested_tree_sha=published_tree),
+                    ),
+                )
+                if task.task_id in repairs:
+                    repairs.remove(task.task_id)
+                completed.append(task.task_id)
+                changed = True
+                continue
+            if published_tree != checkpoint.tested_tree_sha:
                 tasks[task.task_id] = replace(
                     task, status=TaskStatus.BLOCKED, owner=None,
                     last_error=(

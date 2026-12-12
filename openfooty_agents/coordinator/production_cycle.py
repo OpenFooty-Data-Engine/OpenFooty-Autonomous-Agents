@@ -39,6 +39,7 @@ from openfooty_agents.coordinator.runtime_policy import (
 )
 from openfooty_agents.coordinator.ledger import mutate_snapshot, recover_expired_claims
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, select_ready_tasks
+from openfooty_agents.coordinator.review import repair_is_moot
 from openfooty_agents.coordinator.worker import ExecutionOutcome
 from openfooty_agents.execution.isolated_worker import run_isolated_patch
 from openfooty_agents.integrations.github_completion import GitHubCompletionEvidenceReader
@@ -1238,10 +1239,12 @@ def main(argv: list[str] | None = None) -> int:
                 task.task_id for task in snapshot.tasks
                 if task.status is TaskStatus.COMPLETED
             }
+            tasks_by_id = {task.task_id: task for task in snapshot.tasks}
             repair_tasks = tuple(
                 task for task in snapshot.tasks
                 if task.repair_of is not None
                 and task.repository in targets
+                and not repair_is_moot(task, tasks_by_id)
             )
             ready = select_ready_tasks(
                 repair_tasks, completed_ids=completed, max_concurrent=1,
