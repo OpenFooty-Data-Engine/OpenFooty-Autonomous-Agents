@@ -89,3 +89,77 @@ class AgentMonitorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AlertSinkRetryTests(unittest.TestCase):
+    def _sink(self):
+        from openfooty_agents.coordinator.monitor import GitHubIssueAlertSink
+        return GitHubIssueAlertSink("token", write_interval_seconds=0)
+
+    def _http_error(self, code):
+        from io import BytesIO
+        from urllib.error import HTTPError
+        return HTTPError("https://api.github.com", code, "error", {}, BytesIO(b""))
+
+    def test_throttled_write_is_retried(self):
+        from unittest.mock import patch
+
+        responses = [self._http_error(403), self._http_error(429), None]
+        calls = []
+
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+            def read(self):
+                return b'{"number": 7}'
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(request)
+            outcome = responses[len(calls) - 1]
+            if outcome is not None:
+                raise outcome
+            return Response()
+
+        with patch("openfooty_agents.coordinator.monitor.urlopen", fake_urlopen), \
+                patch("openfooty_agents.coordinator.monitor.time.sleep"):
+            payload = self._sink()._request("GET", "/repos/o/r/issues")
+        self.assertEqual(payload, {"number": 7})
+        self.assertEqual(len(calls), 3)
+
+    def test_client_error_is_not_retried(self):
+        from unittest.mock import patch
+
+        calls = []
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(request)
+            raise self._http_error(422)
+
+        with patch("openfooty_agents.coordinator.monitor.urlopen", fake_urlopen), \
+                patch("openfooty_agents.coordinator.monitor.time.sleep"):
+            with self.assertRaises(Exception) as caught:
+                self._sink()._request("POST", "/repos/o/r/issues", {"title": "x"})
+        self.assertIn("422", str(caught.exception))
+        self.assertEqual(len(calls), 1)
+
+    def test_throttling_after_every_retry_surfaces_the_status(self):
+        from unittest.mock import patch
+
+        def fake_urlopen(request, timeout=None):
+            raise self._http_error(403)
+
+        with patch("openfooty_agents.coordinator.monitor.urlopen", fake_urlopen), \
+                patch("openfooty_agents.coordinator.monitor.time.sleep"):
+            with self.assertRaises(Exception) as caught:
+                self._sink()._request("GET", "/repos/o/r/issues")
+        self.assertIn("403", str(caught.exception))
+
+
+class CoordinatorMonitorWorkflowTests(unittest.TestCase):
+    def test_health_alerts_run_in_one_worker_only(self):
+        from pathlib import Path
+        workflow = Path(".github/workflows/coordinator-cycle.yml").read_text()
+        step = workflow.split("Publish task health alerts", 1)[1].split("run: python -m", 1)[0]
+        self.assertIn("matrix.worker_id == 1", step)

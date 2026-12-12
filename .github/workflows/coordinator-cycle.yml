@@ -103,7 +103,9 @@ jobs:
           path: state/provider-cooldowns-${{ matrix.worker_id }}.json
           key: provider-cooldowns-${{ matrix.worker_id }}-${{ github.run_id }}
       - name: Publish task health alerts even after a failed cycle
-        if: always()
+        # Alert reconciliation is global, not per worker: running it in both
+        # matrix jobs races duplicate creates and secondary rate limits.
+        if: always() && matrix.worker_id == 1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python -m openfooty_agents.coordinator.monitor
