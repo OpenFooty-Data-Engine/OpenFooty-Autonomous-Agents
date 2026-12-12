@@ -480,17 +480,36 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(openrouter.model, "openai/gpt-oss-20b:free")
         self.assertEqual(openrouter.base_url, "https://openrouter.ai/api/v1")
 
-        for provider, key, model in (
-            ("runcrate", "RUNCRATE_API_KEY", "zai-org/GLM-5.3-Flash"),
-            ("ai_sdk", "AI_GATEWAY_API_KEY", "openai/gpt-oss-120b"),
-        ):
-            cfg = load_provider_config(provider, {
-                key: "secret",
-                f"{provider.upper()}_ZERO_COST_CONFIRMED": "true",
-                f"{provider.upper()}_FREE_MODELS": model,
-            })
-            self.assertEqual(cfg.model, model)
-            self.assertEqual(cfg.base_url, DEFAULT_ENDPOINTS[provider])
+        runcrate = load_provider_config("runcrate", {
+            "RUNCRATE_API_KEY": "secret",
+            "RUNCRATE_ZERO_COST_CONFIRMED": "true",
+            "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash",
+        })
+        self.assertEqual(runcrate.model, "zai-org/GLM-5.3-Flash")
+        self.assertEqual(runcrate.base_url, DEFAULT_ENDPOINTS["runcrate"])
+
+        ai_sdk = load_provider_config("ai_sdk", {
+            "AI_SDK_BASE_URL": "http://127.0.0.1:4000/v1",
+            "AI_SDK_ZERO_COST_CONFIRMED": "true",
+            "AI_SDK_FREE_MODELS": "openai/gpt-oss-120b",
+        })
+        self.assertEqual(ai_sdk.model, "openai/gpt-oss-120b")
+        self.assertEqual(ai_sdk.base_url, "http://127.0.0.1:4000/v1")
+        self.assertEqual(ai_sdk.api_key, "")
+
+    def test_ai_sdk_is_keyless_and_sends_no_authorization_header(self):
+        with patch.dict(os.environ, {
+            "AI_SDK_BASE_URL": "http://127.0.0.1:4000/v1",
+            "AI_SDK_ZERO_COST_CONFIRMED": "true",
+            "AI_SDK_FREE_MODELS": "openai/gpt-oss-120b",
+        }, clear=True), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": "OK"}}]},
+        ) as post:
+            result = generate("ai_sdk", "Say OK")
+        self.assertEqual(result.text, "OK")
+        self.assertEqual(post.call_args.args[0], "http://127.0.0.1:4000/v1/chat/completions")
+        self.assertNotIn("Authorization", post.call_args.args[2])
 
     def test_free_gateway_call_boundary_rejects_a_paid_endpoint_override(self):
         with patch.dict(os.environ, {

@@ -304,8 +304,10 @@
       "status": "candidate_requires_free_model_allowlist_and_smoke_test"
     },
     "ai_sdk": {
-      "display_name": "AI SDK Gateway (Vercel AI Gateway)",
-      "secret_name": "AI_GATEWAY_API_KEY",
+      "display_name": "AI SDK (keyless client gateway)",
+      "secret_name": "",
+      "keyless": true,
+      "base_url_env": "AI_SDK_BASE_URL",
       "zero_cost_confirmation_env": "AI_SDK_ZERO_COST_CONFIRMED",
       "free_model_allowlist_env": "AI_SDK_FREE_MODELS",
       "free_tier_candidate": true,

@@ -31,7 +31,7 @@ Configure these in the autonomous-agent repository's **Settings → Secrets and 
 | `MODELSCOPE_API_KEY` | Free-tier gateway candidate; the selected model must also be listed in `MODELSCOPE_FREE_MODELS`. |
 | `OPENROUTER_API_KEY` | Free-tier gateway candidate; only model IDs ending in `:free` are accepted. |
 | `RUNCRATE_API_KEY` | Free-tier gateway candidate; stop at the weekly free allowance and never use workspace credit. |
-| `AI_GATEWAY_API_KEY` | AI SDK Gateway (Vercel) key; only models on the free-tier subset are accepted. |
+| `AI_SDK_BASE_URL` | Base URL of your own AI SDK-compatible gateway. The AI SDK entry is keyless and sends no Authorization header. |
 
 Never put credential values in issues, task descriptions, commits, runtime-policy JSON, logs, or chat.
 
@@ -69,7 +69,7 @@ The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksona
 - **ModelScope:** free-tier candidate with roughly 2,000 requests/day and per-model caps. The model must be on `MODELSCOPE_FREE_MODELS`.
 - **OpenRouter:** free-tier candidate limited to model IDs ending in `:free` (20 RPM, 50 requests/day). Never use the dynamic `openrouter/free` alias.
 - **Runcrate:** free-tier candidate with a weekly allowance that resets Monday. Do not continue on workspace credit after the free allowance is exhausted.
-- **AI SDK Gateway:** free-tier candidate limited to the free-tier model subset. Stop when the monthly credit is exhausted.
+- **AI SDK:** keyless client entry. Set `AI_SDK_BASE_URL` to your own gateway; the adapter sends no credentials and only uses models on `AI_SDK_FREE_MODELS`.
 - **Groq, Mistral, SiliconFlow, and Requesty:** not in the approved provider roster. **Direct Kimi and direct DeepSeek:** not in the approved provider roster.
 
 

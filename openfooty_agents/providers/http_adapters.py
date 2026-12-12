@@ -91,6 +91,8 @@ ENV = {
     "modelscope": ("MODELSCOPE_API_KEY", "MODELSCOPE_MODEL"),
     "openrouter": ("OPENROUTER_API_KEY", "OPENROUTER_MODEL"),
     "runcrate": ("RUNCRATE_API_KEY", "RUNCRATE_MODEL"),
+    # The AI SDK is a client library, not a keyed vendor: it uses the caller's
+    # gateway URL and sends no Authorization header unless a key is supplied.
     "ai_sdk": ("AI_GATEWAY_API_KEY", "AI_SDK_MODEL"),
 }
 # Direct Kimi/DeepSeek and unverified Z.ai routes are disabled under the $0 policy.
@@ -118,7 +120,7 @@ DATA_POLICY_CONFIRMATION_ENV = {
     "nvidia": "NVIDIA_FREE_DATA_POLICY_CONFIRMED",
 }
 # These providers use an anonymous or keyless route; no *_API_KEY is required.
-NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations"})
+NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations", "ai_sdk"})
 
 
 DEFAULT_ENDPOINTS = {
@@ -130,13 +132,20 @@ DEFAULT_ENDPOINTS = {
     "modelscope": "https://api-inference.modelscope.cn/v1",
     "openrouter": "https://openrouter.ai/api/v1",
     "runcrate": "https://api.runcrate.ai/v1",
-    "ai_sdk": "https://ai-gateway.vercel.sh/v1",
 }
 
 
 def _free_model_allowlist(name: str, values: Mapping[str, str]) -> tuple[str, ...]:
     raw = values.get(FREE_MODEL_ALLOWLIST_ENV.get(name, ""), "")
     return tuple(dict.fromkeys(item.strip() for item in raw.split(",") if item.strip()))
+
+
+def _pinned_base_url(name: str, values: Mapping[str, str]) -> str:
+    # Free vendor gateways are pinned in code. The keyless AI SDK entry is the
+    # exception: the caller supplies the gateway it runs locally.
+    if name == "ai_sdk":
+        return values.get("AI_SDK_BASE_URL", "").strip()
+    return DEFAULT_ENDPOINTS.get(name, "")
 
 
 def load_provider_config(provider: str, environ: Mapping[str, str] | None = None) -> ProviderConfig:
@@ -182,9 +191,12 @@ def load_provider_config(provider: str, environ: Mapping[str, str] | None = None
             raise ProviderError(name, FailureKind.CONFIGURATION)
         # Pin the documented endpoint so a free-tier key cannot be pointed at
         # a paid gateway through a *_BASE_URL override.
+        base_url = _pinned_base_url(name, values)
+        if not base_url:
+            raise ProviderError(name, FailureKind.CONFIGURATION)
         return ProviderConfig(
             name, key, model,
-            base_url=DEFAULT_ENDPOINTS[name],
+            base_url=base_url,
             zero_cost_confirmed=True,
         )
     if name == "cloudflare":
@@ -391,8 +403,8 @@ def generate(
             name in FREE_MODEL_ALLOWLIST_ENV
             and (
                 selected.model not in _free_model_allowlist(name, os.environ)
-                or selected.base_url != DEFAULT_ENDPOINTS[name]
-                or not selected.api_key.strip()
+                or selected.base_url != _pinned_base_url(name, os.environ)
+                or (name not in NO_KEY_REQUIRED_PROVIDERS and not selected.api_key.strip())
                 or (name == "openrouter" and not selected.model.endswith(":free"))
             )
         )
@@ -480,7 +492,10 @@ def generate(
             "messages": [{"role": "user", "content": prompt}],
             "max_tokens": max_tokens,
         }
-        headers = {"Authorization": f"Bearer {selected.api_key}"}
+        headers = (
+            {"Authorization": f"Bearer {selected.api_key}"}
+            if selected.api_key.strip() else {}
+        )
 
     try:
         response = _post(url, payload, headers, timeout_seconds)

@@ -35,7 +35,7 @@ PROVIDER_REQUIREMENTS = {
         "RUNCRATE_API_KEY", "RUNCRATE_FREE_MODELS", "RUNCRATE_ZERO_COST_CONFIRMED",
     ),
     "ai_sdk": (
-        "AI_GATEWAY_API_KEY", "AI_SDK_FREE_MODELS", "AI_SDK_ZERO_COST_CONFIRMED",
+        "AI_SDK_BASE_URL", "AI_SDK_FREE_MODELS", "AI_SDK_ZERO_COST_CONFIRMED",
     ),
 }
 FREE_MODEL_ALLOWLIST_ENV = {
@@ -51,7 +51,7 @@ FREE_MODEL_ENV = {
     "ai_sdk": "AI_SDK_MODEL",
 }
 # Providers whose route is keyless; never require a *_API_KEY for these.
-NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations"})
+NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations", "ai_sdk"})
 DISABLED_PROVIDERS = ("kimi_direct", "deepseek_direct", "zai")
 
 

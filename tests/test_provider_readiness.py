@@ -66,7 +66,7 @@ class ProviderReadinessTests(unittest.TestCase):
             "RUNCRATE_API_KEY": "secret",
             "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash",
             "RUNCRATE_ZERO_COST_CONFIRMED": "true",
-            "AI_GATEWAY_API_KEY": "secret",
+            "AI_SDK_BASE_URL": "http://127.0.0.1:4000/v1",
             "AI_SDK_FREE_MODELS": "openai/gpt-oss-120b",
             "AI_SDK_ZERO_COST_CONFIRMED": "true",
         }

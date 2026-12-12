@@ -11,7 +11,7 @@ The runtime contains stdlib HTTP adapters for the following provider APIs:
 | ModelScope | `MODELSCOPE_API_KEY`, `MODELSCOPE_FREE_MODELS`, `MODELSCOPE_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Free-tier candidate; the model must come from the allowlist |
 | OpenRouter | `OPENROUTER_API_KEY`, `OPENROUTER_FREE_MODELS`, `OPENROUTER_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Free-tier candidate; only model IDs ending in `:free` |
 | Runcrate | `RUNCRATE_API_KEY`, `RUNCRATE_FREE_MODELS`, `RUNCRATE_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Free-tier candidate; weekly free allowance, never workspace credit |
-| AI SDK Gateway | `AI_GATEWAY_API_KEY`, `AI_SDK_FREE_MODELS`, `AI_SDK_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Free-tier candidate; free-tier model subset only |
+| AI SDK | `AI_SDK_BASE_URL`, `AI_SDK_FREE_MODELS`, `AI_SDK_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Keyless client gateway; point it at your own AI SDK endpoint, no Authorization header |
 | Z.ai | Not configured | OpenAI-compatible chat completions | **Disabled: no verified $0 entitlement** |
 | Kimi direct API | `KIMI_API_KEY`, `KIMI_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
 | DeepSeek direct API | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
@@ -50,7 +50,7 @@ Published free allowances are small and change without notice:
 - OpenRouter: 20 requests/minute and 50 requests/day on the free pool.
 - Runcrate: a weekly allowance that resets on Monday; never continue on
   workspace credit after it is exhausted.
-- AI SDK Gateway: a free-tier monthly credit with per-model caps.
+- AI SDK: whatever quota your own gateway enforces; the adapter sends no credentials.
 
 These are candidate preferences, not proof that a particular model/account is
 currently free. Before a provider is enabled, verify its account entitlement,
