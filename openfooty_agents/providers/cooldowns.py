@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Mapping
@@ -36,6 +37,8 @@ class FileCooldownStore:
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(data, handle, sort_keys=True)
+                handle.flush()
+                os.fsync(handle.fileno())
             os.replace(name, self.path)
         finally:
             if os.path.exists(name):
@@ -59,6 +62,7 @@ class CooldownLedger:
         self.store = store if store is not None else default_cooldown_store()
         self._data: dict | None = None
         self._now = now or (lambda: datetime.now(timezone.utc))
+        self._lock = threading.RLock()
 
     def _load(self) -> dict:
         if self._data is None:
@@ -79,7 +83,8 @@ class CooldownLedger:
     def unavailable_until(
         self, provider: str, now: datetime | None = None,
     ) -> datetime | None:
-        raw = self._load().get(provider)
+        with self._lock:
+            raw = self._load().get(provider)
         if not isinstance(raw, str):
             return None
         try:
@@ -98,19 +103,22 @@ class CooldownLedger:
             raise ValueError("now must be timezone-aware")
         bounded = min(MAX_COOLDOWN_SECONDS, max(1.0, float(seconds)))
         expiry = current + timedelta(seconds=bounded)
-        data = dict(self._load())
-        data[provider] = expiry.astimezone(timezone.utc).isoformat()
-        self._persist(data)
+        with self._lock:
+            data = dict(self._load())
+            data[provider] = expiry.astimezone(timezone.utc).isoformat()
+            self._persist(data)
         return expiry
 
     def clear(self, provider: str) -> None:
-        data = dict(self._load())
-        if data.pop(provider, None) is not None:
-            self._persist(data)
+        with self._lock:
+            data = dict(self._load())
+            if data.pop(provider, None) is not None:
+                self._persist(data)
 
     def snapshot(self) -> dict[str, str]:
-        return {
-            provider: expiry
-            for provider, expiry in self._load().items()
-            if isinstance(expiry, str)
-        }
+        with self._lock:
+            return {
+                provider: expiry
+                for provider, expiry in self._load().items()
+                if isinstance(expiry, str)
+            }

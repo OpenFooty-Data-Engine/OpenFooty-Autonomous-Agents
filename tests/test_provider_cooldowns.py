@@ -40,6 +40,20 @@ class CooldownLedgerTests(unittest.TestCase):
         expiry = self.ledger().defer("ai_sdk", 10**9)
         self.assertEqual(expiry, NOW + timedelta(seconds=MAX_COOLDOWN_SECONDS))
 
+    def test_concurrent_defers_keep_every_provider(self):
+        import threading
+
+        ledger = self.ledger()
+        threads = [
+            threading.Thread(target=ledger.defer, args=(f"provider-{index}", 60))
+            for index in range(10)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(len(ledger.snapshot()), 10)
+
     def test_store_failure_never_blocks_generation(self):
         class BrokenStore:
             def load(self):

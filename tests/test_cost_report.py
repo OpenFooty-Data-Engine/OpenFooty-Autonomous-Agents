@@ -30,6 +30,16 @@ class CostReportTests(unittest.TestCase):
         self.assertIn("gemini", report["ready_providers"])
         self.assertNotIn("secret-value", json.dumps(report))
 
+    def test_write_cost_report_includes_the_run_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            write_cost_report(
+                path, environ={}, run_summary={"cycles_run": 3, "task_outcome": "completed"},
+            )
+            report = json.loads(path.read_text())
+        self.assertEqual(report["run"]["cycles_run"], 3)
+        self.assertEqual(report["run"]["task_outcome"], "completed")
+
     def test_write_cost_report_creates_parent_directories(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "nested" / "report.json"
