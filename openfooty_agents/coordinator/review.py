@@ -46,6 +46,7 @@ class ReviewReconcileResult:
     pending_task_ids: tuple[str, ...]
     blocked_task_ids: tuple[str, ...]
     repair_task_ids: tuple[str, ...] = ()
+    failed_task_ids: tuple[str, ...] = ()
 
 
 class EvidenceReader(Protocol):
@@ -117,6 +118,17 @@ def decode_review_checkpoint(raw: str) -> ReviewCheckpoint:
         return checkpoint
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
         raise ValueError("Stored review checkpoint is invalid") from None
+
+
+def _merge_state_or_none(evidence_reader, checkpoint: ReviewCheckpoint) -> str | None:
+    """Read one lifecycle fact, never letting a read error change the decision."""
+    reader = getattr(evidence_reader, "merge_state", None)
+    if not callable(reader):
+        return None
+    try:
+        return reader(repository=checkpoint.repository, pull_request=checkpoint.pull_request)
+    except Exception:  # noqa: BLE001 - an unreadable state must not settle a record
+        return None
 
 
 def _settle_merged_checkpoint(task, checkpoint: ReviewCheckpoint, evidence):
@@ -399,7 +411,7 @@ def reconcile_review_once(
     selected_repositories = None if repositories is None else frozenset(repositories)
     def reconcile(snapshot: LedgerSnapshot):
         tasks = {task.task_id: task for task in snapshot.tasks}
-        completed, pending, blocked, repairs = [], [], [], []
+        completed, pending, blocked, repairs, failed = [], [], [], [], []
         changed = False
         for task in snapshot.tasks:
             if task.status is not TaskStatus.AWAITING_REVIEW:
@@ -432,14 +444,29 @@ def reconcile_review_once(
                     owner_logins=checkpoint.owner_logins,
                 )
             except StaleReviewCheckpointError:
-                tasks[task.task_id] = replace(
-                    task, status=TaskStatus.BLOCKED, owner=None,
-                    last_error=(
-                        "PR commit parent does not match the tested review checkpoint; "
-                        "operator reconciliation required"
-                    ),
-                )
-                blocked.append(task.task_id)
+                # A checkpoint that can no longer be proven is terminal once the
+                # pull request has merged: nothing in the repository is left to
+                # fix, and no later cycle can restore the missing descent proof.
+                # An open pull request is still actionable, so it stays blocked.
+                state = _merge_state_or_none(evidence_reader, checkpoint)
+                if state == "merged":
+                    tasks[task.task_id] = replace(
+                        task, status=TaskStatus.FAILED, owner=None,
+                        last_error=(
+                            "Merged pull request does not descend from the tested base; "
+                            "completion could not be verified"
+                        ),
+                    )
+                    failed.append(task.task_id)
+                else:
+                    tasks[task.task_id] = replace(
+                        task, status=TaskStatus.BLOCKED, owner=None,
+                        last_error=(
+                            "PR commit parent does not match the tested review checkpoint; "
+                            "operator reconciliation required"
+                        ),
+                    )
+                    blocked.append(task.task_id)
                 changed = True
                 continue
             except Exception:
@@ -648,6 +675,7 @@ def reconcile_review_once(
         if not changed:
             return snapshot, ReviewReconcileResult(
                 tuple(completed), tuple(pending), tuple(blocked), tuple(dict.fromkeys(repairs)),
+                tuple(failed),
             )
         original_ids = {item.task_id for item in snapshot.tasks}
         updated = LedgerSnapshot(
@@ -656,7 +684,7 @@ def reconcile_review_once(
             snapshot.claims,
         )
         return updated, ReviewReconcileResult(
-            tuple(completed), tuple(pending), tuple(blocked), tuple(repairs),
+            tuple(completed), tuple(pending), tuple(blocked), tuple(repairs), tuple(failed),
         )
 
     _, result, _ = mutate_snapshot(store, reconcile, max_attempts=8)

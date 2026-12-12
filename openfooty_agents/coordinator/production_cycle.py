@@ -1415,6 +1415,7 @@ def main(argv: list[str] | None = None) -> int:
                 "review_completed": list(result.review.completed_task_ids),
                 "review_pending": list(result.review.pending_task_ids),
                 "review_blocked": list(result.review.blocked_task_ids),
+                "review_failed": list(getattr(result.review, "failed_task_ids", ())),
                 "repair_tasks_queued": list(result.review.repair_task_ids),
                 "reconnaissance_task": result.reconnaissance.task_id,
                 "dispatch_status": result.dispatch.status,
