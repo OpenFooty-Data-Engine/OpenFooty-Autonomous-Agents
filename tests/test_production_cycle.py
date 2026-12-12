@@ -3,7 +3,11 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
+import threading
+import time
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from openfooty_agents.coordinator.github_merge_runtime import PublisherGitHubAPI
 from openfooty_agents.coordinator.production_cycle import (
@@ -2524,5 +2528,213 @@ class DispatchBoundPolicyTests(unittest.TestCase):
         for bound in (0, 4, True, "2", None):
             payload = policy()
             payload["max_dispatch_per_cycle"] = bound
+            with self.assertRaises(RuntimeConfigurationError):
+                load_runtime_policy(json.dumps(payload))
+
+
+class ParallelAuditTests(unittest.TestCase):
+    """Review-only runs may audit a bounded batch; merge runs stay sequential."""
+
+    def _candidates(self, count):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        tasks = []
+        for index in range(count):
+            checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+                repository=REPOSITORY, pull_request=100 + index, tested_base_sha="a" * 40,
+                tested_tree_sha="b" * 40, required_checks=("unit-tests",),
+                auditor_logins=("trusted-auditor",),
+            ))
+            tasks.append(SimpleNamespace(
+                task_id=f"task-{index}", status=TaskStatus.AWAITING_REVIEW, checkpoint=checkpoint,
+            ))
+        return SimpleNamespace(
+            load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=tuple(tasks))),
+        )
+
+    @staticmethod
+    def _registered(count):
+        return [
+            {"repository": REPOSITORY, "pull_request": 100 + index, "status": "already_registered"}
+            for index in range(count)
+        ]
+
+    def _run(self, count, bound, allow_merge):
+        from unittest.mock import patch
+
+        policy = SimpleNamespace(enabled=False, dry_run=True, auditor_logins=("trusted-auditor",))
+        review = {"status": "submitted", "decision": "approved", "head_sha": "d" * 40}
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"),
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates",
+                  return_value=self._registered(count)),
+            patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
+            patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval",
+                  return_value=False),
+            patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review",
+                  return_value=review) as audit,
+            patch("openfooty_agents.coordinator.production_cycle.execute_gate"),
+        ):
+            result = _run_guarded_merge_reconciliation(
+                self._candidates(count), ledger_token="central-ledger-token",
+                target_token="publisher-token", auditor_token="independent-auditor-token",
+                review_token="publisher-token", policy_path=Path("config/merge_policy.json"),
+                publisher_api=make_verified_publisher_api(), allow_merge=allow_merge,
+                max_parallel_audits=bound,
+            )
+        return result, audit
+
+    def test_review_only_batch_audits_every_candidate_once(self):
+        result, audit = self._run(3, bound=2, allow_merge=False)
+        audited = [item["task_id"] for item in result if item.get("task_id")]
+        self.assertEqual(sorted(audited), ["task-0", "task-1", "task-2"])
+        self.assertEqual(audit.call_count, 3)
+        self.assertTrue(all(
+            item["status"] == "review_submitted" for item in result if item.get("task_id")
+        ))
+        # Every candidate is audited once; ordering is proven separately because
+        # call start order is genuinely racy once two audits overlap.
+
+    def test_review_only_batch_really_overlaps_the_audits(self):
+        import threading
+        import time
+        from unittest.mock import patch
+
+        policy = SimpleNamespace(enabled=False, dry_run=True, auditor_logins=("trusted-auditor",))
+        state = {"now": 0, "peak": 0}
+        guard = threading.Lock()
+
+        def slow_audit(*args, **kwargs):
+            with guard:
+                state["now"] += 1
+                state["peak"] = max(state["peak"], state["now"])
+            time.sleep(0.05)
+            with guard:
+                state["now"] -= 1
+            return {"status": "submitted", "decision": "approved", "head_sha": "d" * 40}
+
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"),
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates",
+                  return_value=self._registered(3)),
+            patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
+            patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval",
+                  return_value=False),
+            patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review",
+                  side_effect=slow_audit),
+            patch("openfooty_agents.coordinator.production_cycle.execute_gate"),
+        ):
+            _run_guarded_merge_reconciliation(
+                self._candidates(3), ledger_token="central-ledger-token",
+                target_token="publisher-token", auditor_token="independent-auditor-token",
+                review_token="publisher-token", policy_path=Path("config/merge_policy.json"),
+                publisher_api=make_verified_publisher_api(), allow_merge=False,
+                max_parallel_audits=2,
+            )
+        self.assertEqual(state["peak"], 2, "two audits should overlap, never three")
+
+    def test_merge_reconciliation_ignores_the_audit_bound(self):
+        import threading
+        from unittest.mock import patch
+
+        policy = SimpleNamespace(enabled=True, dry_run=False, auditor_logins=("trusted-auditor",))
+        state = {"now": 0, "peak": 0}
+        guard = threading.Lock()
+
+        def gate(*args, **kwargs):
+            with guard:
+                state["now"] += 1
+                state["peak"] = max(state["peak"], state["now"])
+            time.sleep(0.03)
+            with guard:
+                state["now"] -= 1
+            return {"decision": {"decision": {"eligible": True}}, "merged": True}
+
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"),
+            patch("openfooty_agents.coordinator.production_cycle._register_external_review_candidates",
+                  return_value=self._registered(3)),
+            patch("openfooty_agents.coordinator.production_cycle.load_merge_policy", return_value=policy),
+            patch("openfooty_agents.coordinator.production_cycle._has_exact_head_auditor_approval",
+                  return_value=True),
+            patch("openfooty_agents.coordinator.production_cycle.audit_and_submit_review"),
+            patch("openfooty_agents.coordinator.production_cycle.execute_gate", side_effect=gate),
+        ):
+            _run_guarded_merge_reconciliation(
+                self._candidates(3), ledger_token="central-ledger-token",
+                target_token="target-token", auditor_token="independent-auditor-token",
+                review_token="publisher-token", policy_path=Path("config/merge_policy.json"),
+                publisher_api=make_verified_publisher_api(), allow_merge=True,
+                max_parallel_audits=3,
+            )
+        self.assertEqual(state["peak"], 1, "two merges must never be in flight together")
+
+    def test_audit_bound_outside_the_allowlist_is_rejected(self):
+        from unittest.mock import patch
+
+        for bound in (0, 4, True, "2"):
+            with (
+                patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"),
+                self.assertRaises(ValueError),
+            ):
+                _run_guarded_merge_reconciliation(
+                    self._candidates(1), ledger_token="central-ledger-token",
+                    target_token="publisher-token", auditor_token="independent-auditor-token",
+                    review_token="publisher-token", policy_path=Path("config/merge_policy.json"),
+                    publisher_api=make_verified_publisher_api(), allow_merge=False,
+                    max_parallel_audits=bound,
+                )
+
+
+class BoundedMapTests(unittest.TestCase):
+    """_map_bounded keeps input order and never exceeds the bound."""
+
+    def test_results_keep_input_order_even_when_later_items_finish_first(self):
+        from openfooty_agents.coordinator.production_cycle import _map_bounded
+
+        def slowest_first(item):
+            time.sleep(0.03 * (5 - item))
+            return item
+
+        self.assertEqual(list(_map_bounded(slowest_first, range(5), 3)), [0, 1, 2, 3, 4])
+
+    def test_at_most_bound_calls_run_at_once(self):
+        from openfooty_agents.coordinator.production_cycle import _map_bounded
+
+        state = {"now": 0, "peak": 0}
+        guard = threading.Lock()
+
+        def tracked(item):
+            with guard:
+                state["now"] += 1
+                state["peak"] = max(state["peak"], state["now"])
+            time.sleep(0.02)
+            with guard:
+                state["now"] -= 1
+            return item
+
+        self.assertEqual(list(_map_bounded(tracked, range(9), 3)), list(range(9)))
+        self.assertEqual(state["peak"], 3)
+
+    def test_a_bound_of_one_runs_serially(self):
+        from openfooty_agents.coordinator.production_cycle import _map_bounded
+
+        self.assertEqual(list(_map_bounded(lambda item: item * 2, range(4), 1)), [0, 2, 4, 6])
+
+
+class AuditBoundPolicyTests(unittest.TestCase):
+    def test_bound_defaults_to_one_and_accepts_a_bounded_raise(self):
+        parsed = load_runtime_policy(json.dumps(policy()))
+        self.assertEqual(parsed["max_parallel_audits"], 1)
+        payload = policy()
+        payload["max_parallel_audits"] = 2
+        self.assertEqual(load_runtime_policy(json.dumps(payload))["max_parallel_audits"], 2)
+
+    def test_bound_rejects_values_outside_the_allowlist(self):
+        for bound in (0, 4, True, "2", None):
+            payload = policy()
+            payload["max_parallel_audits"] = bound
             with self.assertRaises(RuntimeConfigurationError):
                 load_runtime_policy(json.dumps(payload))

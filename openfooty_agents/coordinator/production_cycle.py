@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import ast
 import base64
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 import json
@@ -724,6 +726,255 @@ def _safe_runtime_configuration_reason(exc: RuntimeConfigurationError) -> str:
     return "unclassified_runtime_configuration_error"
 
 
+def _parallel_audit_bound() -> int:
+    """Read the owner's audit bound, defaulting to one when no policy is supplied."""
+    raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
+    if not raw:
+        return 1
+    return load_runtime_policy(raw)["max_parallel_audits"]
+
+
+def _map_bounded(function, items, bound: int):
+    """Yield results in input order while keeping at most ``bound`` calls in flight."""
+    if bound <= 1:
+        for item in items:
+            yield function(item)
+        return
+    with ThreadPoolExecutor(max_workers=bound) as pool:
+        pending = deque()
+        for item in items:
+            pending.append(pool.submit(function, item))
+            if len(pending) >= bound:
+                yield pending.popleft().result()
+        while pending:
+            yield pending.popleft().result()
+
+
+def _reconcile_review_candidate(
+    task, *, allow_merge: bool, api, review_api, auditor_api,
+    expected_auditor: str, publisher_logins: tuple[str, ...],
+    policy_path, ledger_token: str | None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Reconcile one awaiting-review task; return its decisions and a stop flag."""
+    decisions: list[dict[str, Any]] = []
+    try:
+        checkpoint = decode_review_checkpoint(task.checkpoint)
+        policy = load_merge_policy(str(policy_path), checkpoint.repository)
+        execute = allow_merge and policy.enabled is True and policy.dry_run is False
+
+        # Ledger checkpoints can outlive their pull requests. Never ask for
+        # reviews or attempt a merge on a PR that GitHub has already closed:
+        # GitHub rejects reviewer requests on closed PRs with HTTP 403.
+        live_pr = review_api.get(
+            f"/repos/{checkpoint.repository.split('/', 1)[0]}/"
+            f"{checkpoint.repository.split('/', 1)[1]}/pulls/{checkpoint.pull_request}"
+        )
+        if live_pr.get("merged") is True:
+            decisions.append({
+                "task_id": task.task_id,
+                "repository": checkpoint.repository,
+                "pull_request": checkpoint.pull_request,
+                "status": "already_merged",
+                "merged": True,
+            })
+            return decisions, False
+        if live_pr.get("state") != "open":
+            decisions.append({
+                "task_id": task.task_id,
+                "repository": checkpoint.repository,
+                "pull_request": checkpoint.pull_request,
+                "status": "closed_without_merge",
+                "merged": False,
+                "reason": "pull_request_closed_without_merge",
+            })
+            return decisions, False
+
+        live_base_info = live_pr.get("base") or {}
+        if live_pr.get("draft") is True:
+            decisions.append({
+                "task_id": task.task_id,
+                "repository": checkpoint.repository,
+                "pull_request": checkpoint.pull_request,
+                "status": "draft_not_reviewable",
+                "merged": False,
+            })
+            return decisions, False
+        allowed_base_branches = getattr(policy, "allowed_base_branches", ("main",))
+        if live_base_info.get("ref") not in allowed_base_branches:
+            decisions.append({
+                "task_id": task.task_id,
+                "repository": checkpoint.repository,
+                "pull_request": checkpoint.pull_request,
+                "status": "waiting_for_allowed_base_branch",
+                "base_branch": str(live_base_info.get("ref", ""))[:120],
+                "merged": False,
+            })
+            return decisions, False
+        if live_base_info.get("ref") == "main":
+            live_main_sha = (
+                review_api.get(
+                    f"/repos/{checkpoint.repository.split('/', 1)[0]}/"
+                    f"{checkpoint.repository.split('/', 1)[1]}/branches/main"
+                ).get("commit") or {}
+            ).get("sha", "")
+            base_sha = live_base_info.get("sha", "")
+            head_sha = (live_pr.get("head") or {}).get("sha", "")
+            if (
+                isinstance(live_main_sha, str) and len(live_main_sha) == 40
+                and isinstance(base_sha, str) and len(base_sha) == 40
+                and isinstance(head_sha, str) and len(head_sha) == 40
+                and base_sha != live_main_sha
+            ):
+                superseded = _close_pr_when_changes_are_already_on_main(
+                    review_api,
+                    f"/repos/{checkpoint.repository.split('/', 1)[0]}/"
+                    f"{checkpoint.repository.split('/', 1)[1]}",
+                    checkpoint.pull_request,
+                    head_sha,
+                    base_sha,
+                    live_main_sha,
+                )
+                if superseded is not None:
+                    decisions.append({
+                        "task_id": task.task_id,
+                        "repository": checkpoint.repository,
+                        "pull_request": checkpoint.pull_request,
+                        **superseded,
+                    })
+                    return decisions, False
+
+        audit_result = None
+        if _has_exact_head_auditor_approval(
+            review_api, checkpoint.repository, checkpoint.pull_request, policy,
+            merge_api=review_api,
+            executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
+            publisher_logins=publisher_logins,
+        ):
+            audit_result = {"status": "existing_exact_head_approval_only", "decision": "approved"}
+        elif allow_merge:
+            # Merge reconciliation is deliberately read-only with respect to
+            # independent reviews. It must never launch a second model review:
+            # the review-only dispatcher owns that operation. Without a fresh
+            # exact-head approval, leave the PR pending for that dispatcher.
+            audit_result = {
+                "status": "waiting_for_exact_head_auditor_approval",
+                "decision": "pending",
+            }
+        elif auditor_api is not None:
+            # Review-only dispatch owns new independent reviews. It must run
+            # regardless of merge policy because this mode never merges.
+            audit_result = audit_and_submit_review(
+                review_api, auditor_api, checkpoint.repository, checkpoint.pull_request,
+                policy, expected_auditor_login=expected_auditor,
+                executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
+                publisher_logins=publisher_logins,
+            )
+        else:
+            audit_result = {"status": "auditor_credential_unavailable"}
+        if audit_result.get("status") == "auditor_credential_unavailable":
+            decisions.append({
+                "task_id": task.task_id, "repository": checkpoint.repository,
+                "pull_request": checkpoint.pull_request, "status": "blocked",
+                "reason": "auditor_credential_unavailable", "merged": False,
+                "autonomous_review": audit_result,
+            })
+            return decisions, False
+        if audit_result.get("decision") == "pending":
+            decisions.append({
+                "task_id": task.task_id, "repository": checkpoint.repository,
+                "pull_request": checkpoint.pull_request,
+                "status": "waiting_for_exact_head_auditor_approval",
+                "merged": False, "merge_attempted": False,
+                "autonomous_review": audit_result,
+            })
+            return decisions, False
+        if audit_result.get("decision") in {"changes_requested", "request_changes"}:
+            decisions.append({
+                "task_id": task.task_id,
+                "repository": checkpoint.repository,
+                "pull_request": checkpoint.pull_request,
+                "status": "changes_requested_waiting_for_repair",
+                "merged": False,
+                "autonomous_review": audit_result,
+            })
+            return decisions, False
+        if not allow_merge:
+            decisions.append({
+                "task_id": task.task_id, "repository": checkpoint.repository,
+                "pull_request": checkpoint.pull_request,
+                "status": "review_submitted" if audit_result.get("status") == "submitted" else "review_already_present",
+                "merged": False, "autonomous_review": audit_result,
+                "merge_attempted": False,
+            })
+            return decisions, False
+        result = execute_gate(
+            api, checkpoint.repository, checkpoint.pull_request, policy,
+            execute=execute, ledger_token=ledger_token,
+            evidence_api=review_api, review_api=review_api,
+        )
+        decision = result["decision"]["decision"]
+        decisions.append({
+            "task_id": task.task_id,
+            "repository": checkpoint.repository,
+            "pull_request": checkpoint.pull_request,
+            "eligible": bool(decision.get("eligible")),
+            "merged": bool(result.get("merged")),
+            "autonomous_review": audit_result,
+            "audit_id": str(decision.get("audit_id", "")),
+            "reasons": list(decision.get("reasons", ())),
+        })
+    except Exception as exc:  # noqa: BLE001 - never expose raw API/provider payloads
+        # Auditor and checkpoint validators use fixed machine-readable error
+        # codes. Preserve only that constrained form so credential/config
+        # failures can be repaired without leaking provider or API content.
+        detail = str(exc).strip()
+        if "rate_limited" in detail:
+            safe_code = "github_api_rate_limited"
+        elif detail == "publisher_rate_limit_fallback_unavailable":
+            safe_code = "publisher_rate_limit_fallback_unavailable"
+        else:
+            safe_code = (
+                detail if 1 <= len(detail) <= 80
+                and all(char.islower() or char.isdigit() or char == "_" for char in detail)
+                else ""
+            )
+        if _is_transient_auditor_failure(detail):
+            # A model outage is not an approval and cannot reach the merge
+            # gate. Record it as deferred, not a hard failure: the next
+            # scheduled reconciliation cycle will retry the still-open PR.
+            # Preserve only the auditor's allowlisted provider/category code
+            # so operators can distinguish a Gemini outage from Cloudflare
+            # without logging SDK messages, prompts, or credential material.
+            provider_failure_code = _safe_auditor_provider_failure_code(detail)
+            decisions.append({
+                "task_id": task.task_id,
+                "status": "deferred",
+                "reason": "auditor_provider_temporarily_unavailable",
+                "reason_code": "auditor_transient_retry_next_cycle",
+                **({"provider_failure_code": provider_failure_code}
+                   if provider_failure_code else {}),
+                "retry_on_next_cycle": True,
+                "merged": False,
+            })
+        else:
+            decisions.append({
+                "task_id": task.task_id,
+                "status": "blocked",
+                "reason": f"merge_gate_{type(exc).__name__}",
+                **({"reason_code": safe_code} if safe_code else {}),
+            })
+        # Once the shared request governor defers work, stop this cycle.
+        # Repeated attempts cannot succeed until the next cycle and only
+        # produce misleading per-PR failures.
+        if detail.startswith((
+            "github_api_request_budget_",
+            "github_api_identity_request_budget_",
+        )):
+            return decisions, True
+
+    return decisions, False
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -736,8 +987,15 @@ def _run_guarded_merge_reconciliation(
     publisher_api: PublisherGitHubAPI | None = None,
     allow_merge: bool = True,
     governor: GitHubRequestGovernor | None = None,
+    max_parallel_audits: int = 1,
 ) -> list[dict[str, Any]]:
     """Audit exact PR heads; merge only when explicitly enabled by the caller."""
+    if (
+        isinstance(max_parallel_audits, bool)
+        or not isinstance(max_parallel_audits, int)
+        or not 1 <= max_parallel_audits <= 3
+    ):
+        raise ValueError("max_parallel_audits must be an integer between 1 and 3")
     if allow_merge and not target_token.strip():
         return [{"status": "skipped", "reason": "target_merge_credential_missing"}]
     if not review_token.strip() and publisher_api is None:
@@ -840,221 +1098,23 @@ def _run_guarded_merge_reconciliation(
         "jacksonader003-ship-it",
         "Cyber-Ghorst",
     )))
-    for task in candidates:
-        try:
-            checkpoint = decode_review_checkpoint(task.checkpoint)
-            policy = load_merge_policy(str(policy_path), checkpoint.repository)
-            execute = allow_merge and policy.enabled is True and policy.dry_run is False
+    def reconcile(task):
+        return _reconcile_review_candidate(
+            task, allow_merge=allow_merge, api=api, review_api=review_api,
+            auditor_api=auditor_api, expected_auditor=expected_auditor,
+            publisher_logins=publisher_logins, policy_path=policy_path,
+            ledger_token=ledger_token,
+        )
 
-            # Ledger checkpoints can outlive their pull requests. Never ask for
-            # reviews or attempt a merge on a PR that GitHub has already closed:
-            # GitHub rejects reviewer requests on closed PRs with HTTP 403.
-            live_pr = review_api.get(
-                f"/repos/{checkpoint.repository.split('/', 1)[0]}/"
-                f"{checkpoint.repository.split('/', 1)[1]}/pulls/{checkpoint.pull_request}"
-            )
-            if live_pr.get("merged") is True:
-                decisions.append({
-                    "task_id": task.task_id,
-                    "repository": checkpoint.repository,
-                    "pull_request": checkpoint.pull_request,
-                    "status": "already_merged",
-                    "merged": True,
-                })
-                continue
-            if live_pr.get("state") != "open":
-                decisions.append({
-                    "task_id": task.task_id,
-                    "repository": checkpoint.repository,
-                    "pull_request": checkpoint.pull_request,
-                    "status": "closed_without_merge",
-                    "merged": False,
-                    "reason": "pull_request_closed_without_merge",
-                })
-                continue
-
-            live_base_info = live_pr.get("base") or {}
-            if live_pr.get("draft") is True:
-                decisions.append({
-                    "task_id": task.task_id,
-                    "repository": checkpoint.repository,
-                    "pull_request": checkpoint.pull_request,
-                    "status": "draft_not_reviewable",
-                    "merged": False,
-                })
-                continue
-            allowed_base_branches = getattr(policy, "allowed_base_branches", ("main",))
-            if live_base_info.get("ref") not in allowed_base_branches:
-                decisions.append({
-                    "task_id": task.task_id,
-                    "repository": checkpoint.repository,
-                    "pull_request": checkpoint.pull_request,
-                    "status": "waiting_for_allowed_base_branch",
-                    "base_branch": str(live_base_info.get("ref", ""))[:120],
-                    "merged": False,
-                })
-                continue
-            if live_base_info.get("ref") == "main":
-                live_main_sha = (
-                    review_api.get(
-                        f"/repos/{checkpoint.repository.split('/', 1)[0]}/"
-                        f"{checkpoint.repository.split('/', 1)[1]}/branches/main"
-                    ).get("commit") or {}
-                ).get("sha", "")
-                base_sha = live_base_info.get("sha", "")
-                head_sha = (live_pr.get("head") or {}).get("sha", "")
-                if (
-                    isinstance(live_main_sha, str) and len(live_main_sha) == 40
-                    and isinstance(base_sha, str) and len(base_sha) == 40
-                    and isinstance(head_sha, str) and len(head_sha) == 40
-                    and base_sha != live_main_sha
-                ):
-                    superseded = _close_pr_when_changes_are_already_on_main(
-                        review_api,
-                        f"/repos/{checkpoint.repository.split('/', 1)[0]}/"
-                        f"{checkpoint.repository.split('/', 1)[1]}",
-                        checkpoint.pull_request,
-                        head_sha,
-                        base_sha,
-                        live_main_sha,
-                    )
-                    if superseded is not None:
-                        decisions.append({
-                            "task_id": task.task_id,
-                            "repository": checkpoint.repository,
-                            "pull_request": checkpoint.pull_request,
-                            **superseded,
-                        })
-                        continue
-
-            audit_result = None
-            if _has_exact_head_auditor_approval(
-                review_api, checkpoint.repository, checkpoint.pull_request, policy,
-                merge_api=review_api,
-                executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
-                publisher_logins=publisher_logins,
-            ):
-                audit_result = {"status": "existing_exact_head_approval_only", "decision": "approved"}
-            elif allow_merge:
-                # Merge reconciliation is deliberately read-only with respect to
-                # independent reviews. It must never launch a second model review:
-                # the review-only dispatcher owns that operation. Without a fresh
-                # exact-head approval, leave the PR pending for that dispatcher.
-                audit_result = {
-                    "status": "waiting_for_exact_head_auditor_approval",
-                    "decision": "pending",
-                }
-            elif auditor_api is not None:
-                # Review-only dispatch owns new independent reviews. It must run
-                # regardless of merge policy because this mode never merges.
-                audit_result = audit_and_submit_review(
-                    review_api, auditor_api, checkpoint.repository, checkpoint.pull_request,
-                    policy, expected_auditor_login=expected_auditor,
-                    executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
-                    publisher_logins=publisher_logins,
-                )
-            else:
-                audit_result = {"status": "auditor_credential_unavailable"}
-            if audit_result.get("status") == "auditor_credential_unavailable":
-                decisions.append({
-                    "task_id": task.task_id, "repository": checkpoint.repository,
-                    "pull_request": checkpoint.pull_request, "status": "blocked",
-                    "reason": "auditor_credential_unavailable", "merged": False,
-                    "autonomous_review": audit_result,
-                })
-                continue
-            if audit_result.get("decision") == "pending":
-                decisions.append({
-                    "task_id": task.task_id, "repository": checkpoint.repository,
-                    "pull_request": checkpoint.pull_request,
-                    "status": "waiting_for_exact_head_auditor_approval",
-                    "merged": False, "merge_attempted": False,
-                    "autonomous_review": audit_result,
-                })
-                continue
-            if audit_result.get("decision") in {"changes_requested", "request_changes"}:
-                decisions.append({
-                    "task_id": task.task_id,
-                    "repository": checkpoint.repository,
-                    "pull_request": checkpoint.pull_request,
-                    "status": "changes_requested_waiting_for_repair",
-                    "merged": False,
-                    "autonomous_review": audit_result,
-                })
-                continue
-            if not allow_merge:
-                decisions.append({
-                    "task_id": task.task_id, "repository": checkpoint.repository,
-                    "pull_request": checkpoint.pull_request,
-                    "status": "review_submitted" if audit_result.get("status") == "submitted" else "review_already_present",
-                    "merged": False, "autonomous_review": audit_result,
-                    "merge_attempted": False,
-                })
-                continue
-            result = execute_gate(
-                api, checkpoint.repository, checkpoint.pull_request, policy,
-                execute=execute, ledger_token=ledger_token,
-                evidence_api=review_api, review_api=review_api,
-            )
-            decision = result["decision"]["decision"]
-            decisions.append({
-                "task_id": task.task_id,
-                "repository": checkpoint.repository,
-                "pull_request": checkpoint.pull_request,
-                "eligible": bool(decision.get("eligible")),
-                "merged": bool(result.get("merged")),
-                "autonomous_review": audit_result,
-                "audit_id": str(decision.get("audit_id", "")),
-                "reasons": list(decision.get("reasons", ())),
-            })
-        except Exception as exc:  # noqa: BLE001 - never expose raw API/provider payloads
-            # Auditor and checkpoint validators use fixed machine-readable error
-            # codes. Preserve only that constrained form so credential/config
-            # failures can be repaired without leaking provider or API content.
-            detail = str(exc).strip()
-            if "rate_limited" in detail:
-                safe_code = "github_api_rate_limited"
-            elif detail == "publisher_rate_limit_fallback_unavailable":
-                safe_code = "publisher_rate_limit_fallback_unavailable"
-            else:
-                safe_code = (
-                    detail if 1 <= len(detail) <= 80
-                    and all(char.islower() or char.isdigit() or char == "_" for char in detail)
-                    else ""
-                )
-            if _is_transient_auditor_failure(detail):
-                # A model outage is not an approval and cannot reach the merge
-                # gate. Record it as deferred, not a hard failure: the next
-                # scheduled reconciliation cycle will retry the still-open PR.
-                # Preserve only the auditor's allowlisted provider/category code
-                # so operators can distinguish a Gemini outage from Cloudflare
-                # without logging SDK messages, prompts, or credential material.
-                provider_failure_code = _safe_auditor_provider_failure_code(detail)
-                decisions.append({
-                    "task_id": task.task_id,
-                    "status": "deferred",
-                    "reason": "auditor_provider_temporarily_unavailable",
-                    "reason_code": "auditor_transient_retry_next_cycle",
-                    **({"provider_failure_code": provider_failure_code}
-                       if provider_failure_code else {}),
-                    "retry_on_next_cycle": True,
-                    "merged": False,
-                })
-            else:
-                decisions.append({
-                    "task_id": task.task_id,
-                    "status": "blocked",
-                    "reason": f"merge_gate_{type(exc).__name__}",
-                    **({"reason_code": safe_code} if safe_code else {}),
-                })
-            # Once the shared request governor defers work, stop this cycle.
-            # Repeated attempts cannot succeed until the next cycle and only
-            # produce misleading per-PR failures.
-            if detail.startswith((
-                "github_api_request_budget_",
-                "github_api_identity_request_budget_",
-            )):
-                break
+    # Each independent review is a separate model call against a separate
+    # pull request, so a review-only run may audit a small batch at once.
+    # Merge reconciliation stays strictly sequential: two merges in flight
+    # would race on the same base branch.
+    bound = max_parallel_audits if not allow_merge else 1
+    for batch, stop in _map_bounded(reconcile, candidates, bound):
+        decisions.extend(batch)
+        if stop:
+            break
     decisions.append({
         "status": "github_cooldown_state",
         "load": cooldown_state_load,
@@ -1117,6 +1177,7 @@ def main(argv: list[str] | None = None) -> int:
                 secondary_review_token=secondary_publisher_token, publisher_api=publisher_api,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
                 allow_merge=not review_only,
+                max_parallel_audits=_parallel_audit_bound(),
             )
             # A review-only run cannot execute repairs. Repair-side states are
             # the repair lane's business; failing on them turned every pending

@@ -10,9 +10,20 @@ from __future__ import annotations
 from collections import OrderedDict
 from email.utils import parsedate_to_datetime
 from datetime import timezone
+from functools import wraps
 import math
+import threading
 import time
 from typing import Any
+
+
+def _synchronized(method):
+    """Serialise access to shared governor state across concurrent audit threads."""
+    @wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
 
 
 class GitHubRequestGovernor:
@@ -39,6 +50,9 @@ class GitHubRequestGovernor:
             raise ValueError("max_cache_entries must be a positive integer")
         self.max_requests = max_requests
         self.max_cache_entries = max_cache_entries
+        # Re-entrant because snapshot() and record_rate_limit() call other
+        # governed methods while already holding the lock.
+        self._lock = threading.RLock()
         self._clock = clock
         self._requests = 0
         self._cache: OrderedDict[tuple[str, str], tuple[Any, dict[str, str]]] = OrderedDict()
@@ -73,6 +87,7 @@ class GitHubRequestGovernor:
         self._identity_headers: dict[str, dict[str, str | int]] = {}
         self._publisher_failovers: list[dict[str, str]] = []
 
+    @_synchronized
     def lookup(self, identity: str, url: str, *, fresh: bool = False):
         if fresh:
             return False, None
@@ -105,6 +120,7 @@ class GitHubRequestGovernor:
             return 0
         return max(0, self._identity_reserves.get(role, 0) - self._role_requests.get(role, 0))
 
+    @_synchronized
     def reserve(self, identity: str) -> None:
         now = self._clock()
         deadline = self._cooldowns.get(identity, 0.0)
@@ -135,6 +151,7 @@ class GitHubRequestGovernor:
         self._identity_requests[identity] = self._identity_requests.get(identity, 0) + 1
         self._role_requests[role] = self._role_requests.get(role, 0) + 1
 
+    @_synchronized
     def observe_headers(self, identity: str, headers: Any) -> None:
         """Retain only safe rate-limit metadata, never response content or credentials."""
         if not isinstance(identity, str) or not identity.strip() or headers is None:
@@ -159,6 +176,7 @@ class GitHubRequestGovernor:
             current = self._identity_headers.setdefault(identity, {})
             current.update(observed)
 
+    @_synchronized
     def record_fallback(self, primary_identity: str, secondary_identity: str) -> None:
         self._metrics["publisher_fallbacks"] += 1
         self._publisher_failovers.append({
@@ -166,6 +184,7 @@ class GitHubRequestGovernor:
             "secondary": secondary_identity,
         })
 
+    @_synchronized
     def store(self, identity: str, url: str, payload: Any, headers: Any) -> None:
         key = (identity, url)
         safe_headers = {
@@ -178,11 +197,13 @@ class GitHubRequestGovernor:
         while len(self._cache) > self.max_cache_entries:
             self._cache.popitem(last=False)
 
+    @_synchronized
     def invalidate(self) -> None:
         if self._cache:
             self._cache.clear()
             self._metrics["cache_invalidations"] += 1
 
+    @_synchronized
     def record_rate_limit(self, identity: str, headers: Any) -> float:
         """Record Retry-After/reset as an identity-local cooldown; never sleep."""
         self.observe_headers(identity, headers)
@@ -210,6 +231,7 @@ class GitHubRequestGovernor:
         self._metrics["rate_limit_events"] += 1
         return delay
 
+    @_synchronized
     def load_cooldowns(self, cooldowns: Any) -> None:
         """Restore future epoch deadlines from the private durable state file."""
         if not isinstance(cooldowns, dict):
@@ -226,6 +248,7 @@ class GitHubRequestGovernor:
                     self._cooldowns.get(identity.strip(), 0.0), bounded_deadline
                 )
 
+    @_synchronized
     def cooldown_snapshot(self) -> dict[str, float]:
         """Return only active, non-secret identity deadlines for persistence."""
         now = self._clock()
@@ -235,6 +258,7 @@ class GitHubRequestGovernor:
             if deadline > now
         }
 
+    @_synchronized
     def snapshot(self) -> dict[str, Any]:
         identities = {}
         all_identities = set(self._identity_requests) | set(self._identity_headers) | set(self._cooldowns)
