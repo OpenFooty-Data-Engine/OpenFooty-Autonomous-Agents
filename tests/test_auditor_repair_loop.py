@@ -852,6 +852,26 @@ class BlockedReviewRecheckTests(unittest.TestCase):
         self.assertEqual(requeued.status, TaskStatus.QUEUED)
         self.assertIn("closed without merge", requeued.last_error)
 
+    def test_an_open_pull_request_with_incomplete_checks_stays_blocked(self):
+        """The lifecycle gate runs before the check gate, so open PRs never fail."""
+        store = MemoryStore(LedgerSnapshot((blocked_task(),), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                raise AssertionError("an open pull request is not re-read")
+
+            def merge_state(self, **kwargs):
+                return "open"
+
+            def checks_incomplete(self, **kwargs):
+                return True
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertEqual(result.failed_task_ids, ())
+        self.assertEqual(store.saves, 0)
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
+
     def test_a_reader_without_merge_state_never_reopens_a_block(self):
         """Reopening needs a lifecycle reader; its absence is not an error."""
         store = MemoryStore(LedgerSnapshot((blocked_task(),), ()))
