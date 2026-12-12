@@ -1330,6 +1330,10 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(checkpoint.tested_base_sha, base)
         self.assertEqual(checkpoint.tested_tree_sha, tree)
         self.assertEqual(checkpoint.required_checks, ("sandbox-tests",))
+        self.assertEqual(
+            task.work_items[0].paths,
+            ("tests/test_agent_sandbox.py",),
+        )
 
     def test_external_pr_intake_identifies_forbidden_base_branch_update(self):
         from types import SimpleNamespace
