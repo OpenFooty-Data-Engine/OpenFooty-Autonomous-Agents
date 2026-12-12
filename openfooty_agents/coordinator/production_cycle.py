@@ -1306,13 +1306,14 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.TemporaryDirectory(prefix="openfooty-agent-recon-") as temp:
                 checkout = Path(temp) / "checkout"
                 scan_ref = task.repair_branch if task.repair_pull_request is not None else "main"
-                _git_checkout(task.repository, read_token, checkout, ref=scan_ref)
-                # A repair that already landed moves the branch head. Scanning
-                # the current head lets the executor turn the mismatch into a
-                # bounded transient outcome; raising here failed the whole
-                # repair cycle and wedged the queue.
+                scanned_sha = _git_checkout(task.repository, read_token, checkout, ref=scan_ref)
                 report = scan_repository(checkout)
-                reconnaissance_reports[task.task_id] = report
+                # A repair that already landed moves the branch head. The
+                # executor's own guard turns that mismatch into a bounded
+                # transient outcome, but a report scanned from the moved head
+                # must not be cached under a task that still names the old one.
+                if task.repair_pull_request is None or scanned_sha == task.repair_head_sha:
+                    reconnaissance_reports[task.task_id] = report
                 return report
         cycles = []
         for cycle_number in range(1, 6):
