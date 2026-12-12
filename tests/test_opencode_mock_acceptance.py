@@ -85,21 +85,21 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(result["error"]["message"], "request_sequence_invalid")
         self.assertEqual(len(state.phases), 3)
 
-    def test_system_config_registers_catalog_alias_and_limits_scope(self):
+    def test_system_config_registers_local_provider_and_limits_scope(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
-        self.assertEqual(config["model"], "opencode/openfooty-mock")
-        self.assertEqual(set(config["providers"]), {"opencode"})
-        provider = config["providers"]["opencode"]
-        self.assertNotIn("package", provider)
-        model = provider["models"]["openfooty-mock"]
-        self.assertEqual(model["modelID"], "big-pickle")
-        self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
-        self.assertEqual(model["body"]["model"], MODEL_ID)
-        self.assertNotIn("apiKey", model["settings"])
+        self.assertEqual(config["model"], "openfooty-local/mock-model")
+        self.assertEqual(set(config["providers"]), {"openfooty-local"})
+        provider = config["providers"]["openfooty-local"]
+        self.assertEqual(provider["package"], "@opencode/ai/providers/openai/chat")
+        self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        model = provider["models"]["mock-model"]
+        self.assertEqual(model["name"], "OpenFooty deterministic mock model")
+        self.assertEqual(model["capabilities"]["tools"], {"supported": True})
+        self.assertNotIn("apiKey", model.get("settings", {}))
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
-        self.assertIn(("provider.use", "opencode", "allow"), policies)
+        self.assertIn(("provider.use", "openfooty-local", "allow"), policies)
         self.assertIn(("tool.use", "*", "deny"), policies)
         self.assertIn(("tool.use", "read:/workspace/*", "allow"), policies)
         self.assertIn(("tool.use", "edit:/workspace/*", "allow"), policies)
@@ -217,7 +217,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertNotIn('dst=/workspace/opencode.json', harness)
         self.assertNotIn("project_config_path", harness)
         self.assertIn('report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"', harness)
-        self.assertIn('"run", "--standalone", "--model", "opencode/openfooty-mock"', harness)
+        self.assertIn('"run", "--standalone", "--model", "openfooty-local/mock-model"', harness)
+        self.assertIn('b\'"providerID": "openfooty-local"\'', harness)
+        self.assertIn('b\'"model": "mock-model"\'', harness)
         self.assertIn("completed = run(opencode_command, timeout=120, check=False)", harness)
         self.assertIn("registry_command =", harness)
         self.assertIn('"models", "--standalone"', harness)
