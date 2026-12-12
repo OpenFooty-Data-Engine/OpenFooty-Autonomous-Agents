@@ -22,22 +22,33 @@ separate Gemini Live API text endpoint so review work can continue.
 ## Independence disclosure
 
 Gemini Live is another API surface of Google, not an independent model
-provider. If it fills the Cloudflare lane, the high-risk review may contain
-two Google model passes. The submitted review explicitly labels the pass as
-`gemini_live` and includes a temporary degraded-independence notice. The
-structured result sets `independence_degraded=true`.
+provider. If it fills the Cloudflare lane, the high-risk review would contain
+two Google model passes.
 
-This temporary exception is a continuity measure, not a claim of two-provider
-independence. Exact-head binding, separate reviewer credentials, review
-identity checks, all-findings-must-pass behavior, CI gates, and guarded merge
-checks remain in force.
+That is not an independent review, so it fails closed by default: the audit
+raises `high_risk_independence_degraded`, no review is submitted, and the
+checkpoint is recorded as blocked. The PR keeps waiting for a genuine
+two-provider review instead of collecting an approval it did not earn.
+
+An owner who accepts the gap for a limited time may set
+`OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED=true` (repository variable
+or secret). The degraded review is then submitted with the `gemini_live` label,
+a temporary degraded-independence notice, and `independence_degraded=true` in
+the structured result.
+
+Either way, exact-head binding, separate reviewer credentials, review identity
+checks, all-findings-must-pass behavior, CI gates, and guarded merge checks
+remain in force.
 
 ## Reversal
 
 Set `GEMINI_LIVE_REVIEW_FALLBACK_ENABLED=false` to disable this fallback
 without changing provider code. The default is enabled while this temporary
-policy is in effect. Remove this exception once a reliable independent
-reviewer fallback is available.
+policy is in effect.
+
+Set `OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED=false` (or leave it
+unset) to refuse single-provider high-risk reviews. Remove both exceptions once
+a reliable independent reviewer fallback is available.
 
 
 ## Human-reviewed and manually merged pull requests

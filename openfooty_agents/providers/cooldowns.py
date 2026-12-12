@@ -10,6 +10,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Mapping
@@ -45,14 +46,112 @@ class FileCooldownStore:
                 os.unlink(name)
 
 
+LEDGER_COOLDOWN_PATH = "state/provider-cooldowns.json"
+
+
+def _validated_cooldowns(document) -> dict[str, str]:
+    """Return the expiry map of a versioned cooldown document, or raise."""
+    if not isinstance(document, dict):
+        raise ValueError("cooldown document is not an object")
+    if document and document.get("version") != 1:
+        raise ValueError("unsupported cooldown document schema")
+    cooldowns = document.get("cooldowns", {}) if document else {}
+    if not isinstance(cooldowns, dict):
+        raise ValueError("unsupported cooldown document schema")
+    validated = {}
+    for provider, expiry in cooldowns.items():
+        if (
+            not isinstance(provider, str) or not provider.strip()
+            or not isinstance(expiry, str)
+        ):
+            raise ValueError("unsupported cooldown document schema")
+        validated[provider.strip()] = expiry
+    return validated
+
+
+class LedgerCooldownStore:
+    """Provider cooldowns kept in the coordinator's durable private ledger.
+
+    The JSON file is carried by a per-worker Actions cache that is evicted and
+    never shared, so a cooling provider could be retried by the other worker or
+    after a cache miss. This document lives on the private ledger branch and is
+    written with blob-SHA compare-and-swap, so every worker sees one truth.
+    """
+
+    def __init__(self, store):
+        self.store = store
+
+    def load(self) -> dict:
+        document, _ = self.store.load_json_document()
+        return _validated_cooldowns(document)
+
+    def save(self, data: dict) -> None:
+        for _ in range(3):
+            document, blob_sha = self.store.load_json_document()
+            existing = _validated_cooldowns(document)
+            merged = dict(existing)
+            for provider, expiry in data.items():
+                if isinstance(expiry, str) and expiry > merged.get(provider, ""):
+                    merged[provider] = expiry
+            if merged == existing:
+                return
+            try:
+                self.store.save_json_document(
+                    {"version": 1, "cooldowns": merged, "updated_at": int(time.time())},
+                    blob_sha,
+                )
+                return
+            except Exception as exc:  # noqa: BLE001 - bounded CAS conflict recovery
+                if type(exc).__name__ != "LedgerConflictError" and "HTTP 422" not in str(exc):
+                    raise
+        raise RuntimeError("cooldown ledger remained contended")
+
+
+class CompositeCooldownStore:
+    """Read every store and write every store; the latest deadline wins."""
+
+    def __init__(self, *stores):
+        self.stores = tuple(store for store in stores if store is not None)
+
+    def load(self) -> dict:
+        merged: dict[str, str] = {}
+        for store in self.stores:
+            try:
+                data = store.load()
+            except Exception:  # noqa: BLE001 - a broken store must not block generation
+                continue
+            for provider, expiry in data.items():
+                if isinstance(expiry, str) and expiry > merged.get(provider, ""):
+                    merged[provider] = expiry
+        return merged
+
+    def save(self, data: dict) -> None:
+        for store in self.stores:
+            try:
+                store.save(data)
+            except Exception:  # noqa: BLE001 - one store failing must not drop the other
+                continue
+
+
 def default_cooldown_store(
     environ: Mapping[str, str] | None = None,
-) -> FileCooldownStore:
+):
     values = os.environ if environ is None else environ
-    return FileCooldownStore(
+    file_store = FileCooldownStore(
         values.get("OPENFOOTY_PROVIDER_COOLDOWN_PATH", "").strip()
         or DEFAULT_COOLDOWN_PATH
     )
+    if values.get("OPENFOOTY_PROVIDER_COOLDOWN_STORE", "").strip().casefold() not in {"github", "ledger"}:
+        return file_store
+    token = values.get("GITHUB_TOKEN", "").strip()
+    if not token:
+        return file_store
+    from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
+
+    ledger_store = LedgerCooldownStore(
+        GitHubContentsLedgerStore(token=token, path=LEDGER_COOLDOWN_PATH),
+    )
+    return CompositeCooldownStore(file_store, ledger_store)
 
 
 class CooldownLedger:

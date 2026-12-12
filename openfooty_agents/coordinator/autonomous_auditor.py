@@ -46,43 +46,72 @@ _REVIEW_SCHEMA = {
 }
 
 
+_FENCED_JSON = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
+_SEVERITIES = {"critical", "high", "medium", "low"}
+_DECISIONS = {"approve": "approve", "request_changes": "request_changes", "changes_requested": "request_changes"}
+
+
+def _unwrap_fenced_json(raw: str) -> str:
+    match = _FENCED_JSON.match(raw)
+    return match.group(1) if match else raw
+
+
+def _normalized_decision(value) -> str:
+    if not isinstance(value, str):
+        raise ValueError("auditor_model_invalid_decision")
+    decision = _DECISIONS.get(value.strip().casefold().replace("-", "_").replace(" ", "_"))
+    if decision is None:
+        raise ValueError("auditor_model_invalid_decision")
+    return decision
+
+
 def _parse_review(raw: str) -> dict:
+    """Parse a review, tolerating benign formatting but not unusable content.
+
+    Models wrap JSON in fences, write severities in capitals, quote line
+    numbers, and emit null instead of an empty list. None of that changes what
+    the review says, so none of it should be reported as an unavailable auditor.
+    A missing decision, a bad severity, or an unusable path still fails.
+    """
     try:
-        value = json.loads(raw)
+        value = json.loads(_unwrap_fenced_json(raw if isinstance(raw, str) else ""))
     except (TypeError, json.JSONDecodeError):
         raise ValueError("auditor_model_invalid_json") from None
-    # Extra top-level keys are benign model variation; missing required fields,
-    # a bad severity, or an unusable path are not.
     if not isinstance(value, dict) or not {"decision", "summary"}.issubset(value):
         raise ValueError("auditor_model_invalid_schema")
-    if value["decision"] not in {"approve", "request_changes"}:
-        raise ValueError("auditor_model_invalid_decision")
+    decision = _normalized_decision(value["decision"])
     if not isinstance(value["summary"], str) or not value["summary"].strip() or len(value["summary"]) > 2000:
         raise ValueError("auditor_model_invalid_summary")
     findings = value.get("findings", [])
+    if findings is None:
+        findings = []
     if not isinstance(findings, list) or len(findings) > 20:
         raise ValueError("auditor_model_invalid_findings")
     normalized = []
     for finding in findings:
         if not isinstance(finding, dict) or not {"severity", "path", "line", "detail"}.issubset(finding):
             raise ValueError("auditor_model_invalid_finding")
-        if finding["severity"] not in {"critical", "high", "medium", "low"}:
+        severity = finding["severity"]
+        severity = severity.strip().casefold() if isinstance(severity, str) else severity
+        if severity not in _SEVERITIES:
             raise ValueError("auditor_model_invalid_finding_severity")
         if not isinstance(finding["path"], str) or not finding["path"] or len(finding["path"]) > 300:
             raise ValueError("auditor_model_invalid_finding_path")
         line = finding["line"]
+        if isinstance(line, str) and line.strip().isdigit():
+            line = int(line.strip())
         if isinstance(line, bool) or not isinstance(line, int) or line < 1:
             raise ValueError("auditor_model_invalid_finding_line")
         if not isinstance(finding["detail"], str) or not finding["detail"].strip() or len(finding["detail"]) > 1200:
             raise ValueError("auditor_model_invalid_finding_detail")
         normalized.append({
-            "severity": finding["severity"], "path": finding["path"],
+            "severity": severity, "path": finding["path"],
             "line": line, "detail": finding["detail"].strip(),
         })
-    if value["decision"] == "request_changes" and not normalized:
+    if decision == "request_changes" and not normalized:
         raise ValueError("auditor_model_changes_requested_without_findings")
     # A model cannot approve while reporting a defect.
-    decision = "request_changes" if normalized else value["decision"]
+    decision = "request_changes" if normalized else decision
     return {"decision": decision, "summary": value["summary"].strip(), "findings": normalized}
 
 
@@ -459,6 +488,13 @@ def _first_available_lane(prompt: str, providers: tuple[str, ...]) -> tuple[str,
     raise ValueError("auditor_model_unavailable_" + failure_code)
 
 
+def _degraded_independence_approved() -> bool:
+    """The owner's explicit acceptance of a single-provider high-risk review."""
+    return os.environ.get(
+        "OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED", "",
+    ).strip().casefold() in {"1", "true", "yes"}
+
+
 def audit_and_submit_review(
     read_api,
     reviewer_api,
@@ -574,6 +610,11 @@ def audit_and_submit_review(
         "gemini" if provider == "gemini_live" else provider
         for provider, _, _ in model_reviews
     }) < 2
+    if independence_degraded and not _degraded_independence_approved():
+        # Two passes from one provider are not an independent review. The
+        # owner may accept that gap explicitly; otherwise the PR stays blocked
+        # rather than collecting an approval it did not earn.
+        raise ValueError("high_risk_independence_degraded")
     summary += "\n\nModel passes: " + ", ".join(
         provider + "/" + model + "=" + review["decision"]
         for provider, model, review in model_reviews

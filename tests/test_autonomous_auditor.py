@@ -1,5 +1,6 @@
 import json
 import base64
+import os
 import threading
 import time
 import unittest
@@ -183,12 +184,9 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertFalse(result["independence_degraded"])
         self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
 
-    def test_high_risk_live_fallback_is_disclosed_as_degraded_independence(self):
-        read_api = FakeAPI(
-            login="merge-actor",
-            files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\\n-old\\n+new"}],
-        )
-        reviewer_api = FakeAPI()
+    HIGH_RISK_FILES = [{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\\n-old\\n+new"}]
+
+    def _degraded_review(self, reviewer_api, read_api):
         clean = {"decision": "approve", "summary": "No defects", "findings": []}
         with patch(
             "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
@@ -197,16 +195,74 @@ class AutonomousAuditorTests(unittest.TestCase):
             "openfooty_agents.coordinator.autonomous_auditor._model_review",
             side_effect=[("gemini-4-live", clean), ("gemini-text-model", clean)],
         ):
-            result = audit_and_submit_review(
+            return audit_and_submit_review(
                 read_api, reviewer_api, "owner/repo", 7, policy(),
                 expected_auditor_login="CyGhJa002", executor_login="task-publisher",
                 publisher_logins=("Cyber-Ghorst",),
             )
+
+    def test_degraded_high_risk_independence_is_blocked_without_owner_approval(self):
+        read_api = FakeAPI(login="merge-actor", files=self.HIGH_RISK_FILES)
+        reviewer_api = FakeAPI()
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED", None)
+            with self.assertRaises(ValueError) as raised:
+                self._degraded_review(reviewer_api, read_api)
+        self.assertEqual(str(raised.exception), "high_risk_independence_degraded")
+        self.assertEqual(reviewer_api.calls, [], "an unearned approval must never be submitted")
+
+    def test_owner_approval_allows_the_degraded_review_with_a_notice(self):
+        read_api = FakeAPI(login="merge-actor", files=self.HIGH_RISK_FILES)
+        reviewer_api = FakeAPI()
+        with patch.dict(
+            os.environ,
+            {"OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED": "true"},
+        ):
+            result = self._degraded_review(reviewer_api, read_api)
         self.assertEqual(result["providers"], ["gemini_live", "gemini"])
         self.assertTrue(result["independence_degraded"])
         body = reviewer_api.calls[0][2]["body"]
         self.assertIn("independent-provider diversity was unavailable", body)
         self.assertIn("TEMPORARY FALLBACK NOTICE", body)
+
+    def test_two_distinct_providers_never_need_the_owner_approval(self):
+        read_api = FakeAPI(login="merge-actor", files=self.HIGH_RISK_FILES)
+        reviewer_api = FakeAPI()
+        clean = {"decision": "approve", "summary": "No defects", "findings": []}
+        with patch.dict(os.environ, {}, clear=False), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[("cf-model", clean), ("gemini-model", clean)],
+        ):
+            os.environ.pop("OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED", None)
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+            )
+        self.assertFalse(result["independence_degraded"])
+        self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
+
+    def test_low_risk_single_provider_review_is_not_held_to_independence(self):
+        read_api = FakeAPI(login="merge-actor")
+        reviewer_api = FakeAPI()
+        clean = {"decision": "approve", "summary": "No defects", "findings": []}
+        with patch.dict(os.environ, {}, clear=False), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("gemini",),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[("gemini-text-model", clean)],
+        ):
+            os.environ.pop("OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED", None)
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+            )
+        self.assertFalse(result["high_risk"])
+        self.assertFalse(result["independence_degraded"])
+        self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
 
     def test_high_risk_does_not_approve_if_either_model_finds_a_defect(self):
         read_api = FakeAPI(login="merge-actor", files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])
@@ -489,6 +545,50 @@ class TolerantReviewParsingTests(unittest.TestCase):
         raw = json.dumps({"summary": "Looks correct."})
         with self.assertRaises(ValueError):
             _parse_review(raw)
+
+    def test_json_wrapped_in_a_markdown_fence_is_accepted(self):
+        raw = "```json\n" + json.dumps({"decision": "approve", "summary": "Looks correct."}) + "\n```"
+        self.assertEqual(_parse_review(raw)["decision"], "approve")
+
+    def test_null_findings_mean_no_findings(self):
+        raw = json.dumps({"decision": "approve", "summary": "Looks correct.", "findings": None})
+        self.assertEqual(_parse_review(raw)["findings"], [])
+
+    def test_decision_case_and_severity_case_are_normalized(self):
+        raw = json.dumps({
+            "decision": "Request-Changes", "summary": "Issue.",
+            "findings": [{"severity": "HIGH", "path": "a.py", "line": 3, "detail": "breaks"}],
+        })
+        parsed = _parse_review(raw)
+        self.assertEqual(parsed["decision"], "request_changes")
+        self.assertEqual(parsed["findings"][0]["severity"], "high")
+
+    def test_github_style_decision_wording_is_accepted(self):
+        raw = json.dumps({
+            "decision": "changes_requested", "summary": "Issue.",
+            "findings": [{"severity": "low", "path": "a.py", "line": 1, "detail": "typo"}],
+        })
+        self.assertEqual(_parse_review(raw)["decision"], "request_changes")
+
+    def test_a_quoted_line_number_is_accepted(self):
+        raw = json.dumps({
+            "decision": "request_changes", "summary": "Issue.",
+            "findings": [{"severity": "low", "path": "a.py", "line": "42", "detail": "typo"}],
+        })
+        self.assertEqual(_parse_review(raw)["findings"][0]["line"], 42)
+
+    def test_unusable_content_is_still_rejected(self):
+        for raw in (
+            "not json at all",
+            "```json\n{broken\n```",
+            json.dumps({"decision": "approve", "summary": ""}),
+            json.dumps({"decision": "maybe", "summary": "Unclear."}),
+            json.dumps({"decision": "approve", "summary": "Ok.", "findings": [{"severity": "low", "path": "", "line": 1, "detail": "x"}]}),
+            json.dumps({"decision": "approve", "summary": "Ok.", "findings": [{"severity": "low", "path": "a.py", "line": 0, "detail": "x"}]}),
+            json.dumps({"decision": "request_changes", "summary": "Issue."}),
+        ):
+            with self.assertRaises(ValueError):
+                _parse_review(raw)
 
     def test_a_bad_severity_is_still_rejected(self):
         raw = json.dumps({
