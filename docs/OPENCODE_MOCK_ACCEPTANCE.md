@@ -1,6 +1,6 @@
 # OpenCode v2.5.1 loopback mock acceptance
 
-**Status:** harness implemented; execution remains manual and unapproved until the owner triggers the dedicated workflow with both confirmations. The Python trusted executor remains the only enabled production patch-execution path.
+**Status:** harness implemented and manually exercised; the loopback gate is blocked by the pinned v2.5.1 binary and the evaluation is closed as not qualified (see Evaluation outcome). The Python trusted executor remains the only enabled production patch-execution path.
 
 ## Pinned upstream interface
 
@@ -65,6 +65,16 @@ The pinned v2.5.1 binary was also exercised locally against the same image root 
 - the model catalog was fetched and cached in the local database (`kv` key `models-dev:v7:catalog`), yet no provider or model registered.
 
 The no-egress container cannot fetch `https://models.opencode.ai/experimental/v2.0/api.json` in any case, so catalog-backed aliases are unavailable there. Until a build registers a config-declared provider, this workflow is a blocked gate and the Python trusted executor remains the only enabled patch-execution path.
+
+## Evaluation outcome (2026-12-12)
+
+Five manual workflow runs, including one dispatched from `main`, ended with the same result: `opencode_provider_not_registered` and `provider.no-route: Model unavailable: openfooty-local/mock-model`, with `mock_request_count: 0`. The trusted config parses (`debug_config_provider_ids: ["openfooty-local"]`), but the live registry stays empty (`runtime_api_provider_ids: []`).
+
+The blocking evidence above records the alternatives tried against the pinned binary: both `providers` and `provider` keys, the documented runtime packages, several provider IDs, `canonical`, `settings.baseURL`, env-backed connections, and a cached catalog. None registered a provider.
+
+Outcome: v2.5.1 does not register a config-declared, credential-free provider in a network-disabled container, so the loopback mock acceptance gate cannot pass on this pin. OpenCode is recorded as evaluated and not qualified. No hosted inference, credentials, egress, or workforce expansion is authorized. The Python trusted executor remains the only enabled patch-execution path.
+
+Reopen conditions: a future pinned build that registers a config-declared, credential-free provider with the network disabled, or an owner-approved host-mediated inference bridge with its own threat model. Either path needs a new evaluation issue and independent review.
 
 ## What this does not authorize
 
