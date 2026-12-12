@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import quote
-from openfooty_agents.coordinator.github_checks import is_control_plane_reconciliation_check
+from openfooty_agents.coordinator.github_checks import latest_gating_checks
 from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
     evaluate_merge, serialize_merge_audit,
@@ -272,17 +272,7 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     tree = reader.get(f"{prefix}/commits/{head}")["commit"]["tree"]["sha"]
     check_data = reader.get(f"{prefix}/commits/{head}/check-runs?per_page=100")
     raw_checks = check_data.get("check_runs", [])
-    latest_checks = {}
-    for item in sorted(
-        (
-            item for item in raw_checks
-            if isinstance(item, dict)
-            and not is_control_plane_reconciliation_check(reader, prefix, item)
-        ),
-        key=lambda item: item.get("completed_at") or item.get("started_at") or item.get("created_at") or "",
-        reverse=True,
-    ):
-        latest_checks.setdefault(item.get("name", ""), item)
+    latest_checks = latest_gating_checks(reader, prefix, raw_checks)
     checks = tuple(MergeCheck(item.get("name", ""), item.get("head_sha", ""),
                               item.get("status", ""), item.get("conclusion") or "",
                               item.get("completed_at") or "")

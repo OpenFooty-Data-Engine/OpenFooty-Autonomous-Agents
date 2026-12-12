@@ -27,7 +27,6 @@ from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS,
     RepositoryAccessProfile, safe_relative, resolve_scoped_path,
 )
-from openfooty_agents.coordinator.github_checks import is_control_plane_reconciliation_check
 from openfooty_agents.coordinator.review import (
     ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
     reconcile_review_once,
