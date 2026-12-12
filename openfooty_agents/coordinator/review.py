@@ -493,6 +493,8 @@ def reconcile_review_once(
                 blocked.append(task.task_id)
                 changed = True
                 continue
+            # A reader that cannot report lifecycle state leaves the block in
+            # place: _merge_state_or_none returns None rather than raising.
             if rechecking and _merge_state_or_none(
                 evidence_reader, checkpoint,
             ) not in {"merged", "closed"}:

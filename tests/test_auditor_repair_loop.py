@@ -852,6 +852,18 @@ class BlockedReviewRecheckTests(unittest.TestCase):
         self.assertEqual(requeued.status, TaskStatus.QUEUED)
         self.assertIn("closed without merge", requeued.last_error)
 
+    def test_a_reader_without_merge_state_never_reopens_a_block(self):
+        """Reopening needs a lifecycle reader; its absence is not an error."""
+        store = MemoryStore(LedgerSnapshot((blocked_task(),), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                raise AssertionError("no lifecycle reader means no re-examination")
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertEqual(store.saves, 0)
+
     def test_a_provider_block_is_never_reopened(self):
         task = blocked_task(
             "A configured provider or GitHub API is temporarily rate limited",
