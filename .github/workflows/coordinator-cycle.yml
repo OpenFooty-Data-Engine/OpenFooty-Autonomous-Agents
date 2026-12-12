@@ -62,6 +62,10 @@ jobs:
           file: .github/isolated-worker.Dockerfile
           tags: openfooty-agent-executor:runtime
           load: true
+          # The executor image changes rarely; rebuilding it from scratch on
+          # every run that has queued work costs minutes per cycle.
+          cache-from: type=gha,scope=isolated-worker
+          cache-to: type=gha,mode=max,scope=isolated-worker
       - name: Restore provider cooldowns
         if: steps.queue.outputs.needs_executor == 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
