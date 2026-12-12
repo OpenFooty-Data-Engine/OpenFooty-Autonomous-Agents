@@ -27,3 +27,10 @@ Model IDs resolve as `secrets.<NAME>_MODEL`, then `vars.<NAME>_MODEL`, then a do
 ## Checks
 
 `python3 -m unittest discover -s tests -q` and `python3 -m ruff check .` both pass on a clean tree.
+
+## Review lanes and quota
+
+- High-risk paths (`.github/`, `config/`, `openfooty_agents/`, `profiles/`, `scripts/`, `credentials/`, `migrations/`, `secrets/`, plus the explicit `high_risk_paths` entries) need both model lanes: Cloudflare answers first, then Gemini. If either lane fails the whole review is deferred. Independence is never traded for throughput; the single-provider path only exists behind `OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED`.
+- Every other change is reviewed by the first lane that answers, so a docs-only pull request lands on Cloudflare alone.
+- Free-tier quota is the binding constraint, not the code. `gemini-3.8-flash` reaches its daily cap on most working days; the router then walks down `TASK_MODEL_ORDER["evidence_review"]`. When every candidate is cooling, the dispatch reports `auditor_provider_unavailable_gemini_cooldown` and retries on the next cycle instead of weakening the review.
+- The cron schedule is throttled to a handful of runs a day on this repository. To review now, run `gh workflow run independent-review-dispatch.yml`. The reconciliation workflow merges and settles records; it does not submit reviews.
