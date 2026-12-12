@@ -1001,8 +1001,40 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             rejected = bad_executor(task)
         self.assertFalse(rejected.success)
         self.assertEqual(rejected.failure_kind, FailureKind.INVALID_OUTPUT)
+        self.assertIn("does not match the exact checked-out base", rejected.message)
         bad_publisher.update_reviewed_pull_request.assert_not_called()
         bad_publisher.publish_pull_request.assert_not_called()
+
+        moved_publisher = SimpleNamespace(
+            update_reviewed_pull_request=Mock(),
+            publish_pull_request=Mock(),
+        )
+        moved_executor = ProductionExecutor(
+            read_token="read-token",
+            publisher_token="publisher-token",
+            runtime_policy=json.dumps(policy()),
+            image="openfooty-agent-executor:runtime",
+            reconnaissance_reports=reports,
+        )
+
+        def moved_checkout(repository, token, destination, *, ref="main"):
+            self.assertEqual(ref, "agent/feature-branch")
+            destination.mkdir(parents=True, exist_ok=True)
+            source = destination / "src" / "feature.py"
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("VALUE = 1\n", encoding="utf-8")
+            return "e" * 40
+
+        with (
+            patch("openfooty_agents.coordinator.executor._git_checkout", side_effect=moved_checkout),
+            patch("openfooty_agents.coordinator.executor.GitHubPullRequestPublisher", return_value=moved_publisher),
+        ):
+            moved = moved_executor(task)
+        self.assertFalse(moved.success)
+        self.assertEqual(moved.failure_kind, FailureKind.TRANSIENT)
+        self.assertIn("Reviewed PR branch moved", moved.message)
+        moved_publisher.update_reviewed_pull_request.assert_not_called()
+        moved_publisher.publish_pull_request.assert_not_called()
 
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(
