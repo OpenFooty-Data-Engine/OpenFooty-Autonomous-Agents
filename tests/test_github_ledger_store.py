@@ -5,7 +5,7 @@ import json
 import time
 import unittest
 from email.message import Message
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from unittest.mock import patch
 
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, encode_snapshot
@@ -18,6 +18,7 @@ from openfooty_agents.integrations.github_ledger import (
     LedgerRateLimitError,
     LedgerAccessError,
     LedgerStoreError,
+    LedgerTransportError,
 )
 
 
@@ -157,6 +158,51 @@ class GitHubContentsLedgerStoreTests(unittest.TestCase):
         }):
             with self.assertRaises(LedgerStoreError):
                 self.store.load()
+
+    def test_transient_5xx_is_retried_then_succeeds(self):
+        class Response:
+            headers = Message()
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self):
+                return json.dumps({"type": "file", "content": "", "sha": "blob"}).encode()
+
+        error = HTTPError("https://api.github.com", 502, "bad gateway", Message(), None)
+        with patch(
+            "openfooty_agents.integrations.github_ledger.urlopen",
+            side_effect=[error, Response()],
+        ) as request, patch("openfooty_agents.integrations.github_ledger.time.sleep") as sleep:
+            payload = self.store._request("GET")
+        self.assertEqual(payload["sha"], "blob")
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once()
+
+    def test_transient_5xx_exhausts_bounded_retries(self):
+        error = HTTPError("https://api.github.com", 503, "unavailable", Message(), None)
+        with patch(
+            "openfooty_agents.integrations.github_ledger.urlopen",
+            side_effect=error,
+        ) as request, patch("openfooty_agents.integrations.github_ledger.time.sleep"):
+            with self.assertRaises(LedgerTransportError):
+                self.store._request("GET")
+        self.assertEqual(request.call_count, 3)
+
+    def test_connection_failure_is_retried_then_succeeds(self):
+        class Response:
+            headers = Message()
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self):
+                return json.dumps({"type": "file", "content": "", "sha": "blob"}).encode()
+
+        with patch(
+            "openfooty_agents.integrations.github_ledger.urlopen",
+            side_effect=[URLError("connection reset"), Response()],
+        ) as request, patch("openfooty_agents.integrations.github_ledger.time.sleep"):
+            payload = self.store._request("GET")
+        self.assertEqual(payload["sha"], "blob")
+        self.assertEqual(request.call_count, 2)
+
 
 
 if __name__ == "__main__":
