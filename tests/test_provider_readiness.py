@@ -55,6 +55,39 @@ class ProviderReadinessTests(unittest.TestCase):
         self.assertNotIn("groq", result["providers"])
         self.assertNotIn("groq", result["ready_providers"])
 
+    def test_free_gateways_need_an_allowlist_and_attestation(self):
+        values = {
+            "OPENROUTER_API_KEY": "secret",
+            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+            "RUNCRATE_API_KEY": "secret",
+            "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash",
+            "RUNCRATE_ZERO_COST_CONFIRMED": "true",
+            "AI_SDK_BASE_URL": "http://127.0.0.1:4000/v1",
+            "AI_SDK_FREE_MODELS": "openai/gpt-oss-120b",
+            "AI_SDK_ZERO_COST_CONFIRMED": "true",
+        }
+        result = inspect_provider_readiness(values)
+        for name in ("openrouter", "runcrate", "ai_sdk"):
+            self.assertTrue(result["providers"][name]["ready"], name)
+        self.assertEqual(
+            result["providers"]["openrouter"]["selected_model"],
+            "openai/gpt-oss-20b:free",
+        )
+        self.assertNotIn("secret", str(result))
+
+    def test_openrouter_rejects_a_model_without_the_free_suffix(self):
+        result = inspect_provider_readiness({
+            "OPENROUTER_API_KEY": "secret",
+            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b",
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+        })
+        self.assertFalse(result["providers"]["openrouter"]["ready"])
+        self.assertIn(
+            "OPENROUTER_MODEL_NOT_FREE",
+            result["providers"]["openrouter"]["missing_or_unconfirmed"],
+        )
+
     def test_cloudflare_is_ready_only_with_all_four_explicit_settings(self):
         values = {
             "CLOUDFLARE_API_TOKEN": "secret-token",
@@ -78,14 +111,30 @@ class ProviderReadinessTests(unittest.TestCase):
         self.assertFalse(result["providers"]["cloudflare"]["ready"])
         self.assertIn("CLOUDFLARE_ACCOUNT_ID", result["providers"]["cloudflare"]["missing_or_unconfirmed"])
 
-    def test_nvidia_remains_disabled_even_when_environment_is_populated(self):
+    def test_nvidia_requires_free_data_policy_confirmation_even_with_zero_cost(self):
         result = inspect_provider_readiness({
             "NVIDIA_API_KEY": "secret-value",
             "NVIDIA_MODEL": "nemotron",
             "NVIDIA_ZERO_COST_CONFIRMED": "true",
         })
         self.assertFalse(result["providers"]["nvidia"]["ready"])
-        self.assertIn("disabled_by_zero_cost_policy", result["providers"]["nvidia"]["missing_or_unconfirmed"])
+        self.assertIn(
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED",
+            result["providers"]["nvidia"]["missing_or_unconfirmed"],
+        )
+        self.assertNotIn("disabled_by_zero_cost_policy", result["providers"]["nvidia"]["missing_or_unconfirmed"])
+
+    def test_nvidia_is_ready_with_all_four_attestations(self):
+        result = inspect_provider_readiness({
+            "NVIDIA_API_KEY": "secret-value",
+            "NVIDIA_MODEL": "nemotron",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        })
+        self.assertTrue(result["providers"]["nvidia"]["ready"])
+        self.assertEqual(result["providers"]["nvidia"]["missing_or_unconfirmed"], [])
+        self.assertIn("nvidia", result["ready_providers"])
+        self.assertNotIn("secret-value", str(result))
 
     def test_readiness_does_not_claim_account_billing_or_entitlement_verification(self):
         result = inspect_provider_readiness({

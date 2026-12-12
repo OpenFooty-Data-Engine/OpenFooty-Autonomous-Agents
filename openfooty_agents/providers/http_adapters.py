@@ -86,6 +86,13 @@ ENV = {
     "deepseek": ("DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"),
     # Kilo's anonymous route needs no API key; the model is pinned to a free ID.
     "kilo": ("", "KILO_FREE_MODEL"),
+    # Free-tier gateways. Each selected model must also appear in the
+    # provider's *_FREE_MODELS allowlist; see FREE_MODEL_ALLOWLIST_ENV.
+    "openrouter": ("OPENROUTER_API_KEY", "OPENROUTER_MODEL"),
+    "runcrate": ("RUNCRATE_API_KEY", "RUNCRATE_MODEL"),
+    # The AI SDK is a client library, not a keyed vendor: it uses the caller's
+    # gateway URL and sends no Authorization header unless a key is supplied.
+    "ai_sdk": ("AI_GATEWAY_API_KEY", "AI_SDK_MODEL"),
 }
 # Direct Kimi/DeepSeek and unverified Z.ai routes are disabled under the $0 policy.
 DISABLED_PROVIDERS = frozenset({"kimi", "deepseek", "zai"})
@@ -94,7 +101,23 @@ ZERO_COST_CONFIRMATION_ENV = {
     "cloudflare": "CLOUDFLARE_ZERO_COST_CONFIRMED",
     "nvidia": "NVIDIA_ZERO_COST_CONFIRMED",
     "kilo": "KILO_FREE_ZERO_COST_CONFIRMED",
+    "openrouter": "OPENROUTER_ZERO_COST_CONFIRMED",
+    "runcrate": "RUNCRATE_ZERO_COST_CONFIRMED",
+    "ai_sdk": "AI_SDK_ZERO_COST_CONFIRMED",
 }
+# Providers that may only use an explicitly listed free model. The owner sets
+# the allowlist, so a paid model ID cannot be selected by accident.
+FREE_MODEL_ALLOWLIST_ENV = {
+    "openrouter": "OPENROUTER_FREE_MODELS",
+    "runcrate": "RUNCRATE_FREE_MODELS",
+    "ai_sdk": "AI_SDK_FREE_MODELS",
+}
+# Providers whose upstream terms require a separate owner attestation before use.
+DATA_POLICY_CONFIRMATION_ENV = {
+    "nvidia": "NVIDIA_FREE_DATA_POLICY_CONFIRMED",
+}
+# These providers use an anonymous or keyless route; no *_API_KEY is required.
+NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations", "ai_sdk"})
 
 
 DEFAULT_ENDPOINTS = {
@@ -103,7 +126,22 @@ DEFAULT_ENDPOINTS = {
     "kimi": "https://api.moonshot.ai/v1",
     "deepseek": "https://api.deepseek.com",
     "kilo": "https://ai-gateway.kilo.ai/api/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+    "runcrate": "https://api.runcrate.ai/v1",
 }
+
+
+def _free_model_allowlist(name: str, values: Mapping[str, str]) -> tuple[str, ...]:
+    raw = values.get(FREE_MODEL_ALLOWLIST_ENV.get(name, ""), "")
+    return tuple(dict.fromkeys(item.strip() for item in raw.split(",") if item.strip()))
+
+
+def _pinned_base_url(name: str, values: Mapping[str, str]) -> str:
+    # Free vendor gateways are pinned in code. The keyless AI SDK entry is the
+    # exception: the caller supplies the gateway it runs locally.
+    if name == "ai_sdk":
+        return values.get("AI_SDK_BASE_URL", "").strip()
+    return DEFAULT_ENDPOINTS.get(name, "")
 
 
 def load_provider_config(provider: str, environ: Mapping[str, str] | None = None) -> ProviderConfig:
@@ -115,6 +153,9 @@ def load_provider_config(provider: str, environ: Mapping[str, str] | None = None
     # explicitly confirm this exact provider/model account cannot incur spend.
     confirmation_name = ZERO_COST_CONFIRMATION_ENV.get(name)
     if not confirmation_name or values.get(confirmation_name, "").strip().lower() != "true":
+        raise ProviderError(name, FailureKind.CONFIGURATION)
+    data_policy_name = DATA_POLICY_CONFIRMATION_ENV.get(name)
+    if data_policy_name and values.get(data_policy_name, "").strip().lower() != "true":
         raise ProviderError(name, FailureKind.CONFIGURATION)
     key_name, model_name = ENV[name]
     model = values.get(model_name, "").strip()
@@ -133,8 +174,27 @@ def load_provider_config(provider: str, environ: Mapping[str, str] | None = None
             zero_cost_confirmed=True,
         )
     key = values.get(key_name, "").strip()
-    if not key or not model:
+    if (not key and name not in NO_KEY_REQUIRED_PROVIDERS) or (
+        not model and name not in FREE_MODEL_ALLOWLIST_ENV
+    ):
         raise ProviderError(name, FailureKind.CONFIGURATION)
+    if name in FREE_MODEL_ALLOWLIST_ENV:
+        allowlist = _free_model_allowlist(name, values)
+        model = model or (allowlist[0] if allowlist else "")
+        if not allowlist or model not in allowlist:
+            raise ProviderError(name, FailureKind.CONFIGURATION)
+        if name == "openrouter" and not model.endswith(":free"):
+            raise ProviderError(name, FailureKind.CONFIGURATION)
+        # Pin the documented endpoint so a free-tier key cannot be pointed at
+        # a paid gateway through a *_BASE_URL override.
+        base_url = _pinned_base_url(name, values)
+        if not base_url:
+            raise ProviderError(name, FailureKind.CONFIGURATION)
+        return ProviderConfig(
+            name, key, model,
+            base_url=base_url,
+            zero_cost_confirmed=True,
+        )
     if name == "cloudflare":
         account_id = values.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
         if not account_id:
@@ -280,7 +340,16 @@ def _extract_text(provider: str, model: str, payload: dict, *, json_mode: bool =
                 else:
                     value = None
         else:
-            value = payload["choices"][0]["message"]["content"]
+            message = payload["choices"][0]["message"]
+            value = message.get("content") if isinstance(message, dict) else None
+            # NVIDIA NIM and vLLM report the answer in reasoning_content (or
+            # reasoning) with an empty content field for reasoning models.
+            if not isinstance(value, str) or not value.strip():
+                for key in ("reasoning_content", "reasoning"):
+                    candidate = message.get(key) if isinstance(message, dict) else None
+                    if isinstance(candidate, str) and candidate.strip():
+                        value = candidate
+                        break
         if not isinstance(value, str) or not value.strip():
             raise ValueError("empty model response")
         return ModelResponse(provider, model, value.strip(), finish_reason, candidate_count, text_part_count, thought_part_count, json_mode, schema_passed)
@@ -304,6 +373,7 @@ def generate(
         raise ProviderError(name, FailureKind.CONFIGURATION)
     selected = config or load_provider_config(name)
     confirmation_name = ZERO_COST_CONFIRMATION_ENV.get(name)
+    data_policy_name = DATA_POLICY_CONFIRMATION_ENV.get(name)
     # Re-check at the final call boundary so a manually constructed config
     # cannot bypass the explicit owner zero-cost attestation.
     if (
@@ -311,6 +381,10 @@ def generate(
         or selected.zero_cost_confirmed is not True
         or not confirmation_name
         or os.environ.get(confirmation_name, "").strip().lower() != "true"
+        or (
+            data_policy_name is not None
+            and os.environ.get(data_policy_name, "").strip().lower() != "true"
+        )
         or name in DISABLED_PROVIDERS
         or (name == "kilo" and os.environ.get("KILO_FREE_DATA_POLICY_CONFIRMED", "").strip().lower() != "true")
         or (
@@ -319,6 +393,15 @@ def generate(
                 selected.model != "recursive/flint-v1.1:free"
                 or selected.base_url != DEFAULT_ENDPOINTS["kilo"]
                 or selected.api_key != ""
+            )
+        )
+        or (
+            name in FREE_MODEL_ALLOWLIST_ENV
+            and (
+                selected.model not in _free_model_allowlist(name, os.environ)
+                or selected.base_url != _pinned_base_url(name, os.environ)
+                or (name not in NO_KEY_REQUIRED_PROVIDERS and not selected.api_key.strip())
+                or (name == "openrouter" and not selected.model.endswith(":free"))
             )
         )
     ):
@@ -398,6 +481,30 @@ def generate(
             # repository's strict downstream parser.
             payload["response_format"] = {"type": "json_object"}
         headers = {}
+    elif name == "openrouter":
+        url = (selected.base_url or "").rstrip("/") + "/chat/completions"
+        payload = {
+            "model": selected.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": max_tokens,
+            # Pin the selected free model; the gateway must not substitute a
+            # paid or alternate upstream provider.
+            "provider": {"allow_fallbacks": False},
+            "temperature": 0,
+        }
+        if response_mime_type == "application/json":
+            if response_schema is None:
+                payload["response_format"] = {"type": "json_object"}
+            else:
+                payload["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "openfooty_code_patch_proposal",
+                        "schema": _cloudflare_json_schema(response_schema),
+                        "strict": True,
+                    },
+                }
+        headers = {"Authorization": f"Bearer {selected.api_key}"}
     else:
         url = (selected.base_url or "").rstrip("/") + "/chat/completions"
         payload = {
@@ -405,7 +512,10 @@ def generate(
             "messages": [{"role": "user", "content": prompt}],
             "max_tokens": max_tokens,
         }
-        headers = {"Authorization": f"Bearer {selected.api_key}"}
+        headers = (
+            {"Authorization": f"Bearer {selected.api_key}"}
+            if selected.api_key.strip() else {}
+        )
 
     try:
         response = _post(url, payload, headers, timeout_seconds)
@@ -487,10 +597,10 @@ def generate_with_fallback(
                     current, prompt, timeout_seconds=timeout_seconds,
                     max_tokens=max_tokens,
                     response_mime_type=(
-                        response_mime_type if current in ("gemini", "cloudflare") else None
+                        response_mime_type if current in ("gemini", "cloudflare", "openrouter") else None
                     ),
                     response_schema=(
-                        response_schema if current in ("gemini", "cloudflare") else None
+                        response_schema if current in ("gemini", "cloudflare", "openrouter") else None
                     ),
                 )
             _record_usage(current, "success")

@@ -21,7 +21,7 @@ from openfooty_agents.providers.routing import FailureKind
 class ProviderAdapterTests(unittest.TestCase):
     def test_config_requires_key_model_and_cloudflare_account(self):
         with self.assertRaises(ProviderError):
-            load_provider_config("groq", {})
+            load_provider_config("runcrate", {})
         with self.assertRaises(ProviderError):
             load_provider_config("cloudflare", {
                 "CLOUDFLARE_API_TOKEN": "secret",
@@ -29,18 +29,18 @@ class ProviderAdapterTests(unittest.TestCase):
                 "CLOUDFLARE_ZERO_COST_CONFIRMED": "true",
             })
         with self.assertRaises(ProviderError):
-            load_provider_config("groq", {
-                "GROQ_API_KEY": "secret",
-                "GROQ_MODEL": "free-model",
-                "GROQ_ZERO_COST_CONFIRMED": "true",
+            load_provider_config("runcrate", {
+                "RUNCRATE_API_KEY": "secret",
+                "RUNCRATE_MODEL": "free-model",
+                "RUNCRATE_ZERO_COST_CONFIRMED": "true",
             })
-
 
     def test_provider_requires_explicit_zero_cost_confirmation(self):
         with self.assertRaises(ProviderError):
-            load_provider_config("groq", {
-                "GROQ_API_KEY": "secret",
-                "GROQ_MODEL": "model",
+            load_provider_config("runcrate", {
+                "RUNCRATE_API_KEY": "secret",
+                "RUNCRATE_MODEL": "model",
+                "RUNCRATE_FREE_MODELS": "model",
             })
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(ProviderError):
@@ -408,12 +408,190 @@ class ProviderAdapterTests(unittest.TestCase):
 
     def test_openai_compatible_request_shape(self):
         cfg = ProviderConfig("nvidia", "secret", "model", base_url="https://example.test/v1", zero_cost_confirmed=True)
-        with patch.dict(os.environ, {"NVIDIA_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
+        with patch.dict(os.environ, {
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        }), patch("openfooty_agents.providers.http_adapters._post", return_value={
             "choices": [{"message": {"content": "Hello"}}]
         }) as post:
             result = generate("nvidia", "Say hello", config=cfg)
         self.assertEqual(result.text, "Hello")
         self.assertEqual(post.call_args.args[0], "https://example.test/v1/chat/completions")
+
+    def test_openrouter_pins_the_free_model_and_blocks_gateway_fallbacks(self):
+        cfg = ProviderConfig(
+            "openrouter", "secret", "openai/gpt-oss-20b:free",
+            base_url="https://openrouter.ai/api/v1", zero_cost_confirmed=True,
+        )
+        with patch.dict(os.environ, {
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+        }), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": "Hello"}}]},
+        ) as post:
+            result = generate("openrouter", "Say hello", config=cfg)
+        self.assertEqual(result.text, "Hello")
+        payload = post.call_args.args[1]
+        self.assertEqual(payload["model"], "openai/gpt-oss-20b:free")
+        self.assertEqual(payload["provider"], {"allow_fallbacks": False})
+        self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
+
+    def test_openrouter_json_schema_request_shape(self):
+        cfg = ProviderConfig(
+            "openrouter", "secret", "openai/gpt-oss-20b:free",
+            base_url="https://openrouter.ai/api/v1", zero_cost_confirmed=True,
+        )
+        schema = {"type": "object", "properties": {"summary": {"type": "string"}}}
+        with patch.dict(os.environ, {
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+        }), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": '{"summary":"ok"}'}}]},
+        ) as post:
+            result = generate(
+                "openrouter", "Return JSON", config=cfg,
+                response_mime_type="application/json", response_schema=schema,
+            )
+        self.assertTrue(result.json_mode)
+        payload = post.call_args.args[1]
+        self.assertEqual(payload["response_format"]["type"], "json_schema")
+        self.assertTrue(payload["response_format"]["json_schema"]["strict"])
+
+    def test_nvidia_config_requires_free_data_policy_attestation(self):
+        values = {
+            "NVIDIA_API_KEY": "secret",
+            "NVIDIA_MODEL": "nemotron",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+        }
+        with self.assertRaises(ProviderError):
+            load_provider_config("nvidia", values)
+
+    def test_nvidia_config_loads_with_all_attestations_and_default_endpoint(self):
+        cfg = load_provider_config("nvidia", {
+            "NVIDIA_API_KEY": "secret",
+            "NVIDIA_MODEL": "nemotron",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        })
+        self.assertEqual(cfg.model, "nemotron")
+        self.assertEqual(cfg.base_url, "https://integrate.api.nvidia.com/v1")
+        self.assertTrue(cfg.zero_cost_confirmed)
+
+    def test_groq_is_no_longer_a_supported_provider(self):
+        with self.assertRaises(ProviderError):
+            load_provider_config("groq", {
+                "GROQ_API_KEY": "secret",
+                "GROQ_MODEL": "free-model",
+                "GROQ_ZERO_COST_CONFIRMED": "true",
+            })
+
+    def test_free_gateways_require_an_allowlisted_model_and_pin_the_endpoint(self):
+        runcrate = load_provider_config("runcrate", {
+            "RUNCRATE_API_KEY": "secret",
+            "RUNCRATE_ZERO_COST_CONFIRMED": "true",
+            "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash, openai/gpt-oss-120b",
+            "RUNCRATE_BASE_URL": "https://paid.example/v1",
+        })
+        self.assertEqual(runcrate.model, "zai-org/GLM-5.3-Flash")
+        self.assertEqual(runcrate.base_url, "https://api.runcrate.ai/v1")
+
+        with self.assertRaises(ProviderError):
+            load_provider_config("runcrate", {
+                "RUNCRATE_API_KEY": "secret",
+                "RUNCRATE_ZERO_COST_CONFIRMED": "true",
+                "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash",
+                "RUNCRATE_MODEL": "zai-org/GLM-5.3-Paid",
+            })
+
+        with self.assertRaises(ProviderError):
+            load_provider_config("openrouter", {
+                "OPENROUTER_API_KEY": "secret",
+                "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+                "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b",
+            })
+
+        openrouter = load_provider_config("openrouter", {
+            "OPENROUTER_API_KEY": "secret",
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+        })
+        self.assertEqual(openrouter.model, "openai/gpt-oss-20b:free")
+        self.assertEqual(openrouter.base_url, "https://openrouter.ai/api/v1")
+
+        ai_sdk = load_provider_config("ai_sdk", {
+            "AI_SDK_BASE_URL": "http://127.0.0.1:4000/v1",
+            "AI_SDK_ZERO_COST_CONFIRMED": "true",
+            "AI_SDK_FREE_MODELS": "openai/gpt-oss-120b",
+        })
+        self.assertEqual(ai_sdk.model, "openai/gpt-oss-120b")
+        self.assertEqual(ai_sdk.base_url, "http://127.0.0.1:4000/v1")
+        self.assertEqual(ai_sdk.api_key, "")
+
+    def test_ai_sdk_is_keyless_and_sends_no_authorization_header(self):
+        with patch.dict(os.environ, {
+            "AI_SDK_BASE_URL": "http://127.0.0.1:4000/v1",
+            "AI_SDK_ZERO_COST_CONFIRMED": "true",
+            "AI_SDK_FREE_MODELS": "openai/gpt-oss-120b",
+        }, clear=True), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": "OK"}}]},
+        ) as post:
+            result = generate("ai_sdk", "Say OK")
+        self.assertEqual(result.text, "OK")
+        self.assertEqual(post.call_args.args[0], "http://127.0.0.1:4000/v1/chat/completions")
+        self.assertNotIn("Authorization", post.call_args.args[2])
+
+    def test_free_gateway_call_boundary_rejects_a_paid_endpoint_override(self):
+        with patch.dict(os.environ, {
+            "RUNCRATE_API_KEY": "secret",
+            "RUNCRATE_ZERO_COST_CONFIRMED": "true",
+            "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash",
+        }, clear=True):
+            with self.assertRaises(ProviderError):
+                generate("runcrate", "prompt", config=ProviderConfig(
+                    "runcrate", "secret", "zai-org/GLM-5.3-Flash",
+                    base_url="https://paid.example/v1", zero_cost_confirmed=True,
+                ))
+            with patch("openfooty_agents.providers.http_adapters._post", return_value={
+                "choices": [{"message": {"content": "Hello"}}]
+            }) as post:
+                result = generate("runcrate", "Say hello")
+        self.assertEqual(result.text, "Hello")
+        self.assertEqual(
+            post.call_args.args[0],
+            "https://api.runcrate.ai/v1/chat/completions",
+        )
+
+    def test_reasoning_content_fills_empty_content(self):
+        result = _extract_text(
+            "nvidia", "nemotron",
+            {"choices": [{"message": {"content": "", "reasoning_content": "ANSWER"}}]},
+        )
+        self.assertEqual(result.text, "ANSWER")
+
+    def test_reasoning_fills_empty_content_when_reasoning_content_absent(self):
+        result = _extract_text(
+            "nvidia", "nemotron",
+            {"choices": [{"message": {"content": "", "reasoning": "ANSWER"}}]},
+        )
+        self.assertEqual(result.text, "ANSWER")
+
+    def test_content_is_preferred_over_reasoning_content(self):
+        result = _extract_text(
+            "nvidia", "nemotron",
+            {"choices": [{"message": {"content": "ANSWER", "reasoning_content": "THOUGHT"}}]},
+        )
+        self.assertEqual(result.text, "ANSWER")
+
+    def test_empty_content_and_reasoning_is_invalid(self):
+        with self.assertRaises(ProviderError) as caught:
+            _extract_text(
+                "nvidia", "nemotron",
+                {"choices": [{"message": {"content": "  ", "reasoning_content": ""}}]},
+            )
+        self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
 
     def test_malformed_output_is_invalid(self):
         with self.assertRaises(ProviderError) as caught:

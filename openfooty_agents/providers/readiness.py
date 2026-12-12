@@ -6,16 +6,53 @@ import os
 from typing import Mapping
 
 
+DATA_POLICY_CONFIRMATION_ENV = {
+    "nvidia": "NVIDIA_FREE_DATA_POLICY_CONFIRMED",
+}
 PROVIDER_REQUIREMENTS = {
     "gemini": ("GEMINI_API_KEY", "GEMINI_FREE_MODELS", "GEMINI_ZERO_COST_CONFIRMED"),
     "cloudflare": (
         "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID",
         "CLOUDFLARE_MODEL", "CLOUDFLARE_ZERO_COST_CONFIRMED",
     ),
+    # NVIDIA NIM is a candidate only after both the zero-cost and the data
+    # policy attestations are present.
+    "nvidia": (
+        "NVIDIA_API_KEY", "NVIDIA_MODEL", "NVIDIA_ZERO_COST_CONFIRMED",
+        DATA_POLICY_CONFIRMATION_ENV["nvidia"],
+    ),
     # Anonymous Kilo access needs no API key; both attestations are required.
     "kilo": ("KILO_FREE_ZERO_COST_CONFIRMED", "KILO_FREE_DATA_POLICY_CONFIRMED"),
+    # Free-tier gateways. The model must come from the owner's explicit
+    # *_FREE_MODELS allowlist, so a paid model ID is never selected.
+    "openrouter": (
+        "OPENROUTER_API_KEY", "OPENROUTER_FREE_MODELS", "OPENROUTER_ZERO_COST_CONFIRMED",
+    ),
+    "runcrate": (
+        "RUNCRATE_API_KEY", "RUNCRATE_FREE_MODELS", "RUNCRATE_ZERO_COST_CONFIRMED",
+    ),
+    "ai_sdk": (
+        "AI_SDK_BASE_URL", "AI_SDK_FREE_MODELS", "AI_SDK_ZERO_COST_CONFIRMED",
+    ),
 }
-DISABLED_PROVIDERS = ("nvidia", "kimi_direct", "deepseek_direct", "zai")
+FREE_MODEL_ALLOWLIST_ENV = {
+    "openrouter": "OPENROUTER_FREE_MODELS",
+    "runcrate": "RUNCRATE_FREE_MODELS",
+    "ai_sdk": "AI_SDK_FREE_MODELS",
+}
+FREE_MODEL_ENV = {
+    "openrouter": "OPENROUTER_MODEL",
+    "runcrate": "RUNCRATE_MODEL",
+    "ai_sdk": "AI_SDK_MODEL",
+}
+# Providers whose route is keyless; never require a *_API_KEY for these.
+NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations", "ai_sdk"})
+DISABLED_PROVIDERS = ("kimi_direct", "deepseek_direct", "zai")
+
+
+def _free_models(values: Mapping[str, str], provider: str) -> list[str]:
+    raw = values.get(FREE_MODEL_ALLOWLIST_ENV[provider], "")
+    return [item.strip() for item in raw.split(",") if item.strip()]
 
 
 def inspect_provider_readiness(environ: Mapping[str, str] | None = None) -> dict:
@@ -25,23 +62,34 @@ def inspect_provider_readiness(environ: Mapping[str, str] | None = None) -> dict
     for provider, required in PROVIDER_REQUIREMENTS.items():
         missing = []
         for name in required:
+            if name.endswith("_API_KEY") and provider in NO_KEY_REQUIRED_PROVIDERS:
+                continue
             value = values.get(name, "")
             if not isinstance(value, str) or not value.strip():
                 missing.append(name)
             elif name.endswith("_CONFIRMED") and value.strip().lower() != "true":
                 missing.append(name)
+        selected_model: str | None = None
         if provider == "kilo":
             selected_model = values.get("KILO_FREE_MODEL", "").strip() or "recursive/flint-v1.1:free"
             if selected_model != "recursive/flint-v1.1:free":
                 missing.append("KILO_FREE_MODEL_NOT_ALLOWLISTED")
+        elif provider in FREE_MODEL_ALLOWLIST_ENV:
+            allowlist = _free_models(values, provider)
+            selected_model = (
+                values.get(FREE_MODEL_ENV[provider], "").strip()
+                or (allowlist[0] if allowlist else "")
+            )
+            if allowlist and selected_model not in allowlist:
+                missing.append(f"{provider.upper()}_FREE_MODEL_NOT_ALLOWLISTED")
+            if provider == "openrouter" and selected_model and not selected_model.endswith(":free"):
+                missing.append("OPENROUTER_MODEL_NOT_FREE")
         providers[provider] = {
             "ready": not missing,
             "missing_or_unconfirmed": missing,
         }
-        if provider == "kilo":
-            providers[provider]["selected_model"] = (
-                values.get("KILO_FREE_MODEL", "").strip() or "recursive/flint-v1.1:free"
-            )
+        if selected_model is not None:
+            providers[provider]["selected_model"] = selected_model
     for provider in DISABLED_PROVIDERS:
         providers[provider] = {
             "ready": False,

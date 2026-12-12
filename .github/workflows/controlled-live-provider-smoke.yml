@@ -11,6 +11,9 @@ on:
           - gemini
           - nvidia
           - cloudflare
+          - openrouter
+          - runcrate
+          - ai_sdk
       confirm_live_call:
         description: I verified this exact account/model cannot incur charges
         required: true
@@ -39,10 +42,24 @@ jobs:
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
       NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED }}
+      NVIDIA_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.NVIDIA_FREE_DATA_POLICY_CONFIRMED }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL }}
       CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENROUTER_MODEL: ${{ secrets.OPENROUTER_MODEL }}
+      OPENROUTER_FREE_MODELS: ${{ secrets.OPENROUTER_FREE_MODELS }}
+      OPENROUTER_ZERO_COST_CONFIRMED: ${{ secrets.OPENROUTER_ZERO_COST_CONFIRMED }}
+      RUNCRATE_API_KEY: ${{ secrets.RUNCRATE_API_KEY }}
+      RUNCRATE_MODEL: ${{ secrets.RUNCRATE_MODEL }}
+      RUNCRATE_FREE_MODELS: ${{ secrets.RUNCRATE_FREE_MODELS }}
+      RUNCRATE_ZERO_COST_CONFIRMED: ${{ secrets.RUNCRATE_ZERO_COST_CONFIRMED }}
+      AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
+      AI_SDK_BASE_URL: ${{ secrets.AI_SDK_BASE_URL }}
+      AI_SDK_MODEL: ${{ secrets.AI_SDK_MODEL }}
+      AI_SDK_FREE_MODELS: ${{ secrets.AI_SDK_FREE_MODELS }}
+      AI_SDK_ZERO_COST_CONFIRMED: ${{ secrets.AI_SDK_ZERO_COST_CONFIRMED }}
     steps:
       - name: Checkout runtime
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
