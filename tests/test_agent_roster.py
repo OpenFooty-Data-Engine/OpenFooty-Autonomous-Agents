@@ -12,14 +12,41 @@ class AgentRosterConfigTests(unittest.TestCase):
     def setUpClass(cls):
         cls.data = json.loads(CONFIG.read_text(encoding="utf-8"))
 
-    def test_seven_roles_have_primary_and_fallback(self):
+    def test_every_role_has_primary_and_fallback(self):
         agents = self.data["agents"]
-        self.assertEqual(len(agents), 8)
-        self.assertEqual(len({agent["id"] for agent in agents}), 8)
+        self.assertEqual(len(agents), 9)
+        self.assertEqual(len({agent["id"] for agent in agents}), 9)
         for agent in agents:
             self.assertTrue(agent["primary"]["provider"])
             self.assertTrue(agent["primary"]["model_family"])
             self.assertTrue(agent["fallbacks"])
+
+    def test_every_route_names_an_explicit_model(self):
+        for agent in self.data["agents"]:
+            self.assertTrue(agent["primary"].get("model_id"), agent["id"])
+            for fallback in agent["fallbacks"]:
+                self.assertTrue(fallback.get("model_id"), agent["id"])
+
+    def test_auditor_reviews_with_the_reasoning_grade_models(self):
+        agents = {agent["id"]: agent for agent in self.data["agents"]}
+        auditor = agents["auditor"]
+        self.assertEqual(auditor["primary"]["provider"], "gemini")
+        self.assertEqual(auditor["primary"]["model_id"], "gemini-3.8-flash")
+        self.assertEqual(auditor["fallbacks"][0]["provider"], "cloudflare")
+        self.assertEqual(
+            auditor["fallbacks"][0]["model_id"], "@cf/google/gemma-4-26b-a4b-it",
+        )
+        self.assertEqual(auditor["risk_class"], "independent_review")
+
+    def test_coding_roles_keep_the_coding_model_on_cloudflare(self):
+        agents = {agent["id"]: agent for agent in self.data["agents"]}
+        for role in ("engineering", "engineering2", "testing_recovery"):
+            routes = [agents[role]["primary"], *agents[role]["fallbacks"]]
+            cloudflare = [r for r in routes if r["provider"] == "cloudflare"]
+            self.assertTrue(cloudflare, role)
+            self.assertEqual(
+                cloudflare[0]["model_id"], "@cf/zai-org/glm-4.7-flash", role,
+            )
 
     def test_every_assigned_provider_is_declared(self):
         declared = set(self.data["providers"])
