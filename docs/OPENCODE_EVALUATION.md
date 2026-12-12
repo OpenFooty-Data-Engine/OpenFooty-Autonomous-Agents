@@ -1,6 +1,6 @@
 # OpenCode isolated-executor evaluation preflight
 
-**Status:** research and provenance record only. This document does not integrate, launch, or authorize OpenCode. The existing executor remains the only enabled patch-execution path.
+**Status:** research and provenance record only. This document does not integrate, launch, or authorize OpenCode. The existing executor remains the only enabled patch-execution path. Evaluation outcome (12 December 2026): OpenCode v2.5.1 is not qualified for credential-free, no-egress execution; see `OPENCODE_MOCK_ACCEPTANCE.md`.
 
 ## Upstream pin and provenance
 
