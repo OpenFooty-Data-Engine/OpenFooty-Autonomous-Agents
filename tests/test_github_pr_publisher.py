@@ -408,3 +408,64 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClosedPullRequestRepairTests(unittest.TestCase):
+    """A closed pull request can never accept a repair; say so precisely."""
+
+    def publisher(self, state, reported_head=None):
+        head = "f" * 40
+        branch_name = "agent/existing-feature"
+
+        class ClosedPublisher(FakePublisher):
+            def _request(self, method, path, payload=None):
+                self.calls.append((method, path, payload))
+                if method == "GET" and path.endswith("/pulls/42"):
+                    return {
+                        "number": 42, "state": state, "draft": False,
+                        "head": {"ref": branch_name, "sha": reported_head or head,
+                                 "repo": {"full_name": "OpenFooty-Data-Engine/football-prediction-app"}},
+                        "base": {"ref": "main", "sha": BASE},
+                    }
+                raise AssertionError((method, path, payload))
+
+        return ClosedPublisher(), head, branch_name
+
+    def repair(self, publisher, head, branch_name):
+        repair_exec = ExecutionResult(
+            True, ("sample.py",),
+            (CheckResult(("python", "-m", "unittest"), 0, "ok"),),
+            "", head, hashlib.sha256(PATCH.encode("utf-8")).hexdigest(), TREE,
+        )
+        return publisher.update_reviewed_pull_request(
+            repository="OpenFooty-Data-Engine/football-prediction-app",
+            task_id="repair-task-42",
+            pull_request=42,
+            branch=branch_name,
+            expected_head_sha=head,
+            tested_base_sha=BASE,
+            files={"sample.py": "VALUE = 3\n"},
+            patch=PATCH,
+            execution=repair_exec,
+        )
+
+    def test_closed_pull_request_is_reported_as_closed(self):
+        publisher, head, branch = self.publisher("closed")
+        with self.assertRaises(PublishError) as raised:
+            self.repair(publisher, head, branch)
+        self.assertEqual(
+            str(raised.exception),
+            "Reviewed pull request is closed; a repair cannot be published",
+        )
+        # The ledger retries a bounded invalid-output failure to a terminal
+        # state instead of blocking forever on a condition that cannot change.
+        self.assertIs(raised.exception.kind, FailureKind.INVALID_OUTPUT)
+
+    def test_moved_head_is_still_reported_as_a_moved_head(self):
+        publisher, head, branch = self.publisher("open", reported_head="a" * 40)
+        with self.assertRaises(PublishError) as raised:
+            self.repair(publisher, head, branch)
+        self.assertEqual(
+            str(raised.exception),
+            "Reviewed PR identity or exact head changed; refusing in-place repair",
+        )

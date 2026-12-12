@@ -644,3 +644,26 @@ class DispatchOnceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SafeFailureDetailTests(unittest.TestCase):
+    def test_fixed_reasons_survive(self):
+        from openfooty_agents.coordinator.worker import _safe_failure_detail
+        from openfooty_agents.providers.routing import FailureKind
+        for message in (
+            "Reviewed pull request is closed; a repair cannot be published",
+            "Patch weakens test coverage (tautological_assertion)",
+            "Patch weakens test coverage (assertions_reduced, test_skipped)",
+        ):
+            self.assertEqual(_safe_failure_detail(FailureKind.INVALID_OUTPUT, message), message)
+
+    def test_arbitrary_text_is_not_persisted(self):
+        from openfooty_agents.coordinator.worker import _safe_failure_detail
+        from openfooty_agents.providers.routing import FailureKind
+        for message in (
+            "Patch weakens test coverage (made_up_code)",
+            "Patch weakens test coverage (tautological_assertion) leaked model text",
+            "Patch weakens test coverage ()",
+            "Traceback: token=abc123",
+        ):
+            self.assertNotEqual(_safe_failure_detail(FailureKind.INVALID_OUTPUT, message), message)

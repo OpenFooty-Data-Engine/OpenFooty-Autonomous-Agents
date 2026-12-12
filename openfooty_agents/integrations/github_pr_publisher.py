@@ -278,8 +278,16 @@ class GitHubPullRequestPublisher:
         pr = self._request("GET", pr_path)
         head = pr.get("head") or {}
         base = pr.get("base") or {}
+        if pr.get("state") != "open":
+            # A closed pull request can never accept a repair. Report it
+            # separately from a moved head so the ledger settles the task
+            # instead of blocking it on a condition that cannot change.
+            raise PublishError(
+                "Reviewed pull request is closed; a repair cannot be published",
+                kind=FailureKind.INVALID_OUTPUT,
+            )
         if (
-            pr.get("state") != "open" or pr.get("draft") is not False
+            pr.get("draft") is not False
             or head.get("ref") != branch or head.get("sha") != expected_head_sha
             or ((head.get("repo") or {}).get("full_name")) != repository
             or base.get("ref") != "main" or base.get("sha") != tested_base_sha
