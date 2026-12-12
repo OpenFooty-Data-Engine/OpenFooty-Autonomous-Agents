@@ -1,0 +1,213 @@
+"""Both evidence gates must read the same facts about the same head.
+
+The completion gate decides whether a review record may settle. The merge gate
+decides whether the pull request may land. They are deliberately separate
+implementations with separate credentials, so the way to keep them honest is to
+feed both the same GitHub payloads and assert they agree on every fact they
+share.
+"""
+import json
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from openfooty_agents.coordinator.github_merge_runtime import (
+    GitHubAPI, collect_evidence, load_policy as load_merge_policy,
+)
+from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+from openfooty_agents.coordinator.ledger import LedgerSnapshot
+from openfooty_agents.coordinator.scheduler import Task, TaskStatus
+from openfooty_agents.integrations.github_completion import GitHubCompletionEvidenceReader
+
+REPOSITORY = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+OWNER, NAME = REPOSITORY.split("/", 1)
+BASE = "1" * 40
+HEAD = "2" * 40
+TREE = "3" * 40
+REVIEWER = "trusted-auditor"
+AUTHOR = "agent-publisher"
+CHECK = "sandbox-tests"
+PREFIX = f"https://api.github.com/repos/{OWNER}/{NAME}"
+
+PAYLOADS = {
+    f"{PREFIX}/pulls/7": {
+        "number": 7, "state": "open", "merged": False, "draft": False,
+        "head": {"sha": HEAD, "ref": "agent/issue-1", "repo": {"full_name": REPOSITORY}},
+        "base": {"sha": BASE, "ref": "main"},
+        "user": {"login": AUTHOR},
+    },
+    f"{PREFIX}/git/commits/{HEAD}": {"tree": {"sha": TREE}},
+    f"{PREFIX}/commits/{HEAD}": {"commit": {"tree": {"sha": TREE}}},
+    f"{PREFIX}/compare/{BASE}...{HEAD}": {"merge_base_commit": {"sha": BASE}, "status": "ahead"},
+    f"{PREFIX}/commits/{HEAD}/check-runs?per_page=100": {
+        "total_count": 1,
+        "check_runs": [{
+            "name": CHECK, "head_sha": HEAD, "status": "completed",
+            "conclusion": "success", "completed_at": "2026-01-01T00:05:00Z",
+            "app": {"slug": "external-ci"},
+        }],
+    },
+    f"{PREFIX}/pulls/7/reviews?per_page=100&page=1": [{
+        "id": 11, "user": {"login": REVIEWER}, "state": "APPROVED",
+        "commit_id": HEAD, "submitted_at": "2026-01-01T00:06:00Z", "body": "Approved.",
+    }],
+    f"{PREFIX}/pulls/7/reviews?per_page=100": [{
+        "id": 11, "user": {"login": REVIEWER}, "state": "APPROVED",
+        "commit_id": HEAD, "submitted_at": "2026-01-01T00:06:00Z", "body": "Approved.",
+    }],
+    f"{PREFIX}/branches/main": {"commit": {"sha": BASE}},
+    f"{PREFIX}/actions/runs?head_sha={HEAD}&event=pull_request&per_page=100": {
+        "workflow_runs": [{"head_sha": HEAD, "pull_requests": [{"base": {"sha": BASE}}]}],
+    },
+    f"{PREFIX}/pulls/7/files?per_page=100": [{
+        "filename": "tests/test_agent_sandbox.py", "status": "modified",
+        "additions": 1, "deletions": 0, "patch": "@@ -1 +1 @@",
+    }],
+}
+
+GRAPHQL = {"data": {"repository": {"pullRequest": {"reviewThreads": {
+    "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None},
+}}}}}
+
+
+class Response:
+    def __init__(self, payload):
+        self._payload = payload
+        self.headers = {"X-RateLimit-Remaining": "4999"}
+
+    def read(self):
+        return json.dumps(self._payload).encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def fetch(url: str):
+    if url == "https://api.github.com/graphql":
+        return GRAPHQL
+    if url in PAYLOADS:
+        return PAYLOADS[url]
+    raise AssertionError(f"unexpected GitHub URL requested: {url}")
+
+
+class FakeLedgerStore:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def load(self):
+        checkpoint = ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=7,
+            tested_base_sha=BASE, tested_tree_sha=TREE,
+            required_checks=(CHECK,), auditor_logins=(REVIEWER,),
+        )
+        task = Task(
+            task_id="issue-1-review", repository=REPOSITORY, title="Review",
+            status=TaskStatus.AWAITING_REVIEW, priority=1,
+            work_items=(), acceptance_criteria=(),
+            checkpoint=encode_review_checkpoint(checkpoint),
+        )
+        return type("Version", (), {"snapshot": LedgerSnapshot((task,))})()
+
+
+def completion_evidence():
+    reader = GitHubCompletionEvidenceReader("read-token")
+    with patch(
+        "openfooty_agents.integrations.github_completion.urlopen",
+        side_effect=lambda request, timeout=0: Response(fetch(request.full_url)),
+    ):
+        return reader.read(
+            repository=REPOSITORY, pull_request=7,
+            tested_base_sha=BASE, tested_tree_sha=TREE,
+            required_checks=(CHECK,), auditor_logins=(REVIEWER,),
+        )
+
+
+def merge_evidence():
+    api = GitHubAPI("publisher-token", opener=lambda request, timeout=0: Response(fetch(request.full_url)))
+    policy = load_merge_policy(
+        Path(__file__).resolve().parents[1] / "config" / "merge_policy.json", REPOSITORY,
+    )
+    with patch("openfooty_agents.coordinator.github_merge_runtime.GitHubContentsLedgerStore", FakeLedgerStore):
+        return collect_evidence(api, REPOSITORY, 7, policy, ledger_token="ledger-token")
+
+
+class EvidenceGateParityTests(unittest.TestCase):
+    def test_both_gates_agree_on_the_head_and_published_tree(self):
+        completion = completion_evidence()
+        merge = merge_evidence()
+        self.assertEqual(completion.pr_head_sha, merge.head_sha)
+        self.assertEqual(completion.published_tree_sha, merge.published_tree_sha)
+        # Completion proves descent through compare(); the merge gate proves it
+        # through workflow-run provenance. Both must still name the same base.
+        self.assertEqual(completion.tested_base_sha, merge.tested_base_sha)
+
+    def test_both_gates_agree_on_lifecycle_state(self):
+        completion = completion_evidence()
+        merge = merge_evidence()
+        self.assertEqual(completion.pr_state, merge.state)
+        self.assertEqual(bool(completion.merged), bool(merge.merged))
+        self.assertEqual(bool(completion.is_draft), bool(merge.is_draft))
+
+    def test_both_gates_agree_on_the_required_check_outcome(self):
+        completion = completion_evidence()
+        merge = merge_evidence()
+        completion_checks = {
+            check.name: check.conclusion for check in completion.check_runs if check.name == CHECK
+        }
+        merge_checks = {check.name: check.conclusion for check in merge.checks if check.name == CHECK}
+        self.assertEqual(completion_checks, merge_checks)
+        self.assertEqual(completion_checks[CHECK], "success")
+
+    def test_both_gates_agree_on_the_approving_reviewer_and_head(self):
+        completion = completion_evidence()
+        merge = merge_evidence()
+        approvals = [
+            review for review in merge.reviews
+            if review.state == "APPROVED" and review.commit_sha == HEAD
+        ]
+        self.assertEqual(len(approvals), 1)
+        self.assertEqual(approvals[0].login, completion.independent_review.reviewer_id)
+        self.assertEqual(completion.review_decision, "approved")
+        self.assertEqual(completion.review_reviewed_sha, HEAD)
+
+
+class ParityTestCanFailTests(unittest.TestCase):
+    """A parity assertion that cannot fail proves nothing."""
+
+    def test_a_tree_disagreement_is_detected(self):
+        divergent = dict(PAYLOADS)
+        divergent[f"{PREFIX}/git/commits/{HEAD}"] = {"tree": {"sha": "9" * 40}}
+        with patch.dict(PAYLOADS, divergent, clear=True):
+            completion = completion_evidence()
+            merge = merge_evidence()
+        self.assertNotEqual(completion.published_tree_sha, merge.published_tree_sha)
+
+    def test_a_head_disagreement_is_detected(self):
+        divergent = dict(PAYLOADS)
+        moved = "8" * 40
+        divergent[f"{PREFIX}/pulls/7"] = dict(PAYLOADS[f"{PREFIX}/pulls/7"], head={
+            "sha": moved, "ref": "agent/issue-1", "repo": {"full_name": REPOSITORY},
+        })
+        divergent[f"{PREFIX}/commits/{moved}"] = {"commit": {"tree": {"sha": TREE}}}
+        divergent[f"{PREFIX}/commits/{moved}/check-runs?per_page=100"] = {
+            "total_count": 1,
+            "check_runs": [{
+                "name": CHECK, "head_sha": moved, "status": "completed",
+                "conclusion": "success", "completed_at": "2026-01-01T00:05:00Z",
+                "app": {"slug": "external-ci"},
+            }],
+        }
+        divergent[f"{PREFIX}/actions/runs?head_sha={moved}&event=pull_request&per_page=100"] = {
+            "workflow_runs": [{"head_sha": moved, "pull_requests": [{"base": {"sha": BASE}}]}],
+        }
+        with patch.dict(PAYLOADS, divergent, clear=True):
+            merge = merge_evidence()
+        self.assertEqual(merge.head_sha, "8" * 40)
+        self.assertNotEqual(merge.head_sha, HEAD)
+
+
+if __name__ == "__main__":
+    unittest.main()
