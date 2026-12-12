@@ -1090,12 +1090,18 @@ def main(argv: list[str] | None = None) -> int:
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
                 allow_merge=not review_only,
             )
-            reconciliation_failed = any(
-                item.get("status") == "blocked"
-                or item.get("status") in {
-                    "registration_blocked", "repository_intake_blocked",
-                    "changes_requested_waiting_for_repair",
+            # A review-only run cannot execute repairs. Repair-side states are
+            # the repair lane's business; failing on them turned every pending
+            # repair anywhere into a red check on unrelated pull requests.
+            failing_states = {
+                "registration_blocked", "repository_intake_blocked",
+            }
+            if not review_only:
+                failing_states = failing_states | {
+                    "blocked", "changes_requested_waiting_for_repair",
                 }
+            reconciliation_failed = any(
+                item.get("status") in failing_states
                 or (
                     isinstance(item.get("review_intake"), dict)
                     and item["review_intake"].get("status") in {
@@ -1306,15 +1312,14 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.TemporaryDirectory(prefix="openfooty-agent-recon-") as temp:
                 checkout = Path(temp) / "checkout"
                 scan_ref = task.repair_branch if task.repair_pull_request is not None else "main"
-                scanned_sha = _git_checkout(
-                    task.repository, read_token, checkout, ref=scan_ref,
-                )
-                if task.repair_pull_request is not None and scanned_sha != task.repair_head_sha:
-                    raise RepositoryCheckoutError(
-                        "Reviewed PR branch moved before repair reconnaissance completed",
-                    )
+                scanned_sha = _git_checkout(task.repository, read_token, checkout, ref=scan_ref)
                 report = scan_repository(checkout)
-                reconnaissance_reports[task.task_id] = report
+                # A repair that already landed moves the branch head. The
+                # executor's own guard turns that mismatch into a bounded
+                # transient outcome, but a report scanned from the moved head
+                # must not be cached under a task that still names the old one.
+                if task.repair_pull_request is None or scanned_sha == task.repair_head_sha:
+                    reconnaissance_reports[task.task_id] = report
                 return report
         cycles = []
         for cycle_number in range(1, 6):

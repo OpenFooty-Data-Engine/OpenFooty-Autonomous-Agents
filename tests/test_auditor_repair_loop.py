@@ -112,6 +112,25 @@ class AuditorRepairLoopTests(unittest.TestCase):
         self.assertEqual(preserved.attempt_history, original.attempt_history)
         self.assertEqual(preserved.attempts, 1)
 
+    def test_duplicate_parent_records_share_one_repair_for_the_same_head(self):
+        engineering = waiting_task()
+        review_record = replace(
+            engineering, task_id="external-pr-review-42", role="evidence_review",
+            title="Independent review and guarded merge for PR #42",
+        )
+        store = MemoryStore(LedgerSnapshot((engineering, review_record)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection()
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(len(result.repair_task_ids), 1)
+        repairs = [item for item in store.snapshot.tasks if item.role == "engineering2"]
+        self.assertEqual(len(repairs), 1)
+        self.assertEqual(repairs[0].repair_pull_request, 42)
+        self.assertEqual(repairs[0].repair_head_sha, HEAD)
+
     def test_attempt_history_is_recorded_and_round_trips_the_ledger(self):
         failed = apply_failure(waiting_task(), "transient", "safe retry detail")
         self.assertEqual(failed.attempt_history, ("attempt=1;failure=transient",))

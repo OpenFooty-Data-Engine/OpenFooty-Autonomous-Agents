@@ -223,6 +223,18 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
         raise ValueError("Auditor findings exceed the bounded repair path limit")
 
     root_id = _root_task_id(task, tasks)
+    equivalent = [
+        item for item in tasks.values()
+        if item.repair_pull_request == checkpoint.pull_request
+        and item.repair_head_sha == reviewed_sha
+        and item.status in (TaskStatus.QUEUED, TaskStatus.RUNNING)
+    ]
+    if equivalent:
+        # The published engineering task and its evidence-review record both
+        # carry the PR checkpoint. Returning the queued repair keeps one
+        # in-place repair per reviewed head instead of a duplicate that goes
+        # stale as soon as the first repair pushes.
+        return equivalent[0]
     previous_repairs = [
         item for item in tasks.values()
         if item.repair_of and _root_task_id(item, tasks) == root_id
@@ -417,7 +429,8 @@ def reconcile_review_once(
                     if existing is None:
                         tasks[repair.task_id] = repair
                         changed = True
-                    repairs.append(repair.task_id)
+                    if repair.task_id not in repairs:
+                        repairs.append(repair.task_id)
                 except ValueError as exc:
                     tasks[task.task_id] = replace(
                         task, status=TaskStatus.BLOCKED, owner=None,
