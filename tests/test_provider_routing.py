@@ -85,3 +85,26 @@ class ProviderRoutingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StructuredCodePrecedenceTests(unittest.TestCase):
+    """An explicit transport code must decide before message text."""
+
+    def test_server_error_with_configuration_words_stays_transient(self):
+        self.assertEqual(
+            classify_failure(500, "invalid api key"),
+            FailureKind.TRANSIENT,
+        )
+
+    def test_payment_required_is_a_quota_signal(self):
+        self.assertEqual(classify_failure(402), FailureKind.QUOTA_EXHAUSTED)
+
+    def test_burst_limit_with_quota_words_is_not_a_daily_exhaustion(self):
+        # 503 is a burst/latency signal even when the text mentions quota.
+        self.assertEqual(classify_failure(503, "quota temporarily exceeded"), FailureKind.TRANSIENT)
+
+    def test_message_only_quota_still_classifies_as_quota(self):
+        self.assertEqual(classify_failure(None, "daily quota reached"), FailureKind.QUOTA_EXHAUSTED)
+
+    def test_unknown_status_and_text_stays_unknown(self):
+        self.assertEqual(classify_failure(418, "i am a teapot"), FailureKind.UNKNOWN)

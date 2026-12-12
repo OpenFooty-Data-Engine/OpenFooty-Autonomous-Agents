@@ -50,18 +50,20 @@ def _parse_review(raw: str) -> dict:
         value = json.loads(raw)
     except (TypeError, json.JSONDecodeError):
         raise ValueError("auditor_model_invalid_json") from None
-    if not isinstance(value, dict) or set(value) != {"decision", "summary", "findings"}:
+    # Extra top-level keys are benign model variation; missing required fields,
+    # a bad severity, or an unusable path are not.
+    if not isinstance(value, dict) or not {"decision", "summary"}.issubset(value):
         raise ValueError("auditor_model_invalid_schema")
     if value["decision"] not in {"approve", "request_changes"}:
         raise ValueError("auditor_model_invalid_decision")
     if not isinstance(value["summary"], str) or not value["summary"].strip() or len(value["summary"]) > 2000:
         raise ValueError("auditor_model_invalid_summary")
-    findings = value["findings"]
+    findings = value.get("findings", [])
     if not isinstance(findings, list) or len(findings) > 20:
         raise ValueError("auditor_model_invalid_findings")
     normalized = []
     for finding in findings:
-        if not isinstance(finding, dict) or set(finding) != {"severity", "path", "line", "detail"}:
+        if not isinstance(finding, dict) or not {"severity", "path", "line", "detail"}.issubset(finding):
             raise ValueError("auditor_model_invalid_finding")
         if finding["severity"] not in {"critical", "high", "medium", "low"}:
             raise ValueError("auditor_model_invalid_finding_severity")
