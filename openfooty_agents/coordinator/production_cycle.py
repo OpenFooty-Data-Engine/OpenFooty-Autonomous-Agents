@@ -1663,6 +1663,17 @@ def _run_guarded_merge_reconciliation(
     return decisions
 
 
+def _write_cost_report_if_requested(run_summary: dict[str, Any]) -> None:
+    path = os.environ.get("OPENFOOTY_COST_REPORT_PATH", "").strip()
+    if not path:
+        return
+    try:
+        from openfooty_agents.providers.cost_report import write_cost_report
+        write_cost_report(path, run_summary=run_summary)
+    except Exception:  # noqa: BLE001 - reporting must not fail the cycle
+        pass
+
+
 def main(argv: list[str] | None = None) -> int:
     # Provider diagnostics contain only fixed, non-content metadata. Enable INFO
     # output in the controlled CLI so those diagnostics reach workflow logs.
@@ -1988,6 +1999,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     successful_cycle = task_outcome in {"idle", "awaiting_review", "completed"}
+    _write_cost_report_if_requested({
+        "task_outcome": task_outcome,
+        "cycles_run": len(cycles),
+        "tasks_published_or_attempted": attempted_task_ids,
+        "tasks_reconciled": reviewed_task_ids,
+    })
     print(json.dumps({
         "ok": successful_cycle,
         "orchestration_completed": True,

@@ -22,6 +22,20 @@ from openfooty_agents.providers.routing import FailureKind, classify_failure, ch
 
 _MAX_INLINE_RETRY_AFTER_SECONDS = 30.0
 _MAX_EXPONENTIAL_BACKOFF_SECONDS = 8.0
+_PROVIDER_USAGE: dict[str, dict[str, int]] = {}
+
+
+def reset_provider_usage() -> None:
+    _PROVIDER_USAGE.clear()
+
+
+def provider_usage_snapshot() -> dict[str, dict[str, int]]:
+    return {name: dict(counts) for name, counts in _PROVIDER_USAGE.items()}
+
+
+def _record_usage(provider: str, outcome: str) -> None:
+    counts = _PROVIDER_USAGE.setdefault(provider, {})
+    counts[outcome] = counts.get(outcome, 0) + 1
 
 
 @dataclass(frozen=True)
@@ -479,10 +493,12 @@ def generate_with_fallback(
                         response_schema if current in ("gemini", "cloudflare") else None
                     ),
                 )
+            _record_usage(current, "success")
             if cooldown_ledger is not None:
                 cooldown_ledger.clear(current)
             return response
         except ProviderError as exc:
+            _record_usage(current, exc.kind.value)
             if cooldown_ledger is not None:
                 seconds = exc.retry_after_seconds
                 if seconds is None:

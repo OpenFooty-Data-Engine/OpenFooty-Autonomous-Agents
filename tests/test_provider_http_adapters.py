@@ -387,6 +387,25 @@ class ProviderAdapterTests(unittest.TestCase):
                 generate_with_fallback(("nvidia",), "hi", cooldown_ledger=ledger)
         self.assertEqual(ledger.deferred, [("nvidia", 120)])
 
+    def test_usage_snapshot_counts_successful_calls(self):
+        from openfooty_agents.providers.http_adapters import (
+            provider_usage_snapshot, reset_provider_usage,
+        )
+
+        reset_provider_usage()
+        self.addCleanup(reset_provider_usage)
+        with patch.dict(os.environ, {
+            "NVIDIA_API_KEY": "secret",
+            "NVIDIA_MODEL": "model",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        }), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": "Hello"}}]},
+        ):
+            generate_with_fallback(("nvidia",), "hi")
+        self.assertEqual(provider_usage_snapshot(), {"nvidia": {"success": 1}})
+
     def test_openai_compatible_request_shape(self):
         cfg = ProviderConfig("nvidia", "secret", "model", base_url="https://example.test/v1", zero_cost_confirmed=True)
         with patch.dict(os.environ, {"NVIDIA_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={

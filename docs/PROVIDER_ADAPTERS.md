@@ -123,6 +123,11 @@ by default). The coordinator workflow restores and saves this file per worker
 through the Actions cache, so a provider that failed in one run is not retried
 blindly in the next. Ledger read or write failures never block generation.
 
+Each coordinator worker also writes `artifacts/provider-cost-report-<worker>.json`
+and uploads it as a workflow artifact. The report records `paid_spend_usd: 0`,
+the ready providers, per-provider call outcomes, active cooldowns, and the run
+summary. It never prints credential values.
+
 The readiness result is a configuration preflight only. A provider marked ready
 has not been contacted, its live quota has not been measured, and its billing
 entitlement has not been independently verified by this workflow. It must never
