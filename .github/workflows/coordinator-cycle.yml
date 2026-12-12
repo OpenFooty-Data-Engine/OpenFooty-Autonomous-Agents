@@ -54,6 +54,19 @@ jobs:
       - name: Set up cached Docker builder
         if: steps.queue.outputs.needs_executor == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The image installs the target repositories' test dependencies, which
+      # dominates the build. Layers are cached in a local directory carried by
+      # actions/cache: buildx's own gha exporter needs `actions: write` on the
+      # workflow token, which this job deliberately does not grant.
+      - name: Restore executor image layers
+        id: executor-cache
+        if: steps.queue.outputs.needs_executor == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: state/executor-build-cache-${{ matrix.worker_id }}
+          key: executor-build-cache-${{ matrix.worker_id }}-${{ hashFiles('.github/isolated-worker.Dockerfile') }}
+          restore-keys: |
+            executor-build-cache-${{ matrix.worker_id }}-
       - name: Build disposable isolated executor only when needed
         if: steps.queue.outputs.needs_executor == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -62,6 +75,14 @@ jobs:
           file: .github/isolated-worker.Dockerfile
           tags: openfooty-agent-executor:runtime
           load: true
+          cache-from: type=local,src=state/executor-build-cache-${{ matrix.worker_id }}
+          cache-to: type=local,dest=state/executor-build-cache-${{ matrix.worker_id }},mode=max
+      - name: Save executor image layers
+        if: steps.queue.outputs.needs_executor == 'true' && steps.executor-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: state/executor-build-cache-${{ matrix.worker_id }}
+          key: executor-build-cache-${{ matrix.worker_id }}-${{ hashFiles('.github/isolated-worker.Dockerfile') }}
       - name: Restore provider cooldowns
         if: steps.queue.outputs.needs_executor == 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
