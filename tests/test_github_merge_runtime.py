@@ -1,3 +1,4 @@
+import base64
 import unittest
 import json
 import tempfile
@@ -42,6 +43,15 @@ def make_evidence():
         threads=(MergeThread("thread", True),),
         live_base_sha=BASE,
     )
+
+
+UNPINNED_WORKFLOW_B64 = base64.b64encode(b"""on:
+  pull_request:
+jobs:
+  build:
+    steps:
+      - uses: actions/checkout@v7
+""").decode()
 
 
 class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
@@ -590,9 +600,11 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                         ],
                     }
                 if path.endswith("/actions/runs/123"):
-                    return {"path": ".github/workflows/merge-reconciliation.yml"}
+                    return {"path": ".github/workflows/merge-reconciliation.yml", "head_sha": HEAD}
                 if path.endswith("/actions/runs/124"):
-                    return {"path": ".github/workflows/untrusted-reconcile.yml"}
+                    return {"path": ".github/workflows/untrusted-reconcile.yml", "head_sha": HEAD}
+                if "/contents/.github/workflows/untrusted-reconcile.yml" in path:
+                    return {"content": UNPINNED_WORKFLOW_B64, "encoding": "base64"}
                 if "/actions/runs?head_sha=" in path:
                     return {"workflow_runs": [{
                         "head_sha": HEAD,

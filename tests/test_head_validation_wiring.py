@@ -26,7 +26,10 @@ def _triggers_on_pull_request(text: str) -> bool:
 
 
 def _pins_trusted_main(text: str) -> bool:
-    return bool(re.search(r"^\s+ref:\s*main\s*$", text, re.MULTILINE))
+    """Use the gate's own rule so the test cannot drift from runtime behaviour."""
+    from openfooty_agents.coordinator.github_checks import pins_trusted_ref
+
+    return pins_trusted_ref(text)
 
 
 def _declares_job(text: str, name: str) -> bool:
