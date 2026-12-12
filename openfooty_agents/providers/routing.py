@@ -31,44 +31,80 @@ class RoutingDecision:
     reason: str
 
 
+_QUOTA_TOKENS = (
+    "daily quota", "daily free allocation", "quota exhausted",
+    "requests per day", "perday", "rpd",
+)
+_REFUSAL_TOKENS = ("refusal", "safety policy", "blocked by safety")
+_PERMISSION_TOKENS = (
+    "permission denied", "unauthorized", "forbidden",
+    "public api endpoints access", "hosted inference access",
+)
+_RATE_LIMIT_TOKENS = ("rate limit", "too many requests", "resource exhausted")
+_CONFIGURATION_TOKENS = ("invalid api key", "model not found", "not configured")
+_INVALID_OUTPUT_TOKENS = ("invalid json", "schema validation", "malformed output")
+_TRANSIENT_TOKENS = ("timeout", "temporarily unavailable", "connection reset")
+
+
+def _mentions(text: str, tokens: tuple[str, ...]) -> bool:
+    return any(token in text for token in tokens)
+
+
 def classify_failure(status_code: int | None = None, message: str = "") -> FailureKind:
     """Classify failures conservatively; unknown failures are never retried blindly.
 
-    An explicit transport code decides before any message text, because providers
-    reuse the same words for different conditions. Text is consulted only when the
-    provider gave no code, or to split the two meanings GitHub-style APIs attach
-    to 429: an exhausted daily allowance versus a short burst limit.
+    A transport code decides before any message text, because providers reuse the
+    same words for different conditions. Text is consulted only when the code
+    cannot decide on its own, or to split the two meanings a single code carries:
+
+    - 403 means access denial for one provider and rate limiting for another, so
+      quota and rate-limit wording break the tie;
+    - 429 means either an exhausted daily allowance or a short burst limit;
+    - 400 means either a malformed request or model output that failed the
+      schema, and only the second one is worth a corrective retry.
     """
     text = (message or "").casefold()
-    quota_text = any(token in text for token in (
-        "daily quota", "daily free allocation", "quota exhausted",
-        "requests per day", "perday", "rpd",
-    ))
-    if any(token in text for token in ("refusal", "safety policy", "blocked by safety")):
-        return FailureKind.REFUSAL
+    quota_text = _mentions(text, _QUOTA_TOKENS)
+    rate_limit_text = _mentions(text, _RATE_LIMIT_TOKENS)
+
     if status_code == 402:
         return FailureKind.QUOTA_EXHAUSTED
-    if quota_text and status_code in (None, 402, 429):
-        return FailureKind.QUOTA_EXHAUSTED
-    if status_code in (401, 403, 410):
-        return FailureKind.PERMISSION
-    if status_code == 429:
-        return FailureKind.TRANSIENT
-    if status_code in (400, 404):
-        return FailureKind.CONFIGURATION
     if status_code in (408, 425, 500, 502, 503, 504):
         return FailureKind.TRANSIENT
-    if any(token in text for token in ("permission denied", "unauthorized", "forbidden", "public api endpoints access", "hosted inference access")):
+    if status_code in (401, 410):
         return FailureKind.PERMISSION
+    if status_code == 403:
+        if quota_text:
+            return FailureKind.QUOTA_EXHAUSTED
+        if rate_limit_text:
+            return FailureKind.TRANSIENT
+        return FailureKind.PERMISSION
+    if status_code == 429:
+        return FailureKind.QUOTA_EXHAUSTED if quota_text else FailureKind.TRANSIENT
+    if status_code == 400:
+        if _mentions(text, _REFUSAL_TOKENS):
+            return FailureKind.REFUSAL
+        if _mentions(text, _INVALID_OUTPUT_TOKENS):
+            return FailureKind.INVALID_OUTPUT
+        return FailureKind.CONFIGURATION
+    if status_code == 404:
+        return FailureKind.CONFIGURATION
+
+    if _mentions(text, _REFUSAL_TOKENS):
+        return FailureKind.REFUSAL
     if quota_text:
         return FailureKind.QUOTA_EXHAUSTED
-    if any(token in text for token in ("rate limit", "too many requests", "resource exhausted")):
+    if _mentions(text, _PERMISSION_TOKENS):
+        return FailureKind.PERMISSION
+    if rate_limit_text:
         return FailureKind.TRANSIENT
-    if any(token in text for token in ("invalid api key", "model not found", "not configured")):
+    # Configuration wording outranks transient wording: a provider that is not
+    # configured keeps failing, so it must be skipped instead of retried.
+    if _mentions(text, _CONFIGURATION_TOKENS):
         return FailureKind.CONFIGURATION
-    if any(token in text for token in ("invalid json", "schema validation", "malformed output")):
+    if _mentions(text, _INVALID_OUTPUT_TOKENS):
         return FailureKind.INVALID_OUTPUT
-    if any(token in text for token in ("timeout", "temporarily unavailable", "connection reset")):
+    if _mentions(text, _TRANSIENT_TOKENS):
         return FailureKind.TRANSIENT
     return FailureKind.UNKNOWN
 
