@@ -35,7 +35,7 @@ The controlled sandbox workflow contains narrow, explicit recovery for the known
 
 ## Findings deliberately excluded from this sandbox audit
 
-The previously observed silent skip for `mergeable == false` occurs in the external PR-intake/review path configured through `review_intake_repositories`. That path currently inventories the control-plane repository. It is not evidence of a defect in the sandbox execution boundary, so it is excluded from this sandbox-only audit. It should not be used as a reason to widen intake scope.
+The previously observed silent skip for `mergeable == false` occurs in the external PR-intake/review path configured through `review_intake_repositories`. At the time of this audit that path inventoried only the control-plane repository, so it was excluded from this sandbox-only audit rather than widened as part of it. Sandbox PRs are now registered for independent review explicitly, through the sandbox entry in `review_intake_repositories` in `config/merge_policy.json`, and not as a side effect of this audit.
 
 ## Gemini Live: correct responsibility
 
