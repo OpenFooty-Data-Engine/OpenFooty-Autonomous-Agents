@@ -32,28 +32,43 @@ class RoutingDecision:
 
 
 def classify_failure(status_code: int | None = None, message: str = "") -> FailureKind:
-    """Classify failures conservatively; unknown failures are never retried blindly."""
+    """Classify failures conservatively; unknown failures are never retried blindly.
+
+    An explicit transport code decides before any message text, because providers
+    reuse the same words for different conditions. Text is consulted only when the
+    provider gave no code, or to split the two meanings GitHub-style APIs attach
+    to 429: an exhausted daily allowance versus a short burst limit.
+    """
     text = (message or "").casefold()
-    if any(token in text for token in ("refusal", "safety policy", "blocked by safety")):
-        return FailureKind.REFUSAL
-    if status_code in (401, 403, 410) or any(token in text for token in ("permission denied", "unauthorized", "forbidden", "public api endpoints access", "hosted inference access")):
-        return FailureKind.PERMISSION
-    if any(token in text for token in (
+    quota_text = any(token in text for token in (
         "daily quota", "daily free allocation", "quota exhausted",
         "requests per day", "perday", "rpd",
-    )):
+    ))
+    if any(token in text for token in ("refusal", "safety policy", "blocked by safety")):
+        return FailureKind.REFUSAL
+    if status_code == 402:
         return FailureKind.QUOTA_EXHAUSTED
-    # HTTP 429 is not synonymous with a daily quota. Providers also use it for
-    # short-lived RPM/TPM limits; those are transient and must respect Retry-After.
-    if status_code == 429 or any(token in text for token in (
-        "rate limit", "too many requests", "resource exhausted",
-    )):
+    if quota_text and status_code in (None, 402, 429):
+        return FailureKind.QUOTA_EXHAUSTED
+    if status_code in (401, 403, 410):
+        return FailureKind.PERMISSION
+    if status_code == 429:
         return FailureKind.TRANSIENT
-    if status_code in (400, 404) or any(token in text for token in ("invalid api key", "model not found", "not configured")):
+    if status_code in (400, 404):
+        return FailureKind.CONFIGURATION
+    if status_code in (408, 425, 500, 502, 503, 504):
+        return FailureKind.TRANSIENT
+    if any(token in text for token in ("permission denied", "unauthorized", "forbidden", "public api endpoints access", "hosted inference access")):
+        return FailureKind.PERMISSION
+    if quota_text:
+        return FailureKind.QUOTA_EXHAUSTED
+    if any(token in text for token in ("rate limit", "too many requests", "resource exhausted")):
+        return FailureKind.TRANSIENT
+    if any(token in text for token in ("invalid api key", "model not found", "not configured")):
         return FailureKind.CONFIGURATION
     if any(token in text for token in ("invalid json", "schema validation", "malformed output")):
         return FailureKind.INVALID_OUTPUT
-    if status_code in (408, 425, 500, 502, 503, 504) or any(token in text for token in ("timeout", "temporarily unavailable", "connection reset")):
+    if any(token in text for token in ("timeout", "temporarily unavailable", "connection reset")):
         return FailureKind.TRANSIENT
     return FailureKind.UNKNOWN
 
