@@ -30,12 +30,14 @@
       ],
       "primary": {
         "provider": "gemini",
-        "model_family": "Gemini Flash"
+        "model_family": "Gemini Flash",
+        "model_id": "gemini-3.8-flash"
       },
       "fallbacks": [
         {
           "provider": "cloudflare",
-          "model_family": "Cloudflare Workers AI free model"
+          "model_family": "Cloudflare Workers AI free model",
+          "model_id": "@cf/zai-org/glm-4.7-flash"
         }
       ],
       "risk_class": "coordination",
@@ -43,7 +45,7 @@
     },
     {
       "id": "engineering",
-      "name": "Engineering 1 — New Development",
+      "name": "Engineering 1 \u2014 New Development",
       "responsibilities": [
         "take newly approved engineering tasks from the general queue",
         "implement one bounded new work item at a time",
@@ -53,12 +55,14 @@
       ],
       "primary": {
         "provider": "gemini",
-        "model_family": "Gemini Flash"
+        "model_family": "Gemini Flash",
+        "model_id": "gemini-3.8-flash"
       },
       "fallbacks": [
         {
           "provider": "cloudflare",
-          "model_family": "Cloudflare Workers AI free model"
+          "model_family": "Cloudflare Workers AI free model",
+          "model_id": "@cf/zai-org/glm-4.7-flash"
         }
       ],
       "risk_class": "code_generation",
@@ -66,7 +70,7 @@
     },
     {
       "id": "engineering2",
-      "name": "Engineering 2 — Reviewer Feedback Repair",
+      "name": "Engineering 2 \u2014 Reviewer Feedback Repair",
       "responsibilities": [
         "consume only durable reviewer-feedback repair tasks created from trusted exact-head review findings",
         "analyse each reviewer finding and map it to its permitted source path",
@@ -77,12 +81,14 @@
       ],
       "primary": {
         "provider": "gemini",
-        "model_family": "Gemini Flash"
+        "model_family": "Gemini Flash",
+        "model_id": "gemini-3.8-flash"
       },
       "fallbacks": [
         {
           "provider": "cloudflare",
-          "model_family": "Cloudflare Workers AI free model"
+          "model_family": "Cloudflare Workers AI free model",
+          "model_id": "@cf/zai-org/glm-4.7-flash"
         }
       ],
       "risk_class": "code_generation",
@@ -99,12 +105,37 @@
       ],
       "primary": {
         "provider": "gemini",
-        "model_family": "Gemini Flash"
+        "model_family": "Gemini Flash",
+        "model_id": "gemini-3.8-flash"
       },
       "fallbacks": [
         {
           "provider": "cloudflare",
-          "model_family": "Cloudflare Workers AI free model"
+          "model_family": "Cloudflare Workers AI free model",
+          "model_id": "@cf/google/gemma-4-26b-a4b-it"
+        }
+      ],
+      "risk_class": "independent_review",
+      "write_access": "read_only_comment_or_evidence_packet_no_approval_or_merge"
+    },
+    {
+      "id": "auditor",
+      "name": "Independent Pull Request Auditor",
+      "responsibilities": [
+        "review every pull request diff against its stated intent",
+        "refuse approval while an actionable defect remains",
+        "require both model passes for high-risk changes"
+      ],
+      "primary": {
+        "provider": "gemini",
+        "model_family": "Gemini Flash",
+        "model_id": "gemini-3.8-flash"
+      },
+      "fallbacks": [
+        {
+          "provider": "cloudflare",
+          "model_family": "Gemma 4 26B",
+          "model_id": "@cf/google/gemma-4-26b-a4b-it"
         }
       ],
       "risk_class": "independent_review",
@@ -122,12 +153,14 @@
       ],
       "primary": {
         "provider": "cloudflare",
-        "model_family": "GLM-4.7 Flash"
+        "model_family": "GLM-4.7 Flash",
+        "model_id": "@cf/zai-org/glm-4.7-flash"
       },
       "fallbacks": [
         {
           "provider": "gemini",
-          "model_family": "Gemini Flash"
+          "model_family": "Gemini Flash",
+          "model_id": "gemini-3.8-flash"
         }
       ],
       "risk_class": "testing",
@@ -144,12 +177,14 @@
       ],
       "primary": {
         "provider": "gemini",
-        "model_family": "Gemini Flash"
+        "model_family": "Gemini Flash",
+        "model_id": "gemini-3.8-flash"
       },
       "fallbacks": [
         {
           "provider": "cloudflare",
-          "model_family": "Cloudflare Workers AI free model"
+          "model_family": "Cloudflare Workers AI free model",
+          "model_id": "@cf/google/gemma-4-26b-a4b-it"
         }
       ],
       "risk_class": "system_validation",
@@ -166,12 +201,14 @@
       ],
       "primary": {
         "provider": "cloudflare",
-        "model_family": "Gemma 4 26B or GLM-4.7 Flash"
+        "model_family": "Gemma 4 26B or GLM-4.7 Flash",
+        "model_id": "@cf/google/gemma-4-26b-a4b-it"
       },
       "fallbacks": [
         {
           "provider": "gemini",
-          "model_family": "Gemini Flash"
+          "model_family": "Gemini Flash",
+          "model_id": "gemini-3.8-flash"
         }
       ],
       "risk_class": "data_quality",
@@ -188,12 +225,14 @@
       ],
       "primary": {
         "provider": "gemini",
-        "model_family": "Gemini Flash"
+        "model_family": "Gemini Flash",
+        "model_id": "gemini-3.8-flash"
       },
       "fallbacks": [
         {
           "provider": "cloudflare",
-          "model_family": "Cloudflare Workers AI free model"
+          "model_family": "Cloudflare Workers AI free model",
+          "model_id": "@cf/google/gemma-4-26b-a4b-it"
         }
       ],
       "risk_class": "research",

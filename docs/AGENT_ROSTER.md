@@ -11,6 +11,7 @@ upgrades are prohibited.
 | Main Coordinator and Task Dispatcher | Google Gemini Flash | Cloudflare Workers AI (GLM family) | Split tasks, assign idle agents, manage dependencies, leases and milestones |
 | Engineering and Coding | NVIDIA NIM (Nemotron family) | Cloudflare Workers AI (GLM-4.7 Flash or Gemma 4 26B), Google Gemini Flash | Implement bounded changes and focused tests |
 | Independent Evidence Review | Google Gemini Flash | NVIDIA NIM (Nemotron family) | Independently verify exact-SHA evidence and prepare review packets |
+| Independent Pull Request Auditor | Google Gemini 3.8 Flash (`gemini-3.8-flash`) | Cloudflare Workers AI Gemma 4 26B (`@cf/google/gemma-4-26b-a4b-it`) | Review every pull request diff, refuse approval while an actionable defect remains, and require both model passes for high-risk changes |
 | Testing and Failure Recovery | Cloudflare Workers AI (GLM-4.7 Flash) | Google Gemini Flash, NVIDIA Nemotron | Diagnose failures and create minimal repair tasks |
 | End-to-End Readiness | NVIDIA NIM (Nemotron family) | Google Gemini Flash | Trace fixture collection through prediction, storage, final result and learning |
 | Data Collection and Validation | Cloudflare Workers AI (Gemma 4 26B or GLM-4.7 Flash) | Google Gemini Flash, NVIDIA Nemotron | Validate payloads, provenance, duplicates, missingness and entity mapping |
@@ -19,6 +20,23 @@ upgrades are prohibited.
 ## Cloudflare Workers AI free models
 
 Cloudflare documents a shared free allocation of 10,000 Neurons per day, resetting at 00:00 UTC. The initial model candidates are `@cf/zai-org/glm-4.7-flash` for fast tool-use and coding tasks and `@cf/google/gemma-4-26b-a4b-it` for reasoning and review. Model/account access and remaining allowance must be checked before use; the router must stop at the free allocation and must not trigger paid overages.
+
+## Model placement
+
+Each roster seat names an exact `model_id` for its primary route and for every
+fallback, so a review or a patch is never silently served by a cheaper model
+than the seat was given.
+
+| Seat | Gemini | Cloudflare Workers AI |
+|---|---|---|
+| Coordinator, engineering, engineering2, testing recovery | `gemini-3.8-flash` | `@cf/zai-org/glm-4.7-flash` (coding and tool use) |
+| Evidence review, auditor, e2e readiness, data validation, research and docs | `gemini-3.8-flash` | `@cf/google/gemma-4-26b-a4b-it` (reasoning and review) |
+
+The runtime resolves each model in this order: `secrets.<NAME>_MODEL`, then
+`vars.<NAME>_MODEL`, then the documented default. The auditor lane reads
+`CLOUDFLARE_AUDITOR_MODEL` before the shared `CLOUDFLARE_MODEL`, so reviewing
+code with a reasoning-grade model does not force the coding seats onto it as
+well.
 
 ## Kimi and DeepSeek model families
 
