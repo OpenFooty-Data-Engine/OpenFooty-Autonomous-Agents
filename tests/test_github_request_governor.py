@@ -169,3 +169,70 @@ class GitHubRequestGovernorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConcurrentGovernorTests(unittest.TestCase):
+    """Parallel audit threads share one governor; the budget must still hold."""
+
+    def test_concurrent_reservations_never_exceed_the_budget(self):
+        import threading
+
+        # Eight threads race for 160 reservations. The exact stopping point is
+        # policy arithmetic (role cap, protected reserves); what must hold is that
+        # every granted reservation is counted exactly once.
+        governor = GitHubRequestGovernor(max_requests=100)
+        start = threading.Barrier(8)
+        granted = []
+        denied = []
+        guard = threading.Lock()
+
+        def worker():
+            start.wait()
+            for _ in range(20):
+                try:
+                    governor.reserve("publisher")
+                except RuntimeError:
+                    with guard:
+                        denied.append(1)
+                    return
+                with guard:
+                    granted.append(1)
+
+        threads = [threading.Thread(target=worker) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        snapshot = governor.snapshot()
+        self.assertEqual(len(granted), snapshot["requests"])
+        self.assertEqual(len(granted), snapshot["identity_requests"]["publisher"])
+        self.assertLessEqual(len(granted), 50, "the publisher role cap must hold")
+        self.assertGreater(len(denied), 0, "the cap must eventually refuse work")
+
+    def test_concurrent_cache_writes_keep_the_cache_bounded(self):
+        import threading
+
+        governor = GitHubRequestGovernor(max_cache_entries=4)
+        start = threading.Barrier(8)
+        errors = []
+
+        def worker(worker_id):
+            start.wait()
+            try:
+                for index in range(50):
+                    governor.store("publisher", f"https://api.github.com/x/{worker_id}/{index}",
+                                   {"value": index}, {"ETag": "x"})
+                    governor.lookup("publisher", f"https://api.github.com/x/{worker_id}/{index}")
+                    governor.snapshot()
+            except Exception as exc:  # noqa: BLE001 - any race surfaces here
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(index,)) for index in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(errors, [])
+        self.assertLessEqual(governor.snapshot()["cache_entries"], 4)

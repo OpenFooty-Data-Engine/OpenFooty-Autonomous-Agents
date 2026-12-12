@@ -28,7 +28,7 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
         or not {"trusted_submitter_logins", "auditor_logins", "repositories"}.issubset(payload)
         or set(payload) - {
             "trusted_submitter_logins", "auditor_logins", "repositories",
-            "execution_targets", "max_dispatch_per_cycle",
+            "execution_targets", "max_dispatch_per_cycle", "max_parallel_audits",
         }
     ):
         raise RuntimeConfigurationError("Runtime policy schema is invalid")
@@ -128,6 +128,16 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
             "max_dispatch_per_cycle must be an integer between 1 and 3",
         )
     payload["max_dispatch_per_cycle"] = max_dispatch
+    max_parallel = payload.get("max_parallel_audits", 1)
+    if (
+        isinstance(max_parallel, bool)
+        or not isinstance(max_parallel, int)
+        or not 1 <= max_parallel <= 3
+    ):
+        raise RuntimeConfigurationError(
+            "max_parallel_audits must be an integer between 1 and 3",
+        )
+    payload["max_parallel_audits"] = max_parallel
     return payload
 
 

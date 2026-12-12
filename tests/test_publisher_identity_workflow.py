@@ -37,7 +37,12 @@ class PublisherIdentityWorkflowTests(unittest.TestCase):
     def test_only_explicit_rate_limit_failure_can_activate_secondary(self):
         runtime = Path("openfooty_agents/coordinator/github_merge_runtime.py").read_text()
         self.assertIn('return "_rate_limited" in message or message.startswith("github_api_http_429_")', runtime)
-        self.assertIn("if not self._is_rate_limit_error(exc) or self.fallback_used or not self.secondary_token:", runtime)
+        # Failover stays rate-limit-only and happens at most once. The
+        # already-used check moved under a lock so two audit threads cannot both
+        # activate the secondary identity.
+        self.assertIn("if not self._is_rate_limit_error(exc) or not self.secondary_token:", runtime)
+        self.assertIn("with self._failover_lock:", runtime)
+        self.assertIn("if not self.fallback_used:", runtime)
         self.assertIn("profile = backup.get(\"/user\", fresh=True)", runtime)
         self.assertIn("login.casefold() != self.expected_secondary_login.casefold()", runtime)
         self.assertIn("publisher_api_never_fails_over_for_permission_errors", Path("tests/test_github_merge_runtime.py").read_text())

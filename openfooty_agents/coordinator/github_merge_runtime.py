@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import urllib.error
+import threading
 import urllib.request
 from pathlib import Path
 from urllib.parse import quote
@@ -165,6 +166,8 @@ class PublisherGitHubAPI(GitHubAPI):
         self.expected_secondary_login = expected_secondary_login
         self.active_login = ""
         self.fallback_used = False
+        # Parallel audit threads share this client; failover must happen once.
+        self._failover_lock = threading.Lock()
 
     @staticmethod
     def _is_rate_limit_error(error: RuntimeError) -> bool:
@@ -193,9 +196,11 @@ class PublisherGitHubAPI(GitHubAPI):
         try:
             return super().request(method, url, payload, fresh=fresh)
         except RuntimeError as exc:
-            if not self._is_rate_limit_error(exc) or self.fallback_used or not self.secondary_token:
+            if not self._is_rate_limit_error(exc) or not self.secondary_token:
                 raise
-            self._activate_secondary()
+            with self._failover_lock:
+                if not self.fallback_used:
+                    self._activate_secondary()
             return super().request(method, url, payload, fresh=fresh)
 
     def verify_identity(self) -> str:
