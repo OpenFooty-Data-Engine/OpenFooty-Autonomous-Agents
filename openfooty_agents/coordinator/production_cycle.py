@@ -735,6 +735,7 @@ def _run_guarded_merge_reconciliation(
     secondary_review_token: str = "",
     publisher_api: PublisherGitHubAPI | None = None,
     allow_merge: bool = True,
+    governor: GitHubRequestGovernor | None = None,
 ) -> list[dict[str, Any]]:
     """Audit exact PR heads; merge only when explicitly enabled by the caller."""
     if allow_merge and not target_token.strip():
@@ -743,7 +744,7 @@ def _run_guarded_merge_reconciliation(
         return [{"status": "skipped", "reason": "publisher_evidence_credential_missing"}]
     # One request governor is shared across ledger, publisher, auditor, and
     # merge clients for this reconciliation cycle. Cooldowns are identity-scoped.
-    governor = GitHubRequestGovernor()
+    governor = governor or GitHubRequestGovernor()
     store.governor = governor
     store.identity_label = "ledger"
     cooldown_store = (
@@ -1365,7 +1366,13 @@ def main(argv: list[str] | None = None) -> int:
         _configure_publisher_identity(publisher_token, secondary_publisher_token)
         runtime_policy = load_runtime_policy(policy_raw)
         store = GitHubContentsLedgerStore(token=github_token)
-        evidence_reader = GitHubCompletionEvidenceReader(read_token)
+        # One governor per run: review reconciliation and the guarded merge
+        # gate read the same pull requests, so the second read is a cache hit
+        # and every read counts against the same budget.
+        cycle_governor = GitHubRequestGovernor()
+        evidence_reader = GitHubCompletionEvidenceReader(
+            read_token, governor=cycle_governor, identity_label="merge",
+        )
         reconnaissance_reports: dict[str, Any] = {}
         executor = ProductionExecutor(
             read_token=read_token, publisher_token=publisher_token,
@@ -1408,6 +1415,7 @@ def main(argv: list[str] | None = None) -> int:
                 auditor_token=auditor_token, review_token=publisher_token,
                 secondary_review_token=secondary_publisher_token,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
+                governor=cycle_governor,
             )
             cycles.append({
                 "cycle": cycle_number,

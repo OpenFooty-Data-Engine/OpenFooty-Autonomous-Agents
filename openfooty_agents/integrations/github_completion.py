@@ -64,17 +64,40 @@ class CompletionReadError(RuntimeError):
 class GitHubCompletionEvidenceReader:
     """Collect PR, tree, check-run, review and inline-finding evidence read-only."""
 
-    def __init__(self, token: str, *, timeout_seconds: int = 20) -> None:
+    def __init__(
+        self,
+        token: str,
+        *,
+        timeout_seconds: int = 20,
+        governor=None,
+        identity_label: str = "merge",
+    ) -> None:
         if not isinstance(token, str) or not token.strip():
             raise ValueError("A read-only GitHub token is required")
         if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or timeout_seconds < 1:
             raise ValueError("Timeout must be a positive integer")
+        if not isinstance(identity_label, str) or not identity_label.strip():
+            raise ValueError("A non-empty identity label is required")
         self._token = token.strip()
         self._timeout = timeout_seconds
+        # A governor makes repeated reads of the same evidence free and counts
+        # them against the cycle budget. Without one the reader is unmetered,
+        # which is only acceptable for offline tests.
+        self._governor = governor
+        self._identity = identity_label.strip()
 
     def _request(self, path: str):
+        url = f"{_API_ROOT}{path}"
+        if self._governor is not None:
+            found, cached = self._governor.lookup(self._identity, url)
+            if found:
+                return cached[0]
+            try:
+                self._governor.reserve(self._identity)
+            except RuntimeError as exc:
+                raise CompletionReadError(f"GitHub evidence request deferred ({exc})") from None
         request = Request(
-            f"{_API_ROOT}{path}",
+            url,
             headers={
                 "Authorization": f"Bearer {self._token}",
                 "Accept": "application/vnd.github+json",
@@ -86,7 +109,15 @@ class GitHubCompletionEvidenceReader:
         try:
             with urlopen(request, timeout=self._timeout) as response:
                 result = json.loads(response.read().decode("utf-8"))
+                if self._governor is not None:
+                    self._governor.observe_headers(self._identity, response.headers)
+                    self._governor.store(self._identity, url, result, response.headers)
         except HTTPError as exc:
+            if self._governor is not None:
+                headers = exc.headers or {}
+                self._governor.observe_headers(self._identity, headers)
+                if exc.code == 429 or str(headers.get("X-RateLimit-Remaining", "")).strip() == "0":
+                    self._governor.record_rate_limit(self._identity, headers)
             raise CompletionReadError(f"GitHub evidence request failed (HTTP {exc.code})") from None
         except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise CompletionReadError(f"GitHub evidence request failed ({type(exc).__name__})") from None
@@ -124,6 +155,42 @@ class GitHubCompletionEvidenceReader:
         if state == "open":
             return "open"
         raise CompletionReadError("GitHub pull request response omitted a known state")
+
+    def checks_incomplete(
+        self, *, repository: str, pull_request: int, head_sha: str,
+        required_checks: tuple[str, ...],
+    ) -> bool:
+        """Report whether a recorded head still has unfinished required checks.
+
+        One request replaces a full evidence read while the answer is yes: a
+        record cannot settle until every required check completes successfully.
+        """
+        if repository not in ALLOWED_REPOSITORIES:
+            raise ValueError("Repository is outside the approved project scope")
+        if isinstance(pull_request, bool) or not isinstance(pull_request, int) or pull_request < 1:
+            raise ValueError("Pull request number must be positive")
+        if not _SHA.fullmatch(head_sha or ""):
+            raise ValueError("Head SHA must be a full Git object ID")
+        if not required_checks:
+            raise ValueError("Required check names must be non-empty")
+        owner, name = repository.split("/", 1)
+        payload = self._request(
+            f"/repos/{quote(owner)}/{quote(name)}/commits/{head_sha}/check-runs?per_page=100",
+        )
+        if not isinstance(payload, dict) or not isinstance(payload.get("check_runs"), list):
+            raise CompletionReadError("GitHub returned malformed check-run evidence")
+        by_name = {
+            str(item.get("name", "")): item
+            for item in payload["check_runs"]
+            if isinstance(item, dict)
+        }
+        for required in required_checks:
+            run = by_name.get(required)
+            if run is None:
+                return True
+            if run.get("status") != "completed":
+                return True
+        return False
 
     def read(
         self,
