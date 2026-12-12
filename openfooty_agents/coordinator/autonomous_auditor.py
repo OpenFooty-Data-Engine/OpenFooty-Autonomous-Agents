@@ -212,28 +212,80 @@ def _changed_line_ranges(patch: str, line_count: int) -> list[tuple[int, int]]:
     return merged
 
 
+def _merge_ranges(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Return sorted line ranges with touching or overlapping ones merged."""
+    merged = []
+    for start, end in sorted(ranges):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _block_end(lines: list[str], header: int) -> int:
+    """Return the last line number of the indented block opened at header."""
+    indent = len(lines[header]) - len(lines[header].lstrip())
+    last = header + 1
+    for index in range(header + 1, len(lines)):
+        stripped = lines[index].strip()
+        if not stripped:
+            continue
+        if len(lines[index]) - len(lines[index].lstrip()) <= indent:
+            break
+        last = index + 1
+    return last
+
+
+def _enclosing_block(lines: list[str], start: int, end: int) -> tuple[int, int]:
+    """Widen a changed range to the def or class that contains it.
+
+    A finding about control flow needs the enclosing block: an excerpt that
+    stops at a hunk boundary invites claims about branches the auditor cannot
+    see, and those claims are indistinguishable from real defects.
+    """
+    for header in range(start - 1, -1, -1):
+        if not lines[header].strip().startswith(("def ", "async def ", "class ")):
+            continue
+        body_end = _block_end(lines, header)
+        if body_end < start:
+            return start, end
+        return header + 1, max(end, body_end)
+    return start, end
+
+
+def _render_windows(
+    lines: list[str], ranges: list[tuple[int, int]], budget: int,
+) -> tuple[str, list[list[int]]] | None:
+    """Render the widest context ladder that fits the budget, or None."""
+    for radius in (24, 12, 6, 2, 0):
+        windows = _merge_ranges([
+            (max(1, start - radius), min(len(lines), end + radius))
+            for start, end in ranges
+        ])
+        rendered = []
+        for start, end in windows:
+            rendered.extend(f"{number}: {lines[number - 1]}" for number in range(start, end + 1))
+        metadata = f"[bounded current-file excerpt; line ranges: {windows}]\n"
+        candidate = metadata + "\n".join(rendered)
+        if len(candidate.encode("utf-8")) <= budget:
+            return candidate, [[start, end] for start, end in windows]
+    return None
+
+
 def _excerpt_current_file(content: str, patch: str, budget: int) -> tuple[str, list[list[int]]]:
     """Select line-numbered context around changed hunks without silently claiming completeness."""
     lines = content.splitlines()
     ranges = _changed_line_ranges(patch, len(lines))
     if not ranges:
         ranges = [(1, min(len(lines), 1))]
-    for radius in (24, 12, 6, 2, 0):
-        windows = []
-        for start, end in ranges:
-            window = (max(1, start - radius), min(len(lines), end + radius))
-            if windows and window[0] <= windows[-1][1] + 1:
-                windows[-1] = (windows[-1][0], max(windows[-1][1], window[1]))
-            else:
-                windows.append(window)
-        rendered = []
-        for start, end in windows:
-            rendered.extend(f"{number}: {lines[number - 1]}" for number in range(start, end + 1))
-        excerpt = "\n".join(rendered)
-        metadata = f"[bounded current-file excerpt; line ranges: {windows}]\n"
-        candidate = metadata + excerpt
-        if len(candidate.encode("utf-8")) <= budget:
-            return candidate, [[start, end] for start, end in windows]
+    # Prefer whole enclosing blocks; a block that will not fit falls back to
+    # the hunks alone so the excerpt still names what it omits.
+    widened = _merge_ranges([_enclosing_block(lines, start, end) for start, end in ranges])
+    for candidate_ranges in (widened, ranges):
+        rendered = _render_windows(lines, candidate_ranges, budget)
+        if rendered is not None:
+            return rendered
     # A pathological single line can exceed the budget; preserve its beginning and
     # explicitly mark truncation rather than failing the entire independent review.
     first = ranges[0][0]
