@@ -35,10 +35,16 @@ class AgentRosterConfigTests(unittest.TestCase):
             self.assertIn(agent["primary"]["provider"], allowed)
             for fallback in agent["fallbacks"]:
                 self.assertIn(fallback["provider"], allowed)
-        self.assertNotIn("groq", self.data["providers"])
+        groq = self.data["providers"]["groq"]
+        self.assertFalse(groq["enabled"])
+        self.assertFalse(groq["free_tier_candidate"])
+        self.assertEqual(groq["status"], "disabled_account_signup_unavailable")
         self.assertFalse(self.data["providers"]["zai"]["enabled"])
-        self.assertFalse(self.data["providers"]["nvidia"]["enabled"])
-        self.assertFalse(self.data["providers"]["nvidia"]["free_tier_candidate"])
+        nvidia = self.data["providers"]["nvidia"]
+        self.assertTrue(nvidia["enabled"])
+        self.assertTrue(nvidia["free_tier_candidate"])
+        self.assertEqual(nvidia["data_policy_confirmation_env"], "NVIDIA_FREE_DATA_POLICY_CONFIRMED")
+        self.assertEqual(nvidia["status"], "candidate_for_account_smoke_test")
         cloudflare = self.data["providers"]["cloudflare"]
         model_ids = {model["model_id"] for model in cloudflare["free_models"]}
         self.assertIn("@cf/zai-org/glm-4.7-flash", model_ids)

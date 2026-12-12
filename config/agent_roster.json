@@ -263,11 +263,21 @@
       "display_name": "NVIDIA API Catalog / NIM",
       "secret_name": "NVIDIA_API_KEY",
       "zero_cost_confirmation_env": "NVIDIA_ZERO_COST_CONFIRMED",
-      "free_tier_candidate": false,
-      "quota_policy": "disabled_no_requests_until_endpoint_permission_and_exact_account_free_entitlement_are_verified",
+      "data_policy_confirmation_env": "NVIDIA_FREE_DATA_POLICY_CONFIRMED",
+      "free_tier_candidate": true,
+      "quota_policy": "free_tier_candidate; exact account/model free entitlement must pass the readiness preflight and a manual smoke test before routing",
       "must_block_paid_overage": true,
+      "enabled": true,
+      "status": "candidate_for_account_smoke_test"
+    },
+    "groq": {
+      "display_name": "Groq API",
+      "secret_name": "GROQ_API_KEY",
+      "free_tier_candidate": false,
       "enabled": false,
-      "status": "dormant_until_account_endpoint_and_zero_cost_entitlement_are_verified"
+      "quota_policy": "disabled_account_signup_unavailable",
+      "must_block_paid_overage": true,
+      "status": "disabled_account_signup_unavailable"
     },
     "zai": {
       "display_name": "Z.ai GLM API",

@@ -6,8 +6,9 @@ The runtime contains stdlib HTTP adapters for the following provider APIs:
 |---|---|---|---|
 | Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ZERO_COST_CONFIRMED=true` | Gemini generateContent | Eligible only when the selected model/account is on its free tier |
 | Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL`, `CLOUDFLARE_ZERO_COST_CONFIRMED=true` | Workers AI run | Eligible only within the account's free allowance |
-| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Eligible only for a free NIM/API allowance |
+| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_ZERO_COST_CONFIRMED=true`, `NVIDIA_FREE_DATA_POLICY_CONFIRMED=true` | OpenAI-compatible chat completions | Free-tier candidate; eligible only after both attestations and a manual account smoke test |
 | Kilo AI Gateway | Anonymous; no API key. Requires `KILO_FREE_ZERO_COST_CONFIRMED=true` and `KILO_FREE_DATA_POLICY_CONFIRMED=true` | OpenAI-compatible chat completions | Manual-only adapter, pinned to `recursive/flint-v1.1:free`; not in production role routing |
+| Groq | Not configured | OpenAI-compatible chat completions | **Disabled: account signup unavailable** |
 | Z.ai | Not configured | OpenAI-compatible chat completions | **Disabled: no verified $0 entitlement** |
 | Kimi direct API | `KIMI_API_KEY`, `KIMI_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
 | DeepSeek direct API | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
@@ -25,10 +26,16 @@ The production preference lists are in
 `openfooty_agents/providers/role_routing.py`. The active candidates are:
 
 - **Coordinator:** Gemini, Cloudflare, NVIDIA.
-- **Engineering:** NVIDIA, Cloudflare, Gemini.
+- **Engineering (1 and 2):** Gemini, Cloudflare, NVIDIA.
 - **Evidence review:** Gemini, Cloudflare, NVIDIA.
 - **Independent auditor:** Cloudflare, Gemini, NVIDIA.
 - **Testing/recovery and data validation:** Cloudflare, Gemini, NVIDIA.
+- **E2E readiness and research/docs:** Gemini, Cloudflare, NVIDIA.
+
+NVIDIA is the first entry in the shared `FREE_PROVIDER_FALLBACKS` list, so it is
+available as a last-resort fallback for every role. It is never used until the
+zero-cost and free-data-policy attestations are both true and a manual account
+smoke test has passed. Groq is excluded from all routing.
 
 These are candidate preferences, not proof that a particular model/account is
 currently free. Before a provider is enabled, verify its account entitlement,
@@ -42,6 +49,8 @@ exhaustion instead of spending money.
 - Keep credentials only in the private central repository's GitHub Actions
   secret store; never commit values.
 - Missing credentials or a missing `*_ZERO_COST_CONFIRMED=true` flag disable that provider.
+- NVIDIA also requires `NVIDIA_FREE_DATA_POLICY_CONFIRMED=true`; either missing attestation disables it.
+- The OpenAI-compatible adapter reads `reasoning_content` (then `reasoning`) when a reasoning model returns an empty `content`, as NVIDIA NIM and vLLM do.
 - A 429/quota exhaustion skips the provider until its documented reset.
 - Authentication/permission failures raise an operator alert and are never retried blindly. NVIDIA HTTP 410 is treated as an access/entitlement failure: verify hosted Public API Endpoints access for the NVIDIA organization or contact NVIDIA support; changing model IDs does not repair missing account provisioning.
 - Transient transport/server failures may receive bounded retries.
@@ -89,7 +98,7 @@ add its key, model ID and matching confirmation flag to GitHub Actions secrets:
 | Provider | Credential/config names | Required zero-cost confirmation |
 |---|---|---|
 | Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` | `GEMINI_ZERO_COST_CONFIRMED=true` |
-| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | `NVIDIA_ZERO_COST_CONFIRMED=true` |
+| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | `NVIDIA_ZERO_COST_CONFIRMED=true` and `NVIDIA_FREE_DATA_POLICY_CONFIRMED=true` |
 | Cloudflare | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL` | `CLOUDFLARE_ZERO_COST_CONFIRMED=true` |
 | Kilo AI Gateway | No API key; pinned model `recursive/flint-v1.1:free` | `KILO_FREE_ZERO_COST_CONFIRMED=true` and `KILO_FREE_DATA_POLICY_CONFIRMED=true` |
 

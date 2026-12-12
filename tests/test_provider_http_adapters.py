@@ -408,12 +408,72 @@ class ProviderAdapterTests(unittest.TestCase):
 
     def test_openai_compatible_request_shape(self):
         cfg = ProviderConfig("nvidia", "secret", "model", base_url="https://example.test/v1", zero_cost_confirmed=True)
-        with patch.dict(os.environ, {"NVIDIA_ZERO_COST_CONFIRMED": "true"}), patch("openfooty_agents.providers.http_adapters._post", return_value={
+        with patch.dict(os.environ, {
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        }), patch("openfooty_agents.providers.http_adapters._post", return_value={
             "choices": [{"message": {"content": "Hello"}}]
         }) as post:
             result = generate("nvidia", "Say hello", config=cfg)
         self.assertEqual(result.text, "Hello")
         self.assertEqual(post.call_args.args[0], "https://example.test/v1/chat/completions")
+
+    def test_nvidia_config_requires_free_data_policy_attestation(self):
+        values = {
+            "NVIDIA_API_KEY": "secret",
+            "NVIDIA_MODEL": "nemotron",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+        }
+        with self.assertRaises(ProviderError):
+            load_provider_config("nvidia", values)
+
+    def test_nvidia_config_loads_with_all_attestations_and_default_endpoint(self):
+        cfg = load_provider_config("nvidia", {
+            "NVIDIA_API_KEY": "secret",
+            "NVIDIA_MODEL": "nemotron",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        })
+        self.assertEqual(cfg.model, "nemotron")
+        self.assertEqual(cfg.base_url, "https://integrate.api.nvidia.com/v1")
+        self.assertTrue(cfg.zero_cost_confirmed)
+
+    def test_groq_is_disabled_even_with_credentials(self):
+        with self.assertRaises(ProviderError):
+            load_provider_config("groq", {
+                "GROQ_API_KEY": "secret",
+                "GROQ_MODEL": "free-model",
+                "GROQ_ZERO_COST_CONFIRMED": "true",
+            })
+
+    def test_reasoning_content_fills_empty_content(self):
+        result = _extract_text(
+            "nvidia", "nemotron",
+            {"choices": [{"message": {"content": "", "reasoning_content": "ANSWER"}}]},
+        )
+        self.assertEqual(result.text, "ANSWER")
+
+    def test_reasoning_fills_empty_content_when_reasoning_content_absent(self):
+        result = _extract_text(
+            "nvidia", "nemotron",
+            {"choices": [{"message": {"content": "", "reasoning": "ANSWER"}}]},
+        )
+        self.assertEqual(result.text, "ANSWER")
+
+    def test_content_is_preferred_over_reasoning_content(self):
+        result = _extract_text(
+            "nvidia", "nemotron",
+            {"choices": [{"message": {"content": "ANSWER", "reasoning_content": "THOUGHT"}}]},
+        )
+        self.assertEqual(result.text, "ANSWER")
+
+    def test_empty_content_and_reasoning_is_invalid(self):
+        with self.assertRaises(ProviderError) as caught:
+            _extract_text(
+                "nvidia", "nemotron",
+                {"choices": [{"message": {"content": "  ", "reasoning_content": ""}}]},
+            )
+        self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
 
     def test_malformed_output_is_invalid(self):
         with self.assertRaises(ProviderError) as caught:

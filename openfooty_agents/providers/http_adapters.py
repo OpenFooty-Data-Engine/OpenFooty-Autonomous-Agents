@@ -88,13 +88,20 @@ ENV = {
     "kilo": ("", "KILO_FREE_MODEL"),
 }
 # Direct Kimi/DeepSeek and unverified Z.ai routes are disabled under the $0 policy.
-DISABLED_PROVIDERS = frozenset({"kimi", "deepseek", "zai"})
+# Groq signup is unavailable to this account, so it is disabled even if a key appears.
+DISABLED_PROVIDERS = frozenset({"groq", "kimi", "deepseek", "zai"})
 ZERO_COST_CONFIRMATION_ENV = {
     "gemini": "GEMINI_ZERO_COST_CONFIRMED",
     "cloudflare": "CLOUDFLARE_ZERO_COST_CONFIRMED",
     "nvidia": "NVIDIA_ZERO_COST_CONFIRMED",
     "kilo": "KILO_FREE_ZERO_COST_CONFIRMED",
 }
+# Providers whose upstream terms require a separate owner attestation before use.
+DATA_POLICY_CONFIRMATION_ENV = {
+    "nvidia": "NVIDIA_FREE_DATA_POLICY_CONFIRMED",
+}
+# These providers use an anonymous or keyless route; no *_API_KEY is required.
+NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations"})
 
 
 DEFAULT_ENDPOINTS = {
@@ -116,6 +123,9 @@ def load_provider_config(provider: str, environ: Mapping[str, str] | None = None
     confirmation_name = ZERO_COST_CONFIRMATION_ENV.get(name)
     if not confirmation_name or values.get(confirmation_name, "").strip().lower() != "true":
         raise ProviderError(name, FailureKind.CONFIGURATION)
+    data_policy_name = DATA_POLICY_CONFIRMATION_ENV.get(name)
+    if data_policy_name and values.get(data_policy_name, "").strip().lower() != "true":
+        raise ProviderError(name, FailureKind.CONFIGURATION)
     key_name, model_name = ENV[name]
     model = values.get(model_name, "").strip()
     if name == "kilo":
@@ -133,7 +143,7 @@ def load_provider_config(provider: str, environ: Mapping[str, str] | None = None
             zero_cost_confirmed=True,
         )
     key = values.get(key_name, "").strip()
-    if not key or not model:
+    if (not key and name not in NO_KEY_REQUIRED_PROVIDERS) or not model:
         raise ProviderError(name, FailureKind.CONFIGURATION)
     if name == "cloudflare":
         account_id = values.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
@@ -280,7 +290,16 @@ def _extract_text(provider: str, model: str, payload: dict, *, json_mode: bool =
                 else:
                     value = None
         else:
-            value = payload["choices"][0]["message"]["content"]
+            message = payload["choices"][0]["message"]
+            value = message.get("content") if isinstance(message, dict) else None
+            # NVIDIA NIM and vLLM report the answer in reasoning_content (or
+            # reasoning) with an empty content field for reasoning models.
+            if not isinstance(value, str) or not value.strip():
+                for key in ("reasoning_content", "reasoning"):
+                    candidate = message.get(key) if isinstance(message, dict) else None
+                    if isinstance(candidate, str) and candidate.strip():
+                        value = candidate
+                        break
         if not isinstance(value, str) or not value.strip():
             raise ValueError("empty model response")
         return ModelResponse(provider, model, value.strip(), finish_reason, candidate_count, text_part_count, thought_part_count, json_mode, schema_passed)
@@ -304,6 +323,7 @@ def generate(
         raise ProviderError(name, FailureKind.CONFIGURATION)
     selected = config or load_provider_config(name)
     confirmation_name = ZERO_COST_CONFIRMATION_ENV.get(name)
+    data_policy_name = DATA_POLICY_CONFIRMATION_ENV.get(name)
     # Re-check at the final call boundary so a manually constructed config
     # cannot bypass the explicit owner zero-cost attestation.
     if (
@@ -311,6 +331,10 @@ def generate(
         or selected.zero_cost_confirmed is not True
         or not confirmation_name
         or os.environ.get(confirmation_name, "").strip().lower() != "true"
+        or (
+            data_policy_name is not None
+            and os.environ.get(data_policy_name, "").strip().lower() != "true"
+        )
         or name in DISABLED_PROVIDERS
         or (name == "kilo" and os.environ.get("KILO_FREE_DATA_POLICY_CONFIRMED", "").strip().lower() != "true")
         or (

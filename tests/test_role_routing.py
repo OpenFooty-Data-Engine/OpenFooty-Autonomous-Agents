@@ -19,17 +19,18 @@ class RoleProviderOverrideTests(unittest.TestCase):
                 ("gemini", "cloudflare"),
             )
 
-    def test_nvidia_is_dormant_for_every_role(self):
+    def test_nvidia_is_the_last_resort_for_every_role(self):
         with patch.dict(os.environ, {}, clear=True):
             for role in (
-                "coordinator", "engineering", "evidence_review", "auditor",
-                "testing_recovery", "e2e_readiness", "data_validation", "research_docs",
+                "coordinator", "engineering", "engineering2", "evidence_review",
+                "auditor", "testing_recovery", "e2e_readiness", "data_validation",
+                "research_docs",
             ):
                 with self.subTest(role=role):
-                    self.assertNotIn("nvidia", providers_for_role(role))
+                    self.assertEqual(providers_for_role(role)[-1], "nvidia")
 
     def test_override_cannot_introduce_unapproved_provider(self):
-        for provider in ("groq", "nvidia", "deepseek"):
+        for provider in ("groq", "deepseek", "zai"):
             with patch.dict(
                 os.environ,
                 {"OPENFOOTY_ENGINEERING_PROVIDER_ORDER": f"gemini,{provider}"},
@@ -40,11 +41,11 @@ class RoleProviderOverrideTests(unittest.TestCase):
                 ):
                     providers_for_role("engineering")
 
-    def test_default_engineering_order_is_gemini_then_cloudflare(self):
+    def test_default_engineering_order_is_gemini_then_cloudflare_then_nvidia(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(
                 providers_for_role("engineering"),
-                ("gemini", "cloudflare"),
+                ("gemini", "cloudflare", "nvidia"),
             )
 
 

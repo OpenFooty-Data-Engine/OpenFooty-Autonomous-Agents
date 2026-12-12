@@ -40,9 +40,28 @@ class RoleProviderRoutingTests(unittest.TestCase):
             self.assertEqual(providers[:2], first_choices)
             self.assertEqual(len(providers), len(set(providers)))
             self.assertNotIn("groq", providers)
-            self.assertNotIn("nvidia", providers)
+            # NVIDIA is an approved candidate but only as the shared fallback.
+            self.assertEqual(providers[-1], "nvidia")
             for disabled in ("kimi", "deepseek", "zai"):
                 self.assertNotIn(disabled, providers)
+
+    def test_free_provider_fallbacks_put_nvidia_first(self):
+        from openfooty_agents.providers.role_routing import FREE_PROVIDER_FALLBACKS
+
+        self.assertEqual(FREE_PROVIDER_FALLBACKS[0], "nvidia")
+        self.assertNotIn("groq", FREE_PROVIDER_FALLBACKS)
+        self.assertEqual(set(FREE_PROVIDER_FALLBACKS), {"nvidia", "gemini", "cloudflare"})
+
+    def test_controlled_override_may_prioritize_nvidia(self):
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(
+            os.environ,
+            {"OPENFOOTY_ENGINEERING_PROVIDER_ORDER": "nvidia,gemini"},
+            clear=False,
+        ):
+            self.assertEqual(providers_for_role(Role.ENGINEERING), ("nvidia", "gemini"))
 
     def test_unknown_role_fails_closed(self):
         with self.assertRaises(ValueError):

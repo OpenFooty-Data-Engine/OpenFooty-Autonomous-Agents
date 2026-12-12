@@ -6,16 +6,27 @@ import os
 from typing import Mapping
 
 
+DATA_POLICY_CONFIRMATION_ENV = {
+    "nvidia": "NVIDIA_FREE_DATA_POLICY_CONFIRMED",
+}
 PROVIDER_REQUIREMENTS = {
     "gemini": ("GEMINI_API_KEY", "GEMINI_FREE_MODELS", "GEMINI_ZERO_COST_CONFIRMED"),
     "cloudflare": (
         "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID",
         "CLOUDFLARE_MODEL", "CLOUDFLARE_ZERO_COST_CONFIRMED",
     ),
+    # NVIDIA NIM is a candidate only after both the zero-cost and the data
+    # policy attestations are present.
+    "nvidia": (
+        "NVIDIA_API_KEY", "NVIDIA_MODEL", "NVIDIA_ZERO_COST_CONFIRMED",
+        DATA_POLICY_CONFIRMATION_ENV["nvidia"],
+    ),
     # Anonymous Kilo access needs no API key; both attestations are required.
     "kilo": ("KILO_FREE_ZERO_COST_CONFIRMED", "KILO_FREE_DATA_POLICY_CONFIRMED"),
 }
-DISABLED_PROVIDERS = ("nvidia", "kimi_direct", "deepseek_direct", "zai")
+# Providers whose route is keyless; never require a *_API_KEY for these.
+NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations"})
+DISABLED_PROVIDERS = ("kimi_direct", "deepseek_direct", "zai")
 
 
 def inspect_provider_readiness(environ: Mapping[str, str] | None = None) -> dict:
@@ -25,6 +36,8 @@ def inspect_provider_readiness(environ: Mapping[str, str] | None = None) -> dict
     for provider, required in PROVIDER_REQUIREMENTS.items():
         missing = []
         for name in required:
+            if name.endswith("_API_KEY") and provider in NO_KEY_REQUIRED_PROVIDERS:
+                continue
             value = values.get(name, "")
             if not isinstance(value, str) or not value.strip():
                 missing.append(name)

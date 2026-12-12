@@ -27,7 +27,7 @@ Configure these in the autonomous-agent repository's **Settings → Secrets and 
 | `GEMINI_API_KEY` | Only after the exact model/account free entitlement is verified. |
 | `CLOUDFLARE_API_TOKEN` | Only after exact account/model free allowance and overage controls are verified. |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account identifier used by the Workers AI endpoint. |
-| `NVIDIA_API_KEY` | Keep absent/inactive until NVIDIA enables endpoint access and free entitlement is verified. |
+| `NVIDIA_API_KEY` | Candidate provider: add only after NVIDIA endpoint access and the exact account/model free entitlement are verified. |
 
 Never put credential values in issues, task descriptions, commits, runtime-policy JSON, logs, or chat.
 
@@ -49,10 +49,10 @@ Configure these in **Settings → Secrets and variables → Actions → Variable
 
 - `OPENFOOTY_RUNTIME_POLICY_JSON`: JSON copied from the reviewed runtime policy, with only explicitly approved target repositories.
 - `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED`: keep unset or `false`; set to `true` only after the complete live acceptance evidence has been reviewed and the owner deliberately approves activation.
-- `GEMINI_ZERO_COST_CONFIRMED`, `CLOUDFLARE_ZERO_COST_CONFIRMED`, and `NVIDIA_ZERO_COST_CONFIRMED`: set to `true` only after independently verifying that the exact account/model cannot incur paid charges.
+- `GEMINI_ZERO_COST_CONFIRMED`, `CLOUDFLARE_ZERO_COST_CONFIRMED`, `NVIDIA_ZERO_COST_CONFIRMED`, and `NVIDIA_FREE_DATA_POLICY_CONFIRMED`: set to `true` only after independently verifying that the exact account/model cannot incur paid charges and that the provider's free data policy is acceptable.
 - `GEMINI_FREE_MODELS`: exact Gemini models confirmed free for the account/project.
 - `CLOUDFLARE_MODEL`: exact tested Cloudflare model.
-- `NVIDIA_MODEL`: keep unset until NVIDIA access is fixed.
+- `NVIDIA_MODEL`: exact NVIDIA model to smoke-test; keep unset until endpoint access is confirmed.
 
 The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksonader003-ship-it`, and requires owner sign-off for every target task. It lists only `OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox`, which is the sole approved target for the controlled pilot. The runtime rejects other targets. The sandbox repository must be created before live acceptance; do not add either paused football repository.
 
@@ -60,8 +60,8 @@ The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksona
 
 - **Cloudflare:** one controlled live smoke request succeeded. Cloudflare documents 10,000 Neurons/day on the Workers Free plan; usage above that requires upgrading to Workers Paid, where usage above the allowance is billed. To preserve the $0 policy, verify the account is on the Workers Free plan, do not upgrade, and use only Free-plan-eligible models such as GLM-4.7 Flash or Gemma 4 26B. If the account is on Workers Paid, do not activate this provider. [Pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Free-plan model eligibility](https://developers.cloudflare.com/changelog/post/2026-07-28-models-require-workers-paid/)
 - **Gemini:** Google lists Gemini 3.8 Flash as free of charge on the Standard Free Tier. The model configuration is present, but recent controlled smoke attempts failed with transient connection-level errors. Connectivity is not verified. Keep the project on the Free Tier; do not upgrade or enable paid-tier routing. [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing/)
-- **NVIDIA:** hosted endpoint access is blocked by an NVIDIA-side permission/endpoint issue. Keep it inactive pending support resolution.
-- **Groq, direct Kimi, and direct DeepSeek:** not in the approved provider roster.
+- **NVIDIA:** enabled as a free-tier candidate. Hosted endpoint access was previously blocked by an NVIDIA-side permission issue; run the readiness preflight and a manual smoke test before any routing.
+- **Groq:** disabled because account signup is unavailable. **Direct Kimi and direct DeepSeek:** not in the approved provider roster.
 
 
 ## Dispatch safety state
