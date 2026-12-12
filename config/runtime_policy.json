@@ -33,5 +33,6 @@
     }
   },
   "max_dispatch_per_cycle": 1,
-  "max_parallel_audits": 1
+  "max_parallel_audits": 1,
+  "max_parallel_reviews": 1
 }

@@ -15,6 +15,7 @@ import time
 from urllib.parse import quote
 
 from openfooty_agents.coordinator.merge_gate import MergePolicy, _is_high_risk
+from openfooty_agents.coordinator.concurrency import map_bounded as _map_bounded
 from openfooty_agents.providers.gemini_model_router import TASK_MODEL_ORDER
 from openfooty_agents.providers.http_adapters import ProviderError, generate_with_fallback
 from openfooty_agents.providers.routing import FailureKind
@@ -423,6 +424,41 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
         raise ProviderError("gemini", FailureKind.CONFIGURATION) from None
 
 
+
+_HIGH_RISK_LANES = ("cloudflare", "gemini")
+
+
+def _actual_provider(provider: str, model: str) -> str:
+    return "gemini_live" if model in TASK_MODEL_ORDER["live_audio"] else provider
+
+
+def _required_lane(prompt: str, provider: str) -> tuple[str, str, dict]:
+    """Run one mandatory high-risk lane; any failure blocks the review."""
+    try:
+        model, review = _model_review(prompt, provider)
+    except Exception as exc:  # noqa: BLE001 - expose only a fixed safe diagnostic
+        failure_code = _safe_provider_failure(
+            exc.provider if isinstance(exc, ProviderError) else provider,
+            exc,
+        )
+        raise ValueError("auditor_provider_unavailable_" + failure_code) from None
+    return _actual_provider(provider, model), model, review
+
+
+def _first_available_lane(prompt: str, providers: tuple[str, ...]) -> tuple[str, str, dict]:
+    """Use the first configured lane that answers; report every failure otherwise."""
+    failures = []
+    for provider in providers:
+        try:
+            model, review = _model_review(prompt, provider)
+        except Exception as exc:  # noqa: BLE001 - do not expose provider payloads
+            failures.append(_safe_provider_failure(provider, exc))
+            continue
+        return _actual_provider(provider, model), model, review
+    failure_code = "_".join(failures) if failures else "unknown"
+    raise ValueError("auditor_model_unavailable_" + failure_code)
+
+
 def audit_and_submit_review(
     read_api,
     reviewer_api,
@@ -433,6 +469,7 @@ def audit_and_submit_review(
     expected_auditor_login: str,
     executor_login: str = "",
     publisher_logins: tuple[str, ...] = (),
+    max_parallel_reviews: int = 1,
 ) -> dict:
     """Run independent model review and submit an exact-head GitHub review.
 
@@ -441,6 +478,12 @@ def audit_and_submit_review(
     window either lane may fall back to Gemini Live; when that happens the
     result explicitly records that provider independence was degraded.
     """
+    if (
+        isinstance(max_parallel_reviews, bool)
+        or not isinstance(max_parallel_reviews, int)
+        or not 1 <= max_parallel_reviews <= 3
+    ):
+        raise ValueError("max_parallel_reviews must be an integer between 1 and 3")
     if expected_auditor_login not in policy.auditor_logins:
         raise ValueError("configured_auditor_not_in_policy")
     profile = reviewer_api.get("/user")
@@ -478,15 +521,14 @@ def audit_and_submit_review(
     review_batches = _partition_review_files(files)
     providers = providers_for_role(Role.AUDITOR)
     high_risk = _is_high_risk(tuple(item["filename"] for item in files), policy)
-    if high_risk and not {"cloudflare", "gemini"}.issubset(set(providers)):
+    if high_risk and not set(_HIGH_RISK_LANES).issubset(set(providers)):
         raise ValueError("high_risk_requires_two_approved_model_providers")
-    model_reviews = []
-    for batch_index, batch in enumerate(review_batches, start=1):
-        # Every changed line is reviewed exactly once. Each batch also receives
-        # the complete bounded current-file context and full PR file inventory,
-        # so reviewers can reason about cross-file behavior without exceeding
-        # the model's strict per-request diff budget.
-        prompt = _prompt(
+    # Every changed line is reviewed exactly once. Each batch also receives the
+    # complete bounded current-file context and full PR file inventory, so
+    # reviewers can reason about cross-file behavior without exceeding the
+    # model's strict per-request diff budget.
+    prompts = [
+        _prompt(
             pr, batch, head_sha, file_contexts,
             review_scope={
                 "batch": batch_index,
@@ -494,37 +536,27 @@ def audit_and_submit_review(
                 "all_changed_paths": [item["filename"] for item in files],
             },
         )
-        if high_risk:
-            for provider in ("cloudflare", "gemini"):
-                try:
-                    model, review = _model_review(prompt, provider)
-                except Exception as exc:  # noqa: BLE001 - expose only a fixed safe diagnostic
-                    failure_code = _safe_provider_failure(
-                        exc.provider if isinstance(exc, ProviderError) else provider,
-                        exc,
-                    )
-                    raise ValueError("auditor_provider_unavailable_" + failure_code) from None
-                actual_provider = "gemini_live" if model in TASK_MODEL_ORDER["live_audio"] else provider
-                model_reviews.append((actual_provider, model, review))
-        else:
-            selected = None
-            failures = []
-            for provider in providers:
-                try:
-                    model, review = _model_review(prompt, provider)
-                    selected = (provider, model, review)
-                    break
-                except Exception as exc:  # noqa: BLE001 - do not expose provider payloads
-                    failures.append(_safe_provider_failure(provider, exc))
-            if selected is None:
-                failure_code = "_".join(failures) if failures else "unknown"
-                raise ValueError("auditor_model_unavailable_" + failure_code)
-            selected_provider, selected_model, selected_review = selected
-            actual_provider = (
-                "gemini_live" if selected_model in TASK_MODEL_ORDER["live_audio"]
-                else selected_provider
-            )
-            model_reviews.append((actual_provider, selected_model, selected_review))
+        for batch_index, batch in enumerate(review_batches, start=1)
+    ]
+    if high_risk:
+        # Both lanes are mandatory, so they are independent work and may run
+        # side by side. Results are still aggregated lane-by-lane in order.
+        jobs = [
+            (batch_index, provider)
+            for batch_index in range(len(prompts))
+            for provider in _HIGH_RISK_LANES
+        ]
+
+        def review_lane(job):
+            batch_index, provider = job
+            return _required_lane(prompts[batch_index], provider)
+
+        model_reviews = list(_map_bounded(review_lane, jobs, max_parallel_reviews))
+    else:
+        model_reviews = list(_map_bounded(
+            lambda prompt: _first_available_lane(prompt, providers),
+            prompts, max_parallel_reviews,
+        ))
     findings = []
     for provider, model, review in model_reviews:
         for finding in review["findings"]:
