@@ -28,7 +28,7 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
         or not {"trusted_submitter_logins", "auditor_logins", "repositories"}.issubset(payload)
         or set(payload) - {
             "trusted_submitter_logins", "auditor_logins", "repositories",
-            "execution_targets",
+            "execution_targets", "max_dispatch_per_cycle",
         }
     ):
         raise RuntimeConfigurationError("Runtime policy schema is invalid")
@@ -118,6 +118,16 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
     if set(targets) & REVIEW_ONLY_REPOSITORIES:
         raise RuntimeConfigurationError("Review-only repositories cannot be execution targets")
     payload["execution_targets"] = list(targets)
+    max_dispatch = payload.get("max_dispatch_per_cycle", 1)
+    if (
+        isinstance(max_dispatch, bool)
+        or not isinstance(max_dispatch, int)
+        or not 1 <= max_dispatch <= 3
+    ):
+        raise RuntimeConfigurationError(
+            "max_dispatch_per_cycle must be an integer between 1 and 3",
+        )
+    payload["max_dispatch_per_cycle"] = max_dispatch
     return payload
 
 

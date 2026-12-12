@@ -367,3 +367,88 @@ class RuntimeCycleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BoundedMultiTaskCycleTests(unittest.TestCase):
+    """A higher bound repeats scan-then-dispatch; it never runs two tasks at once."""
+
+    def _store(self, *tasks):
+        return MemoryStore(LedgerSnapshot(tuple(tasks)))
+
+    def _reader(self):
+        class Reader:
+            def read(self, **kwargs):
+                return replace(valid_evidence(),
+                    independent_review=IndependentReview("", "", "", ""))
+        return Reader()
+
+    @staticmethod
+    def _published(_selected):
+        # A successful execution publishes a PR and waits for review, which is
+        # what takes the task out of the queued pool for the next round.
+        return ExecutionOutcome(False, awaiting_review=True, checkpoint=checkpoint())
+
+    def test_default_bound_dispatches_one_task(self):
+        store = self._store(task("task-a", 1), task("task-b", 2))
+        ran = []
+        result = run_cycle(
+            store, lambda selected: (ran.append(selected.task_id) or self._published(selected)),
+            self._reader(), lambda selected: scan_report(), owner="worker-a", now=NOW, clock=lambda: NOW,
+        )
+        self.assertEqual(ran, ["task-a"])
+        self.assertEqual(len(result.rounds), 1)
+
+    def test_higher_bound_dispatches_each_task_in_priority_order(self):
+        store = self._store(task("task-a", 1), task("task-b", 2))
+        ran = []
+        result = run_cycle(
+            store, lambda selected: (ran.append(selected.task_id) or self._published(selected)),
+            self._reader(), lambda selected: scan_report(), owner="worker-a", now=NOW, clock=lambda: NOW,
+            max_tasks_per_cycle=2,
+        )
+        self.assertEqual(ran, ["task-a", "task-b"])
+        self.assertEqual(len(result.rounds), 2)
+        self.assertEqual(result.dispatch.task_id, "task-a", "the legacy field mirrors the first round")
+
+    def test_tasks_sharing_a_path_are_serialised_not_run_together(self):
+        shared = "shared.py"
+        first = replace(task("task-a", 1), work_items=(WorkItem("a", "Inspect", (shared,), ("ok",)),))
+        second = replace(task("task-b", 2), work_items=(WorkItem("b", "Inspect", (shared,), ("ok",)),))
+        store = self._store(first, second)
+        observed = []
+
+        def executor(selected):
+            statuses = {item.task_id: item.status for item in store.snapshot.tasks}
+            observed.append((selected.task_id, statuses.get("task-a")))
+            return self._published(selected)
+
+        run_cycle(
+            store, executor, self._reader(), lambda selected: scan_report(),
+            owner="worker-a", now=NOW, clock=lambda: NOW, max_tasks_per_cycle=2,
+        )
+        self.assertEqual([item[0] for item in observed], ["task-a", "task-b"])
+        self.assertNotEqual(
+            observed[1][1], TaskStatus.RUNNING,
+            "the second task must start only after the first settled",
+        )
+
+    def test_an_idle_round_stops_the_cycle(self):
+        store = self._store(task("task-a", 1))
+        ran = []
+        result = run_cycle(
+            store, lambda selected: (ran.append(selected.task_id) or self._published(selected)),
+            self._reader(), lambda selected: scan_report(), owner="worker-a", now=NOW, clock=lambda: NOW,
+            max_tasks_per_cycle=3,
+        )
+        self.assertEqual(ran, ["task-a"])
+        self.assertEqual(len(result.rounds), 2, "one dispatch round plus one idle round")
+
+    def test_bounds_outside_the_allowlist_are_rejected(self):
+        store = self._store()
+        for bound in (0, 4, True, "2"):
+            with self.assertRaises(ValueError):
+                run_cycle(
+                    store, lambda selected: ExecutionOutcome(True), self._reader(),
+                    lambda selected: scan_report(), owner="worker-a", now=NOW,
+                    clock=lambda: NOW, max_tasks_per_cycle=bound,
+                )

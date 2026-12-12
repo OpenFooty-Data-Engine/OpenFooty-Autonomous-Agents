@@ -1407,6 +1407,7 @@ def main(argv: list[str] | None = None) -> int:
                 repair_only=review_repairs_only,
                 review_repositories=tuple(sorted(runtime_policy["repositories"])),
                 execution_repositories=execution_targets(runtime_policy),
+                max_tasks_per_cycle=runtime_policy.get("max_dispatch_per_cycle", 1),
             )
             # Repair-only cycles must not intake, audit, or merge unrelated PRs.
             # Normal merge reconciliation remains in the standard coordinator cycle.
@@ -1428,6 +1429,14 @@ def main(argv: list[str] | None = None) -> int:
                 "reconnaissance_task": result.reconnaissance.task_id,
                 "dispatch_status": result.dispatch.status,
                 "dispatch_task": result.dispatch.task_id,
+                "dispatch_rounds": [
+                    {
+                        "reconnaissance_task": reconnaissance.task_id,
+                        "dispatch_status": dispatch.status,
+                        "dispatch_task": dispatch.task_id,
+                    }
+                    for reconnaissance, dispatch in result.rounds
+                ],
                 "detail": result.dispatch.detail[:300],
             })
             if result.dispatch.status == "lease_lost":
@@ -1447,7 +1456,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(payload, sort_keys=True))
         return 1
     attempted_task_ids = list(dict.fromkeys(
-        item["dispatch_task"] for item in cycles if item["dispatch_task"]
+        round_item["dispatch_task"]
+        for item in cycles for round_item in item.get("dispatch_rounds", ())
+        if round_item["dispatch_task"]
     ))
     reviewed_task_ids = list(dict.fromkeys(
         task_id for item in cycles
