@@ -108,3 +108,60 @@ class StructuredCodePrecedenceTests(unittest.TestCase):
 
     def test_unknown_status_and_text_stays_unknown(self):
         self.assertEqual(classify_failure(418, "i am a teapot"), FailureKind.UNKNOWN)
+
+
+class AmbiguousFailureTests(unittest.TestCase):
+    """Codes that carry two meanings are split by wording, and wording has an order."""
+
+    def test_403_with_rate_limit_wording_is_retryable(self):
+        self.assertEqual(
+            classify_failure(403, "API rate limit exceeded for installation"),
+            FailureKind.TRANSIENT,
+        )
+        decision = choose_next(("github",), "github", classify_failure(403, "rate limit exceeded"), 1)
+        self.assertEqual(decision.provider, "github")
+        self.assertEqual(decision.attempt, 2)
+
+    def test_403_with_daily_quota_wording_skips_the_provider(self):
+        self.assertEqual(
+            classify_failure(403, "daily quota exceeded"),
+            FailureKind.QUOTA_EXHAUSTED,
+        )
+
+    def test_403_without_wording_is_a_permission_failure(self):
+        self.assertEqual(classify_failure(403, "Resource not accessible by integration"), FailureKind.PERMISSION)
+
+    def test_400_with_schema_wording_gets_a_corrective_retry(self):
+        self.assertEqual(
+            classify_failure(400, "response failed schema validation"),
+            FailureKind.INVALID_OUTPUT,
+        )
+        decision = choose_next(("gemini",), "gemini", classify_failure(400, "invalid JSON"), 1)
+        self.assertEqual(decision.attempt, 2, "a malformed model answer is worth one correction")
+
+    def test_400_without_schema_wording_is_configuration(self):
+        self.assertEqual(classify_failure(400, "unsupported parameter"), FailureKind.CONFIGURATION)
+
+    def test_400_with_safety_wording_is_a_refusal(self):
+        self.assertEqual(classify_failure(400, "blocked by safety policy"), FailureKind.REFUSAL)
+
+    def test_a_server_error_with_safety_wording_stays_transient(self):
+        self.assertEqual(classify_failure(503, "blocked by safety"), FailureKind.TRANSIENT)
+
+    def test_configuration_wording_outranks_transient_wording(self):
+        self.assertEqual(
+            classify_failure(None, "model not configured; service temporarily unavailable"),
+            FailureKind.CONFIGURATION,
+        )
+
+    def test_quota_wording_outranks_permission_wording(self):
+        self.assertEqual(
+            classify_failure(None, "permission denied: daily free allocation exhausted"),
+            FailureKind.QUOTA_EXHAUSTED,
+        )
+
+    def test_permission_wording_outranks_rate_limit_wording(self):
+        self.assertEqual(
+            classify_failure(None, "unauthorized: rate limit headers unavailable"),
+            FailureKind.PERMISSION,
+        )
