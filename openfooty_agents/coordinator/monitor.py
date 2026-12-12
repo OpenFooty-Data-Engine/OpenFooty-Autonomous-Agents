@@ -12,7 +12,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from openfooty_agents.coordinator.ledger import recover_expired_claims
-from openfooty_agents.coordinator.scheduler import TaskStatus
+from openfooty_agents.coordinator.scheduler import TaskStatus, queued_age_seconds
 from openfooty_agents.integrations.github_ledger import (
     DEFAULT_REPOSITORY, GitHubContentsLedgerStore,
 )
@@ -80,6 +80,21 @@ def build_task_alerts(snapshot, now: datetime) -> tuple[AgentAlert, ...]:
         )
         alerts.append(AgentAlert(title, body, key))
     return tuple(alerts)
+
+
+def queued_age_report(snapshot, now: datetime) -> dict:
+    """Report how long the queue has been waiting, so starvation is visible."""
+    ages = [
+        age for age in (
+            queued_age_seconds(task, now) for task in snapshot.tasks
+            if task.status is TaskStatus.QUEUED
+        )
+        if age is not None
+    ]
+    return {
+        "queued_tasks": sum(1 for task in snapshot.tasks if task.status is TaskStatus.QUEUED),
+        "oldest_queued_age_seconds": max(ages) if ages else None,
+    }
 
 
 def build_workflow_alert(event: object) -> AgentAlert | None:
@@ -274,7 +289,11 @@ def main() -> int:
             "ok": False, "error": f"agent_monitor_failed_{type(exc).__name__}",
         }, sort_keys=True))
         return 1
-    print(json.dumps({"ok": True, "active_task_alerts": len(alerts), **result}, sort_keys=True))
+    print(json.dumps({
+        "ok": True, "active_task_alerts": len(alerts),
+        **queued_age_report(version.snapshot, datetime.now(timezone.utc)),
+        **result,
+    }, sort_keys=True))
     return 0
 
 

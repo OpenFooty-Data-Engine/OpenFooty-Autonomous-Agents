@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 import re
 from typing import Iterable
@@ -12,6 +13,9 @@ from openfooty_agents.providers.routing import FailureKind
 _SCAN_ID = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 _BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,239}$")
+# One band of promotion per window, so old queued work cannot be starved by a
+# steady stream of new high-priority tasks.
+AGING_WINDOW_SECONDS = 6 * 3600
 
 
 class TaskStatus(str, Enum):
@@ -56,6 +60,45 @@ class Task:
     repair_head_sha: str = ""
     # Immutable PR base for review completion; reconnaissance_base_sha is the PR head used for execution.
     repair_pr_base_sha: str = ""
+    # Intake stamps this so the scheduler can age queued work.
+    created_at: str = ""
+
+
+def queued_since(task: Task) -> datetime | None:
+    """Return the queued timestamp, or None when the task has no usable one."""
+    if not task.created_at:
+        return None
+    try:
+        created = datetime.fromisoformat(task.created_at.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if created.tzinfo is None or created.utcoffset() is None:
+        return None
+    return created.astimezone(timezone.utc)
+
+
+def queued_age_seconds(task: Task, now: datetime | None = None) -> int | None:
+    """How long a task has been waiting, or None when it has no timestamp."""
+    created = queued_since(task)
+    if created is None:
+        return None
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("Aging requires a timezone-aware reference time")
+    return max(0, int((current.astimezone(timezone.utc) - created).total_seconds()))
+
+
+def effective_priority(task: Task, now: datetime | None = None) -> int:
+    """Promote a long-waiting task one band per aging window.
+
+    A task that waits six hours competes one band higher, twelve hours two
+    bands higher, and never above band 1. Tasks without a timestamp keep their
+    stated priority, so legacy ledger records behave exactly as before.
+    """
+    age = queued_age_seconds(task, now)
+    if age is None:
+        return task.priority
+    return max(1, task.priority - age // AGING_WINDOW_SECONDS)
 
 
 def validate_attempt_budget(attempts: int, max_attempts: int, *, maximum: int = 3) -> bool:
@@ -84,6 +127,8 @@ def validate_task(task: Task) -> None:
         raise ValueError("The independent auditor cannot be assigned ordinary tasks")
     if isinstance(task.priority, bool) or not isinstance(task.priority, int) or task.priority < 1:
         raise ValueError("Priority must be a positive integer (1 is highest)")
+    if task.created_at and queued_since(task) is None:
+        raise ValueError("Task creation timestamp must be timezone-aware ISO-8601")
     if not task.work_items or not task.acceptance_criteria:
         raise ValueError("Task requires scoped work items and acceptance criteria")
     if (
@@ -199,8 +244,13 @@ def select_ready_tasks(
     completed_ids: Iterable[str] = (),
     locked_paths: Iterable[str] = (),
     max_concurrent: int = 1,
+    now: datetime | None = None,
 ) -> tuple[Task, ...]:
-    """Select highest-priority non-conflicting queued work with satisfied dependencies."""
+    """Select highest-priority non-conflicting queued work with satisfied dependencies.
+
+    Ordering is aged priority first, then oldest queue entry, then task ID, so a
+    tie always resolves the same way and long-waiting work moves up.
+    """
     if isinstance(max_concurrent, bool) or not isinstance(max_concurrent, int) or max_concurrent < 1:
         raise ValueError("max_concurrent must be a positive integer")
     items = tuple(tasks)
@@ -215,7 +265,9 @@ def select_ready_tasks(
         if task.status is TaskStatus.QUEUED
         and set(task.dependencies).issubset(completed)
     ]
-    ready.sort(key=lambda task: (task.priority, task.task_id))
+    ready.sort(key=lambda task: (
+        effective_priority(task, now), task.created_at, task.task_id,
+    ))
     selected: list[Task] = []
     for task in ready:
         paths = {path for item in task.work_items for path in item.paths}
