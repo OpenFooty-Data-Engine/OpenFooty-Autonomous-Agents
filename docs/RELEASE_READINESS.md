@@ -65,6 +65,12 @@ Activation requires a deliberately harmless test task in the private `OpenFooty-
 
 Capture run URLs, commit SHAs, PR URL, check names, review identity, ledger state transitions, and the final cost report. A green unit-test suite is necessary but does not substitute for this test.
 
+## Clock scope
+
+All dispatch, lease, and cooldown timestamps use `datetime.now(timezone.utc)`.
+`docs/SANDBOX_RUNTIME_AND_INTERNAL_CLOCK_AUDIT.md` is a historical audit of the
+sandbox clock; it is not part of the dispatch path.
+
 ## Activation sequence
 
 1. The production coordinator entrypoint and isolated Docker worker are now wired and covered by offline integration tests.
