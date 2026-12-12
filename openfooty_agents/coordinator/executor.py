@@ -147,7 +147,7 @@ def load_review_queue_with_retry(store, eligible_open_prs, *, max_attempts: int 
         time.sleep(delay_seconds * (attempt + 1))
     return snapshot, candidates
 
-def _git_checkout(repository: str, token: str, destination: Path, *, ref: str = "main") -> str:
+def _validated_checkout_request(repository: str, token: str, ref: str) -> tuple[str, str]:
     if repository not in ALLOWED_REPOSITORIES:
         raise RepositoryCheckoutError("Target repository is outside the approved allowlist")
     if not token.strip():
@@ -159,16 +159,53 @@ def _git_checkout(repository: str, token: str, destination: Path, *, ref: str = 
     ):
         raise RepositoryCheckoutError("Requested checkout ref is invalid")
     owner, name = repository.split("/", 1)
+    return owner, name
+
+
+def _checkout_env(token: str, home: str) -> dict[str, str]:
     encoded = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
+    return {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": home,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {encoded}",
+    }
+
+
+def _remote_head_sha(repository: str, token: str, *, ref: str = "main") -> str:
+    """Resolve a branch head without cloning.
+
+    Scanning a commit that has not moved is pure waste, and a ref lookup costs
+    one round trip instead of a full shallow clone plus a tree walk.
+    """
+    owner, name = _validated_checkout_request(repository, token, ref)
     with tempfile.TemporaryDirectory(prefix="openfooty-git-home-") as home:
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "HOME": home,
-            "GIT_TERMINAL_PROMPT": "0",
-            "GIT_CONFIG_COUNT": "1",
-            "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-            "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {encoded}",
-        }
+        result = subprocess.run(
+            [
+                "git", "ls-remote", "--exit-code",
+                f"https://github.com/{owner}/{name}.git", f"refs/heads/{ref}",
+            ],
+            shell=False, check=False, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=60,
+            env=_checkout_env(token, home),
+        )
+    if result.returncode:
+        raise RepositoryCheckoutError(
+            f"Read-only ref lookup failed (git exit {result.returncode})"
+        )
+    for line in result.stdout.splitlines():
+        sha, _, reference = line.partition("\t")
+        if reference.strip() == f"refs/heads/{ref}" and re.fullmatch(r"[0-9a-f]{40}", sha.strip()):
+            return sha.strip()
+    raise RepositoryCheckoutError("Target ref lookup did not return a commit SHA")
+
+
+def _git_checkout(repository: str, token: str, destination: Path, *, ref: str = "main") -> str:
+    owner, name = _validated_checkout_request(repository, token, ref)
+    with tempfile.TemporaryDirectory(prefix="openfooty-git-home-") as home:
+        env = _checkout_env(token, home)
         result = subprocess.run(
             [
                 "git", "clone", "--depth", "1", "--branch", ref,
