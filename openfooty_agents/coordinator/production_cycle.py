@@ -466,7 +466,11 @@ def _register_external_review_candidates(
                             continue
                     matching = []
                     for task in existing.tasks:
-                        if task.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) and task.checkpoint:
+                        if (
+                            task.role == REVIEW_ROLE
+                            and task.status in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED)
+                            and task.checkpoint
+                        ):
                             try:
                                 checkpoint = decode_review_checkpoint(task.checkpoint)
                             except ValueError:
