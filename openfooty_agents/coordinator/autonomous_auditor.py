@@ -459,6 +459,13 @@ def _first_available_lane(prompt: str, providers: tuple[str, ...]) -> tuple[str,
     raise ValueError("auditor_model_unavailable_" + failure_code)
 
 
+def _degraded_independence_approved() -> bool:
+    """The owner's explicit acceptance of a single-provider high-risk review."""
+    return os.environ.get(
+        "OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED", "",
+    ).strip().casefold() in {"1", "true", "yes"}
+
+
 def audit_and_submit_review(
     read_api,
     reviewer_api,
@@ -574,6 +581,11 @@ def audit_and_submit_review(
         "gemini" if provider == "gemini_live" else provider
         for provider, _, _ in model_reviews
     }) < 2
+    if independence_degraded and not _degraded_independence_approved():
+        # Two passes from one provider are not an independent review. The
+        # owner may accept that gap explicitly; otherwise the PR stays blocked
+        # rather than collecting an approval it did not earn.
+        raise ValueError("high_risk_independence_degraded")
     summary += "\n\nModel passes: " + ", ".join(
         provider + "/" + model + "=" + review["decision"]
         for provider, model, review in model_reviews
