@@ -91,6 +91,7 @@ _SAFE_EXECUTOR_DIAGNOSTICS = frozenset({
     "Owner-controlled runtime policy is missing or invalid",
     "Target repository checkout failed; operator diagnosis may be required",
     "PR publication failed; no task completion was recorded",
+    "Reviewed pull request is closed; a repair cannot be published",
 })
 
 
@@ -112,9 +113,26 @@ _SAFE_PATCH_AGENT_CATEGORIES = frozenset({
 })
 
 
+_TEST_INTEGRITY_PREFIX = "Patch weakens test coverage ("
+_TEST_INTEGRITY_CODES = frozenset({
+    "test_method_removed", "assertions_reduced",
+    "tautological_assertion", "test_skipped",
+})
+
+
+def _is_test_integrity_summary(message: str) -> bool:
+    """The summary is a fixed prefix plus a subset of four fixed codes."""
+    if not (message.startswith(_TEST_INTEGRITY_PREFIX) and message.endswith(")")):
+        return False
+    codes = {code.strip() for code in message[len(_TEST_INTEGRITY_PREFIX):-1].split(",")}
+    return bool(codes) and codes <= _TEST_INTEGRITY_CODES
+
+
 def _safe_failure_detail(failure: FailureKind, message: str) -> str:
     """Retain fixed diagnostics and allowlisted categories, never arbitrary text."""
     if isinstance(message, str) and message in _SAFE_EXECUTOR_DIAGNOSTICS:
+        return message
+    if isinstance(message, str) and _is_test_integrity_summary(message):
         return message
     prefix = "Patch generation rejected a fixed configuration or input contract (category="
     if isinstance(message, str) and message.startswith(prefix) and message.endswith(")"):

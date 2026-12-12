@@ -717,6 +717,8 @@ class ProductionExecutor:
                 "Base branch moved" in message or "HTTP 5" in message
             ):
                 kind = FailureKind.TRANSIENT
+            if message == "Reviewed pull request is closed; a repair cannot be published":
+                return ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, message)
             return ExecutionOutcome(
                 False, kind,
                 "PR publication was rate limited; the task will be safely deferred"
