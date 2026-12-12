@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -19,6 +20,10 @@ from openfooty_agents.integrations.github_ledger import (
 _API_ROOT = "https://api.github.com"
 _ALERT_PREFIX = "[Agent Alert]"
 _FAILURE_CONCLUSIONS = {"failure", "timed_out", "cancelled"}
+# Alert publishing is best-effort: both coordinator workers run the monitor at
+# the same time, so writes are paced and throttled responses are retried.
+_WRITE_RETRY_DELAYS = (0.0, 2.0, 6.0)
+_RETRYABLE_STATUS = {403, 429}
 
 
 @dataclass(frozen=True)
@@ -105,14 +110,26 @@ def build_workflow_alert(event: object) -> AgentAlert | None:
     return AgentAlert(title, body, f"workflow:{run_id}")
 
 
+class AlertSinkError(RuntimeError):
+    """Alert publication failed with a GitHub HTTP status."""
+
+    def __init__(self, status: int):
+        super().__init__(f"Alert issue API failed (HTTP {status})")
+        self.status = status
+
+
 class GitHubIssueAlertSink:
     """Create/update/close central-repository alert issues using issues:write only."""
 
-    def __init__(self, token: str, *, timeout_seconds: int = 20):
+    def __init__(
+        self, token: str, *, timeout_seconds: int = 20,
+        write_interval_seconds: float = 0.3,
+    ):
         if not isinstance(token, str) or not token.strip():
             raise ValueError("A GitHub issue-alert token is required")
         self.token = token.strip()
         self.timeout = timeout_seconds
+        self.write_interval = write_interval_seconds
 
     def _request(self, method: str, path: str, payload: dict | None = None):
         request = Request(
@@ -127,14 +144,22 @@ class GitHubIssueAlertSink:
                 "Content-Type": "application/json",
             },
         )
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                raw = response.read()
-                return {} if not raw else json.loads(raw.decode("utf-8"))
-        except HTTPError as exc:
-            raise RuntimeError(f"Alert issue API failed (HTTP {exc.code})") from None
-        except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise RuntimeError(f"Alert issue API failed ({type(exc).__name__})") from None
+        status = 0
+        for delay in _WRITE_RETRY_DELAYS:
+            if delay:
+                time.sleep(delay)
+            try:
+                with urlopen(request, timeout=self.timeout) as response:
+                    raw = response.read()
+                    return {} if not raw else json.loads(raw.decode("utf-8"))
+            except HTTPError as exc:
+                status = exc.code
+                if status in _RETRYABLE_STATUS or status >= 500:
+                    continue
+                raise AlertSinkError(status) from None
+            except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise RuntimeError(f"Alert issue API failed ({type(exc).__name__})") from None
+        raise AlertSinkError(status)
 
     def _all_alert_issues(self) -> list[dict]:
         owner, name = DEFAULT_REPOSITORY.split("/", 1)
@@ -167,12 +192,14 @@ class GitHubIssueAlertSink:
             self._request("POST", f"{prefix}/issues", {
                 "title": alert.title, "body": alert.body,
             })
+            time.sleep(self.write_interval)
         else:
             number = existing.get("number")
             if isinstance(number, int):
                 self._request("PATCH", f"{prefix}/issues/{number}", {
                     "body": alert.body, "state": "open",
                 })
+                time.sleep(self.write_interval)
 
     def sync_task_alerts(self, alerts: tuple[AgentAlert, ...]) -> dict[str, int]:
         issues = self._all_alert_issues()
@@ -236,6 +263,12 @@ def main() -> int:
         version = store.load()
         alerts = build_task_alerts(version.snapshot, datetime.now(timezone.utc))
         result = sink.sync_task_alerts(alerts)
+    except AlertSinkError as exc:
+        # The status code is safe to publish; the response body is not.
+        print(json.dumps({
+            "ok": False, "error": f"agent_monitor_failed_HTTP_{exc.status}",
+        }, sort_keys=True))
+        return 1
     except Exception as exc:  # noqa: BLE001 - never emit token-bearing exception text
         print(json.dumps({
             "ok": False, "error": f"agent_monitor_failed_{type(exc).__name__}",
