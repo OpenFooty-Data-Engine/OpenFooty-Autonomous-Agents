@@ -50,8 +50,6 @@ jobs:
           file: .github/isolated-worker.Dockerfile
           tags: openfooty-agent-executor:runtime
           load: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
       - name: Verify publisher identity and export expected login
         if: steps.queue.outputs.needs_executor == 'true'
         env:
