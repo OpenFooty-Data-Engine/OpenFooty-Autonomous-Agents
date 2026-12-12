@@ -1208,7 +1208,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         class API:
             def pages(self, path):
-                if path.endswith("/pulls?state=open&per_page=100"):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 if path.endswith("/pulls/155/files?per_page=100"):
                     return [{"filename": ".github/workflows/example.yml"}]
@@ -1262,6 +1264,73 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(repeated[0]["status"], "already_registered")
         self.assertEqual(store.saves, 1)
 
+    def test_sandbox_pull_requests_are_registered_for_independent_review(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+        from openfooty_agents.coordinator.review import decode_review_checkpoint
+
+        sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+        head, base, tree = "a" * 40, "b" * 40, "c" * 40
+        config = json.loads(Path("config/merge_policy.json").read_text(encoding="utf-8"))
+        self.assertIn(sandbox, config["review_intake_repositories"])
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot(())
+                self.saves = 0
+
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.saves += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha="new-ledger-blob")
+
+        class API:
+            def pages(self, path):
+                if path == f"/repos/{sandbox}/pulls?state=open&per_page=100":
+                    return [{"number": 5}]
+                if path == f"/repos/{sandbox}/pulls/5/files?per_page=100":
+                    return [{"filename": "tests/test_agent_sandbox.py"}]
+                return []
+
+            def get(self, path):
+                if path == f"/repos/{sandbox}/branches/main":
+                    return {"commit": {"sha": base}}
+                if path == f"/repos/{sandbox}/pulls/5":
+                    return {
+                        "state": "open", "draft": False, "merged": False, "mergeable": True,
+                        "base": {"ref": "main", "sha": base},
+                        "head": {"sha": head, "repo": {"full_name": sandbox}},
+                    }
+                if path == f"/repos/{sandbox}/commits/{head}":
+                    return {"commit": {"tree": {"sha": tree}}}
+                raise AssertionError(f"Unexpected API path: {path}")
+
+        store, api = Store(), API()
+        results = _register_external_review_candidates(
+            store, api, Path("config/merge_policy.json"),
+        )
+        sandbox_results = [item for item in results if item.get("repository") == sandbox]
+        self.assertEqual(len(sandbox_results), 1)
+        self.assertEqual(sandbox_results[0]["status"], "registered_for_independent_review")
+        self.assertEqual(
+            sandbox_results[0]["task_id"],
+            "external-pr-review-openfooty-agent-sandbox-5",
+        )
+        task = store.snapshot.tasks[0]
+        self.assertEqual(task.repository, sandbox)
+        self.assertEqual(task.status, TaskStatus.AWAITING_REVIEW)
+        self.assertEqual(task.role, "evidence_review")
+        checkpoint = decode_review_checkpoint(task.checkpoint)
+        self.assertEqual(checkpoint.repository, sandbox)
+        self.assertEqual(checkpoint.pull_request, 5)
+        self.assertEqual(checkpoint.tested_base_sha, base)
+        self.assertEqual(checkpoint.tested_tree_sha, tree)
+        self.assertEqual(checkpoint.required_checks, ("sandbox-tests",))
+
     def test_external_pr_intake_identifies_forbidden_base_branch_update(self):
         from types import SimpleNamespace
         from unittest.mock import patch
@@ -1276,7 +1345,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         class API:
             def pages(self, path):
-                if path.endswith("/pulls?state=open&per_page=100"):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 return []
 
@@ -1319,7 +1390,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         class API:
             def pages(self, path):
-                if path.endswith("/pulls?state=open&per_page=100"):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 return []
 
@@ -1347,7 +1420,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         class API:
             def pages(self, path):
-                if path.endswith("/pulls?state=open&per_page=100"):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 338}, {"number": 371}]
                 return []
 
@@ -1397,7 +1472,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def __init__(self):
                 self.requests = []
             def pages(self, path):
-                if path.endswith("/pulls?state=open&per_page=100"):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 if path.endswith("/pulls/155/files?per_page=100"):
                     return [{"filename": "src/fix.py", "status": "modified"}]
@@ -1451,7 +1528,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def __init__(self):
                 self.requests = []
             def pages(self, path):
-                if path.endswith("/pulls?state=open&per_page=100"):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 if path.endswith("/pulls/155/files?per_page=100"):
                     return [{"filename": "src/fix.py", "status": "modified"}]
@@ -1509,7 +1588,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         class API:
             def pages(self, path):
-                if path.endswith("/pulls?state=all&per_page=100"):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=all&per_page=100"):
                     return [{"number": 226}]
                 if path.endswith("/pulls/226/commits?per_page=100"):
                     return [
@@ -1604,7 +1685,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         class API:
             def pages(self, path):
-                if path.endswith("/pulls?state=open&per_page=100"):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 if path.endswith("/pulls/155/files?per_page=100"):
                     return [{"filename": ".github/workflows/example.yml"}]
@@ -1664,7 +1747,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         class API:
             def pages(self, path):
-                if path.endswith("/pulls?state=open&per_page=100"):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 return [{"filename": "src/example.py"}] if "/files?" in path else []
             def get(self, path):
@@ -1738,7 +1823,9 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def __init__(self):
                 self.requests = []
             def pages(self, path):
-                if path.endswith("/pulls?state=open&per_page=100"):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=open&per_page=100"):
                     return [{"number": 155}]
                 if path.endswith("/pulls/155/files?per_page=100"):
                     return [{"filename": "src/example.py"}]
@@ -1785,7 +1872,11 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             def __init__(self):
                 self.requests = []
             def pages(self, path):
-                return [{"number": 155}] if path.endswith("/pulls?state=open&per_page=100") else []
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=open&per_page=100"):
+                    return [{"number": 155}]
+                return []
             def get(self, path):
                 if path.endswith("/pulls/155"):
                     return {
