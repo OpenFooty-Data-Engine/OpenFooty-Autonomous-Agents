@@ -70,6 +70,9 @@ from openfooty_agents.coordinator.executor import (
 )
 
 
+REVIEW_ROLE = "evidence_review"
+
+
 def _summarize_task_outcome(snapshot, attempted_task_ids: list[str]) -> str:
     """Return the durable task state, not merely whether orchestration exited."""
     if not attempted_task_ids:
@@ -128,7 +131,11 @@ def _append_external_review_candidate(snapshot, task: Task) -> tuple[Any, bool]:
     checkpoint = decode_review_checkpoint(task.checkpoint)
     same_pr = []
     for prior in snapshot.tasks:
-        if not prior.checkpoint:
+        # An engineering task carries the checkpoint of the PR it published.
+        # Only evidence-review records may be deduplicated or refreshed here,
+        # otherwise registering the same PR would rewrite the engineering
+        # record's title, work items and checkpoint.
+        if prior.role != REVIEW_ROLE or not prior.checkpoint:
             continue
         try:
             prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
@@ -520,7 +527,7 @@ def _register_external_review_candidates(
                         ),
                         status=TaskStatus.AWAITING_REVIEW,
                         checkpoint=checkpoint,
-                        role="evidence_review",
+                        role=REVIEW_ROLE,
                         max_attempts=1,
                     )
                     stage = "ledger_registration"
