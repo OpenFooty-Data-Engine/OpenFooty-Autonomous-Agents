@@ -831,6 +831,26 @@ class BlockedReviewRecheckTests(unittest.TestCase):
         self.assertEqual(requeued.status, TaskStatus.QUEUED)
         self.assertEqual(requeued.checkpoint, "")
         self.assertEqual(requeued.attempts, 1)
+        # The checkpoint is cleared so the work can be dispatched again, but the
+        # pull request it was bound to stays named in the record.
+        self.assertIn("PR #42", requeued.last_error)
+        self.assertEqual(requeued.attempt_history, ("attempt=1;failure=invalid_output",))
+
+    def test_a_closed_unmerged_pull_request_requeues_even_with_matching_evidence(self):
+        store = MemoryStore(LedgerSnapshot((blocked_task(),), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                return merged(pr_state="closed", merged=False, published_tree_sha=TREE)
+
+            def merge_state(self, **kwargs):
+                return "closed"
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.completed_task_ids, ())
+        requeued = next(item for item in store.snapshot.tasks if item.task_id == "task-original")
+        self.assertEqual(requeued.status, TaskStatus.QUEUED)
+        self.assertIn("closed without merge", requeued.last_error)
 
     def test_a_provider_block_is_never_reopened(self):
         task = blocked_task(

@@ -548,7 +548,8 @@ def reconcile_review_once(
             if getattr(evidence, "pr_state", "") == "closed" and not getattr(evidence, "merged", False):
                 retried = apply_failure(
                     task, FailureKind.INVALID_OUTPUT,
-                    "Published pull request was closed without merge",
+                    "Published pull request was closed without merge "
+                    f"(PR #{checkpoint.pull_request})",
                 )
                 tasks[task.task_id] = replace(retried, checkpoint="", owner=None)
                 changed = True
