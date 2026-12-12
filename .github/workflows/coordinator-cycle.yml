@@ -39,6 +39,13 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Verify activation state matches the recorded decision
+        env:
+          OPENFOOTY_PRODUCTION_DISPATCH_ENABLED: ${{ vars.OPENFOOTY_PRODUCTION_DISPATCH_ENABLED }}
+          OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED: ${{ vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED }}
+          OPENFOOTY_REVIEW_REPAIR_ENABLED: ${{ vars.OPENFOOTY_REVIEW_REPAIR_ENABLED }}
+          OPENFOOTY_REVIEW_REPAIR_OWNER_APPROVED: ${{ vars.OPENFOOTY_REVIEW_REPAIR_OWNER_APPROVED }}
+        run: python -m openfooty_agents.coordinator.production_cycle --check-activation
       - name: Check whether a task is ready for execution
         id: queue
         env:

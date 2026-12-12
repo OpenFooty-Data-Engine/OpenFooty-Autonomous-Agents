@@ -1,0 +1,13 @@
+{
+  "version": "activation-v1",
+  "recorded_at": "2026-12-12",
+  "production_dispatch": true,
+  "review_repair": true,
+  "rationale": "Controlled pilot. The owner enabled live dispatch so the sandbox acceptance milestones can run against real models and the real sandbox repository. Both repository variables must match this file; a mismatch is reported by the cycle preflight instead of being discovered from a workflow log.",
+  "variables": {
+    "OPENFOOTY_PRODUCTION_DISPATCH_ENABLED": "production_dispatch",
+    "OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED": "production_dispatch",
+    "OPENFOOTY_REVIEW_REPAIR_ENABLED": "review_repair",
+    "OPENFOOTY_REVIEW_REPAIR_OWNER_APPROVED": "review_repair"
+  }
+}
