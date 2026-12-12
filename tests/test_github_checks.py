@@ -2,7 +2,7 @@ import base64
 import unittest
 
 from openfooty_agents.coordinator.github_checks import (
-    PRODUCTION_LANE_WORKFLOWS, is_non_validating_check, latest_gating_checks,
+    PRODUCTION_LANE_WORKFLOWS, check_is_evidence, latest_gating_checks,
 )
 
 HEAD = "a" * 40
@@ -39,7 +39,7 @@ class FakeAPI:
         return {"path": self.runs[run_id], "head_sha": HEAD}
 
 
-class NonValidatingCheckTests(unittest.TestCase):
+class CheckEvidenceTests(unittest.TestCase):
     PREFIX = "/repos/owner/repo"
     URL = "https://github.com/owner/repo/actions/runs/11/job/1"
 
@@ -49,37 +49,37 @@ class NonValidatingCheckTests(unittest.TestCase):
     def test_every_production_lane_workflow_is_excluded(self):
         for workflow in sorted(PRODUCTION_LANE_WORKFLOWS):
             api = FakeAPI({"11": workflow})
-            self.assertTrue(
-                is_non_validating_check(api, self.PREFIX, self.check("dispatch")),
+            self.assertFalse(
+                check_is_evidence(api, self.PREFIX, self.check("dispatch")),
                 f"{workflow} check must not gate a merge",
             )
 
     def test_unpinned_workflow_outside_the_allowlist_still_gates(self):
         api = FakeAPI({"11": ".github/workflows/tests.yml"},
                       {".github/workflows/tests.yml": workflow_text(None)})
-        self.assertFalse(is_non_validating_check(api, self.PREFIX, self.check()))
+        self.assertTrue(check_is_evidence(api, self.PREFIX, self.check()))
 
     def test_workflow_outside_the_allowlist_that_pins_main_is_excluded(self):
         # The gate must not depend on the repository's own tests to notice this:
         # a pull request can add the pin and weaken the test in the same change.
         api = FakeAPI({"11": ".github/workflows/tests.yml"},
                       {".github/workflows/tests.yml": workflow_text("main")})
-        self.assertTrue(is_non_validating_check(api, self.PREFIX, self.check()))
+        self.assertFalse(check_is_evidence(api, self.PREFIX, self.check()))
         self.assertEqual(api.contents_lookups, [(".github/workflows/tests.yml", HEAD)])
 
     def test_checkout_of_a_base_ref_expression_is_excluded(self):
         api = FakeAPI({"11": ".github/workflows/tests.yml"}, {
             ".github/workflows/tests.yml": workflow_text("${{ github.event.pull_request.base.sha }}"),
         })
-        self.assertTrue(is_non_validating_check(api, self.PREFIX, self.check()))
+        self.assertFalse(check_is_evidence(api, self.PREFIX, self.check()))
 
     def test_run_metadata_failure_is_treated_as_non_validating(self):
         api = FakeAPI({})
-        self.assertTrue(is_non_validating_check(api, self.PREFIX, self.check()))
+        self.assertFalse(check_is_evidence(api, self.PREFIX, self.check()))
 
     def test_unreadable_workflow_file_is_treated_as_non_validating(self):
         api = FakeAPI({"11": ".github/workflows/tests.yml"})
-        self.assertTrue(is_non_validating_check(api, self.PREFIX, self.check()))
+        self.assertFalse(check_is_evidence(api, self.PREFIX, self.check()))
 
     def test_programming_errors_are_not_swallowed(self):
         class API:
@@ -87,7 +87,7 @@ class NonValidatingCheckTests(unittest.TestCase):
                 raise AttributeError("malformed client")
 
         with self.assertRaises(AttributeError):
-            is_non_validating_check(API(), self.PREFIX, self.check())
+            check_is_evidence(API(), self.PREFIX, self.check())
 
     def test_wrong_host_or_repository_never_reaches_the_api(self):
         class API:
@@ -101,7 +101,9 @@ class NonValidatingCheckTests(unittest.TestCase):
             "http://github.com/owner/repo/actions/runs/11/job/1",
         ):
             check = {"name": "unit-tests", "details_url": url}
-            self.assertFalse(is_non_validating_check(api, self.PREFIX, check))
+            # Outside this repository's Actions runs, so outside this model:
+            # an external app's check is left to the policy untouched.
+            self.assertTrue(check_is_evidence(api, self.PREFIX, check))
 
 
 class LatestGatingCheckTests(unittest.TestCase):

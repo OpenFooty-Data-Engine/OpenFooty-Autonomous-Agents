@@ -37,11 +37,40 @@ def pins_trusted_ref(text: str) -> bool:
     return bool(_PINNED_REF.search(text))
 
 
-def _checkout_targets_other_ref(api, prefix: str, path: str, sha: str) -> bool:
+def _actions_run(api, prefix: str, check: dict) -> tuple[bool, dict | None]:
+    """Return (is_an_actions_run_in_this_repository, run metadata).
+
+    Metadata is None when the run could not be read. Only the documented API
+    failure is caught; a defect in this module must raise rather than decide.
+    """
+    details_url = check.get("details_url", "")
+    if not isinstance(details_url, str):
+        return False, None
+    parsed = urlparse(details_url)
+    if parsed.scheme != "https" or parsed.netloc != "github.com":
+        return False, None
+    parts = prefix.strip("/").split("/")
+    if len(parts) != 3 or parts[0] != "repos":
+        return False, None
+    expected_prefix = f"/{parts[1]}/{parts[2]}/actions/runs/"
+    if not parsed.path.startswith(expected_prefix):
+        return False, None
+    run_id = parsed.path[len(expected_prefix):].split("/", 1)[0]
+    if not run_id.isdigit():
+        return False, None
+    try:
+        run = api.get(f"{prefix}/actions/runs/{run_id}")
+    except RuntimeError:
+        # GitHubAPI raises RuntimeError for HTTP, transport and JSON failures.
+        return True, None
+    return True, run if isinstance(run, dict) else None
+
+
+def _pins_other_ref(api, prefix: str, path: str, sha: str) -> bool:
     """True when the workflow pins its checkout away from the run's commit.
 
-    Unreadable provenance counts as pinned: a check the gate cannot prove
-    executed the reviewed commit must never be accepted as evidence.
+    An unreadable file counts as pinned: a check the gate cannot prove executed
+    the reviewed commit must never be accepted as evidence.
     """
     try:
         payload = api.get(f"{prefix}/contents/{path}?ref={sha}")
@@ -51,55 +80,37 @@ def _checkout_targets_other_ref(api, prefix: str, path: str, sha: str) -> bool:
     return pins_trusted_ref(text)
 
 
-def is_non_validating_check(api, prefix: str, check: dict) -> bool:
-    """Identify a check produced by a workflow that cannot validate the head.
+def check_is_evidence(api, prefix: str, check: dict) -> bool:
+    """True only when the check's result may be treated as evidence about the head.
 
-    Provenance comes only from GitHub: the check's HTTPS details URL must point
-    into this exact repository, and the referenced run must be either an
-    allowlisted production-lane workflow or a workflow whose checkout resolves
-    to a branch instead of the commit the run executed. Reading the workflow
-    file at that commit keeps the gate independent of the repository's own
-    tests, which a pull request can rewrite in the same change.
+    A GitHub Actions check qualifies when its workflow is neither an allowlisted
+    production lane nor one whose checkout resolves to a branch instead of the
+    commit the run executed. The workflow file is read at that commit, so the
+    gate does not rely on the repository's own tests, which a pull request can
+    rewrite in the same change.
 
-    Anything unverifiable is treated as non-validating, so it cannot be counted
-    as evidence; the resulting missing check fails the merge closed. Callers
-    must retain the complete raw inventory separately for audit.
+    Anything that cannot be proven is not evidence: the check drops out of the
+    gating inventory, and a missing required check fails the merge closed. A
+    GitHub outage or a missing permission therefore stops merges rather than
+    quietly relaxing them. Checks from other apps are outside this model and are
+    left alone. Callers must retain the complete raw inventory for audit.
     """
     if not isinstance(check, dict):
         return False
-    details_url = check.get("details_url", "")
-    if not isinstance(details_url, str):
-        return False
-    parsed = urlparse(details_url)
-    if parsed.scheme != "https" or parsed.netloc != "github.com":
-        return False
-    parts = prefix.strip("/").split("/")
-    if len(parts) != 3 or parts[0] != "repos":
-        return False
-    expected_prefix = f"/{parts[1]}/{parts[2]}/actions/runs/"
-    if not parsed.path.startswith(expected_prefix):
-        return False
-    run_id = parsed.path[len(expected_prefix):].split("/", 1)[0]
-    if not run_id.isdigit():
-        return False
-    try:
-        run = api.get(f"{prefix}/actions/runs/{run_id}")
-    except RuntimeError:
-        # GitHubAPI raises RuntimeError for HTTP, transport and JSON failures.
+    is_actions_run, run = _actions_run(api, prefix, check)
+    if not is_actions_run:
         return True
-    if not isinstance(run, dict):
-        return True
+    if run is None:
+        return False
     path = run.get("path")
-    if not isinstance(path, str):
-        return True
+    if not isinstance(path, str) or not _WORKFLOW_PATH.fullmatch(path):
+        return False
     if path in PRODUCTION_LANE_WORKFLOWS:
-        return True
-    if not _WORKFLOW_PATH.fullmatch(path):
         return False
     sha = run.get("head_sha")
     if not isinstance(sha, str) or not sha:
-        return True
-    return _checkout_targets_other_ref(api, prefix, path, sha)
+        return False
+    return not _pins_other_ref(api, prefix, path, sha)
 
 
 def latest_gating_checks(api, prefix: str, raw_checks: object) -> dict[str, dict]:
@@ -110,7 +121,7 @@ def latest_gating_checks(api, prefix: str, raw_checks: object) -> dict[str, dict
     for item in sorted(
         (
             item for item in raw_checks
-            if isinstance(item, dict) and not is_non_validating_check(api, prefix, item)
+            if isinstance(item, dict) and check_is_evidence(api, prefix, item)
         ),
         key=lambda item: (
             item.get("completed_at") or item.get("started_at") or item.get("created_at") or ""
