@@ -20,6 +20,8 @@ from openfooty_agents.coordinator.review import decode_review_checkpoint
 from openfooty_agents.coordinator.scheduler import TaskStatus
 from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, persist_cooldown_state, restore_cooldowns
 from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
+
+REVIEW_ROLE = "evidence_review"
 API = "https://api.github.com"
 GRAPHQL = "https://api.github.com/graphql"
 
@@ -244,6 +246,7 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
         identity_label="ledger",
     ).load().snapshot
     checkpoints = []
+    review_checkpoints = []
     for task in ledger.tasks:
         if task.status not in (TaskStatus.AWAITING_REVIEW, TaskStatus.COMPLETED) or not task.checkpoint:
             continue
@@ -253,9 +256,14 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
             continue
         if candidate.repository == repository and candidate.pull_request == number:
             checkpoints.append(candidate)
-    if len(checkpoints) != 1:
+            if getattr(task, "role", "") == REVIEW_ROLE:
+                review_checkpoints.append(candidate)
+    # The published engineering task keeps the PR checkpoint too, so prefer the
+    # evidence-review record and treat the engineering copy as a fallback.
+    selected = review_checkpoints or checkpoints
+    if len(selected) != 1:
         raise RuntimeError("A unique awaiting-review task-ledger checkpoint is required")
-    checkpoint = checkpoints[0]
+    checkpoint = selected[0]
     pr = reader.get(f"{prefix}/pulls/{number}")
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     base_branch = pr["base"]["ref"]

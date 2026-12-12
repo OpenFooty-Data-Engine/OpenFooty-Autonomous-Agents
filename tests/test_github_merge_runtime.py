@@ -461,6 +461,83 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
         self.assertFalse(any(call[0] == "PUT" for call in api.calls))
 
 
+    def test_collect_evidence_prefers_the_review_record_over_the_engineering_copy(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+        checkpoint = ReviewCheckpoint(
+            repository=repository, pull_request=5, tested_base_sha=BASE,
+            tested_tree_sha=TREE, required_checks=("sandbox-tests",),
+            auditor_logins=("auditor",),
+        )
+        encoded = encode_review_checkpoint(checkpoint)
+        tasks = (
+            SimpleNamespace(status=TaskStatus.AWAITING_REVIEW, checkpoint=encoded,
+                            role="engineering"),
+            SimpleNamespace(status=TaskStatus.AWAITING_REVIEW, checkpoint=encoded,
+                            role="evidence_review"),
+        )
+
+        class FakeAPI:
+            token = "test-token"
+
+            def get(self, path):
+                if path.endswith("/pulls/5"):
+                    return {
+                        "state": "open", "draft": False, "merged": False,
+                        "base": {"ref": "main", "sha": BASE},
+                        "head": {"sha": HEAD}, "user": {"login": "author"},
+                    }
+                if path.endswith("/branches/main"):
+                    return {"commit": {"sha": BASE}}
+                if path.endswith(f"/commits/{HEAD}"):
+                    return {"commit": {"tree": {"sha": TREE}}}
+                if path.endswith(f"/commits/{HEAD}/check-runs?per_page=100"):
+                    return {"total_count": 1, "check_runs": [{
+                        "name": "sandbox-tests", "head_sha": HEAD,
+                        "status": "completed", "conclusion": "success",
+                    }]}
+                if "/actions/runs?head_sha=" in path:
+                    return {"workflow_runs": [{
+                        "head_sha": HEAD, "pull_requests": [{"base": {"sha": BASE}}],
+                    }]}
+                raise AssertionError(f"Unexpected GET: {path}")
+
+            def pages(self, path):
+                if path.endswith("/pulls/5/reviews?per_page=100"):
+                    return []
+                if path.endswith("/pulls/5/files?per_page=100"):
+                    return [{"filename": "tests/test_agent_sandbox.py"}]
+                raise AssertionError(f"Unexpected page request: {path}")
+
+            def graphql(self, query, variables):
+                return {"repository": {"pullRequest": {"reviewThreads": {
+                    "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None},
+                }}}}
+
+        api = FakeAPI()
+        policy = make_policy(
+            enabled=True, dry_run=False, allowed_repositories=(repository,),
+            required_checks=("sandbox-tests",), auditor_logins=("auditor",),
+        )
+        with (
+            patch("openfooty_agents.coordinator.github_merge_runtime.GitHubContentsLedgerStore.load",
+                  return_value=SimpleNamespace(snapshot=SimpleNamespace(tasks=tasks))),
+            patch.dict("os.environ", {"OPENFOOTY_TASK_EXECUTOR_LOGIN": "executor"}),
+        ):
+            evidence = __import__(
+                "openfooty_agents.coordinator.github_merge_runtime",
+                fromlist=["collect_evidence"],
+            ).collect_evidence(api, repository, 5, policy, evidence_api=api)
+
+        self.assertEqual(evidence.head_sha, HEAD)
+        self.assertEqual(
+            [check.name for check in evidence.checks], ["sandbox-tests"],
+        )
+        self.assertEqual(evidence.tested_tree_sha, TREE)
+
     def test_collect_evidence_reads_live_base_and_stale_base_blocks_merge(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
