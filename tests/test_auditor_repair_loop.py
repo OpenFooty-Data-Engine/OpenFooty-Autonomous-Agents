@@ -745,3 +745,168 @@ class CheapEvidenceProbeTests(unittest.TestCase):
         saves_after_first = store.saves
         reconcile_review_once(store, Reader())
         self.assertEqual(store.saves, saves_after_first, "an unchanged head must not rewrite the ledger")
+
+
+def blocked_task(reason="PR commit parent does not match the tested review checkpoint; operator reconciliation required"):
+    return replace(waiting_task(), status=TaskStatus.BLOCKED, last_error=reason)
+
+
+def merged(**overrides):
+    values = dict(
+        pr_state="closed", merged=True, review_decision="approved",
+        published_tree_sha="e" * 40,
+        independent_review=IndependentReview(
+            reviewer_id="trusted-auditor", reviewer_role="auditor",
+            reviewed_sha=HEAD, decision="approved",
+        ),
+    )
+    values.update(overrides)
+    return rejection(**values)
+
+
+class BlockedReviewRecheckTests(unittest.TestCase):
+    """A block caused by pull request state must not outlive that state."""
+
+    def test_a_merged_pull_request_settles_the_blocked_record(self):
+        store = MemoryStore(LedgerSnapshot((blocked_task(),), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                return merged()
+
+            def merge_state(self, **kwargs):
+                return "merged"
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.completed_task_ids, ("task-original",))
+        settled = next(item for item in store.snapshot.tasks if item.task_id == "task-original")
+        self.assertEqual(settled.status, TaskStatus.COMPLETED)
+        self.assertNotEqual(settled.last_error, blocked_task().last_error)
+
+    def test_an_open_pull_request_keeps_the_block_untouched(self):
+        store = MemoryStore(LedgerSnapshot((blocked_task(),), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                raise AssertionError("an open pull request needs no evidence read")
+
+            def merge_state(self, **kwargs):
+                return "open"
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertEqual(store.saves, 0, "an unchanged block must not rewrite the ledger")
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
+
+    def test_an_unprovable_merge_becomes_terminal_instead_of_staying_blocked(self):
+        store = MemoryStore(LedgerSnapshot((blocked_task(),), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                return merged(
+                    check_runs=(CheckEvidence("unit-tests", HEAD, "completed", "failure"),),
+                )
+
+            def merge_state(self, **kwargs):
+                return "merged"
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.failed_task_ids, ("task-original",))
+        failed = next(item for item in store.snapshot.tasks if item.task_id == "task-original")
+        self.assertEqual(failed.status, TaskStatus.FAILED)
+        self.assertIn("operator reconciliation required", failed.last_error)
+
+    def test_a_closed_unmerged_pull_request_requeues_the_task(self):
+        store = MemoryStore(LedgerSnapshot((blocked_task(),), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                return merged(pr_state="closed", merged=False)
+
+            def merge_state(self, **kwargs):
+                return "closed"
+
+        reconcile_review_once(store, Reader())
+        requeued = next(item for item in store.snapshot.tasks if item.task_id == "task-original")
+        self.assertEqual(requeued.status, TaskStatus.QUEUED)
+        self.assertEqual(requeued.checkpoint, "")
+        self.assertEqual(requeued.attempts, 1)
+        # The checkpoint is cleared so the work can be dispatched again, but the
+        # pull request it was bound to stays named in the record.
+        self.assertIn("PR #42", requeued.last_error)
+        self.assertEqual(requeued.attempt_history, ("attempt=1;failure=invalid_output",))
+
+    def test_a_closed_unmerged_pull_request_requeues_even_with_matching_evidence(self):
+        store = MemoryStore(LedgerSnapshot((blocked_task(),), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                return merged(pr_state="closed", merged=False, published_tree_sha=TREE)
+
+            def merge_state(self, **kwargs):
+                return "closed"
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.completed_task_ids, ())
+        requeued = next(item for item in store.snapshot.tasks if item.task_id == "task-original")
+        self.assertEqual(requeued.status, TaskStatus.QUEUED)
+        self.assertIn("closed without merge", requeued.last_error)
+
+    def test_an_open_pull_request_with_incomplete_checks_stays_blocked(self):
+        """The lifecycle gate runs before the check gate, so open PRs never fail."""
+        store = MemoryStore(LedgerSnapshot((blocked_task(),), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                raise AssertionError("an open pull request is not re-read")
+
+            def merge_state(self, **kwargs):
+                return "open"
+
+            def checks_incomplete(self, **kwargs):
+                return True
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertEqual(result.failed_task_ids, ())
+        self.assertEqual(store.saves, 0)
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
+
+    def test_a_reader_without_merge_state_never_reopens_a_block(self):
+        """Reopening needs a lifecycle reader; its absence is not an error."""
+        store = MemoryStore(LedgerSnapshot((blocked_task(),), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                raise AssertionError("no lifecycle reader means no re-examination")
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertEqual(store.saves, 0)
+
+    def test_a_provider_block_is_never_reopened(self):
+        task = blocked_task(
+            "A configured provider or GitHub API is temporarily rate limited",
+        )
+        store = MemoryStore(LedgerSnapshot((task,), ()))
+        result = reconcile_review_once(store, type("R", (), {"read": lambda self, **kw: merged()})())
+        self.assertEqual(result.completed_task_ids, ())
+        self.assertEqual(store.saves, 0)
+
+    def test_a_merged_record_without_usable_evidence_becomes_terminal(self):
+        task = blocked_task(
+            "Merged pull request lacks valid exact-head completion evidence; "
+            "operator reconciliation required",
+        )
+        store = MemoryStore(LedgerSnapshot((task,), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                return merged(published_tree_sha=TREE, tested_tree_sha="f" * 40)
+
+            def merge_state(self, **kwargs):
+                return "merged"
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.failed_task_ids, ("task-original",))
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.FAILED)
