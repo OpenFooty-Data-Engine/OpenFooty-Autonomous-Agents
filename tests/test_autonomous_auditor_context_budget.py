@@ -3,6 +3,8 @@ import unittest
 
 from openfooty_agents.coordinator.autonomous_auditor import (
     _MAX_AUDITOR_CONTEXT_BYTES,
+    _enclosing_block,
+    _excerpt_current_file,
     _fetch_current_file_context,
     _partition_review_files,
 )
@@ -45,6 +47,35 @@ class AuditorContextBudgetTests(unittest.TestCase):
         self.assertIn("900: line 0900", context["content"])
         self.assertNotIn("line 0001", context["content"])
         self.assertLessEqual(len(context["content"].encode("utf-8")), 12_000)
+
+    def test_enclosing_block_stops_at_the_function_body(self):
+        lines = ["def a():", "    x = 1", "", "def b():", "    y = 2", "", "TOP = 3"]
+        self.assertEqual(_enclosing_block(lines, 2, 2), (1, 2))
+        self.assertEqual(_enclosing_block(lines, 5, 5), (4, 5))
+        self.assertEqual(_enclosing_block(lines, 7, 7), (7, 7))
+
+    def test_excerpt_covers_the_whole_enclosing_function(self):
+        lines = ["import os", "", "def handler(value):"]
+        lines += [f"    step_{number} = {number}" for number in range(1, 60)]
+        lines += ["    return step_1", "", "def other():", "    return 1"]
+        patch = "@@ -30,1 +30,1 @@\n-    step_27 = 26\n+    step_27 = 27"
+        excerpt, ranges = _excerpt_current_file("\n".join(lines), patch, 100_000)
+        (start, end), = ranges
+        self.assertLessEqual(start, 3)
+        self.assertGreaterEqual(end, 63)
+        self.assertIn("3: def handler(value):", excerpt)
+        self.assertIn("63:     return step_1", excerpt)
+
+    def test_an_enclosing_block_that_cannot_fit_falls_back_to_the_hunks(self):
+        lines = ["def big():"]
+        lines += [f"    value_{number} = {number} " + "padding " * 20 for number in range(1, 800)]
+        patch = "@@ -400,1 +400,1 @@\n-    value_399 = 399\n+    value_400 = 400"
+        excerpt, ranges = _excerpt_current_file("\n".join(lines), patch, 4000)
+        (start, end), = ranges
+        self.assertGreater(start, 1)
+        self.assertLess(start, 400)
+        self.assertGreater(end, 400)
+        self.assertLessEqual(len(excerpt.encode("utf-8")), 4000)
 
     def test_many_large_files_stay_within_shared_context_budget(self):
         sources = {}
