@@ -215,3 +215,58 @@ class MergeStateTests(unittest.TestCase):
         from openfooty_agents.integrations.github_completion import CompletionReadError
         with self.assertRaises(CompletionReadError):
             self.reader({"merged": False})
+
+
+class GovernedEvidenceReadTests(unittest.TestCase):
+    """Evidence reads must be cached and budgeted like every other GitHub read."""
+
+    class Response:
+        headers = {"X-RateLimit-Remaining": "4999"}
+
+        def __init__(self, payload):
+            self._payload = payload
+
+        def read(self):
+            import json
+            return json.dumps(self._payload).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def test_second_identical_read_is_served_from_cache(self):
+        from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
+        from openfooty_agents.integrations import github_completion
+
+        governor = GitHubRequestGovernor()
+        reader = GitHubCompletionEvidenceReader("read-only-token", governor=governor)
+        payload = {"state": "open", "merged": False}
+        calls = []
+
+        def fake_urlopen(request, timeout=0):
+            calls.append(request.full_url)
+            return self.Response(payload)
+
+        with patch.object(github_completion, "urlopen", side_effect=fake_urlopen):
+            first = reader.merge_state(repository=REPOSITORY, pull_request=42)
+            second = reader.merge_state(repository=REPOSITORY, pull_request=42)
+
+        self.assertEqual(first, "open")
+        self.assertEqual(second, "open")
+        self.assertEqual(len(calls), 1, "the second read must not reach the network")
+        metrics = governor.snapshot()
+        self.assertEqual(metrics["requests"], 1)
+        self.assertEqual(metrics["cached_reads"], 1)
+
+    def test_budget_exhaustion_is_a_read_error_not_a_crash(self):
+        from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
+        from openfooty_agents.integrations.github_completion import CompletionReadError
+
+        governor = GitHubRequestGovernor(max_requests=1)
+        reader = GitHubCompletionEvidenceReader("read-only-token", governor=governor)
+        governor.reserve("merge")
+        with self.assertRaises(CompletionReadError) as caught:
+            reader.merge_state(repository=REPOSITORY, pull_request=42)
+        self.assertIn("deferred", str(caught.exception))

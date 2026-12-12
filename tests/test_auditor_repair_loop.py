@@ -12,7 +12,7 @@ from openfooty_agents.coordinator.completion import (
 )
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
 from openfooty_agents.coordinator.review import (
-    ReviewCheckpoint, encode_review_checkpoint, reconcile_review_once,
+    ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint, reconcile_review_once,
 )
 from openfooty_agents.coordinator.runtime import run_cycle
 from openfooty_agents.coordinator.worker import ExecutionOutcome
@@ -659,3 +659,89 @@ class StaleCheckpointSettlementTests(unittest.TestCase):
         store = self.store()
         self.reconcile(store, None)
         self.assertEqual(self.record(store).status, TaskStatus.BLOCKED)
+
+
+class CheapEvidenceProbeTests(unittest.TestCase):
+    """A record that cannot settle this cycle must not cost a full read."""
+
+    def test_incomplete_checks_skip_the_full_read(self):
+        checkpoint = ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=42,
+            tested_base_sha=BASE, tested_tree_sha=TREE,
+            required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+            observed_head_sha=HEAD,
+        )
+        task = replace(waiting_task(), checkpoint=encode_review_checkpoint(checkpoint))
+        store = MemoryStore(LedgerSnapshot((task,)))
+        reads = []
+
+        class Reader:
+            def read(self, **kwargs):
+                reads.append(kwargs)
+                return rejection()
+
+            def checks_incomplete(self, **kwargs):
+                return True
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(reads, [], "an unsettled head must not trigger a full read")
+        self.assertEqual(result.pending_task_ids, ("task-original",))
+
+    def test_completed_checks_still_read_the_full_evidence(self):
+        checkpoint = ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=42,
+            tested_base_sha=BASE, tested_tree_sha=TREE,
+            required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+            observed_head_sha=HEAD,
+        )
+        task = replace(waiting_task(), checkpoint=encode_review_checkpoint(checkpoint))
+        store = MemoryStore(LedgerSnapshot((task,)))
+        reads = []
+
+        class Reader:
+            def read(self, **kwargs):
+                reads.append(kwargs)
+                return rejection()
+
+            def checks_incomplete(self, **kwargs):
+                return False
+
+        reconcile_review_once(store, Reader())
+        self.assertEqual(len(reads), 1)
+
+    def test_a_failed_probe_falls_back_to_the_full_read(self):
+        checkpoint = ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=42,
+            tested_base_sha=BASE, tested_tree_sha=TREE,
+            required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+            observed_head_sha=HEAD,
+        )
+        task = replace(waiting_task(), checkpoint=encode_review_checkpoint(checkpoint))
+        store = MemoryStore(LedgerSnapshot((task,)))
+        reads = []
+
+        class Reader:
+            def read(self, **kwargs):
+                reads.append(kwargs)
+                return rejection()
+
+            def checks_incomplete(self, **kwargs):
+                raise RuntimeError("github unavailable")
+
+        reconcile_review_once(store, Reader())
+        self.assertEqual(len(reads), 1)
+
+    def test_pending_read_records_the_observed_head_once(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return replace(rejection(), review_decision="")
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.pending_task_ids, ("task-original",))
+        record = next(item for item in store.snapshot.tasks if item.task_id == "task-original")
+        self.assertEqual(decode_review_checkpoint(record.checkpoint).observed_head_sha, HEAD)
+        saves_after_first = store.saves
+        reconcile_review_once(store, Reader())
+        self.assertEqual(store.saves, saves_after_first, "an unchanged head must not rewrite the ledger")

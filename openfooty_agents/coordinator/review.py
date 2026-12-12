@@ -38,6 +38,9 @@ class ReviewCheckpoint:
     auditor_logins: tuple[str, ...]
     owner_signoff_required: bool = False
     owner_logins: tuple[str, ...] = ()
+    # Head the last full evidence read observed. Only used to skip a full read
+    # while that head's required checks are provably still incomplete.
+    observed_head_sha: str = ""
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,8 @@ def validate_review_checkpoint(checkpoint: ReviewCheckpoint) -> None:
         raise ValueError("Owner sign-off setting must be boolean")
     if checkpoint.owner_signoff_required and not checkpoint.owner_logins:
         raise ValueError("Required owner sign-off needs at least one trusted owner login")
+    if checkpoint.observed_head_sha and not _SHA.fullmatch(checkpoint.observed_head_sha):
+        raise ValueError("Review checkpoint observed head must be a full Git object ID")
 
 
 def encode_review_checkpoint(checkpoint: ReviewCheckpoint) -> str:
@@ -93,6 +98,8 @@ def encode_review_checkpoint(checkpoint: ReviewCheckpoint) -> str:
         "owner_signoff_required": checkpoint.owner_signoff_required,
         "owner_logins": list(checkpoint.owner_logins),
     }
+    if checkpoint.observed_head_sha:
+        payload["observed_head_sha"] = checkpoint.observed_head_sha
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     if len(raw) > 1000:
         raise ValueError("Review checkpoint exceeds the ledger size limit")
@@ -111,6 +118,7 @@ def decode_review_checkpoint(raw: str) -> ReviewCheckpoint:
             auditor_logins=tuple(payload["auditor_logins"]),
             owner_signoff_required=payload.get("owner_signoff_required", False),
             owner_logins=tuple(payload.get("owner_logins", ())),
+            observed_head_sha=payload.get("observed_head_sha", ""),
         )
         validate_review_checkpoint(checkpoint)
         if len(raw) > 1000:
@@ -118,6 +126,36 @@ def decode_review_checkpoint(raw: str) -> ReviewCheckpoint:
         return checkpoint
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
         raise ValueError("Stored review checkpoint is invalid") from None
+
+
+def _checks_still_incomplete(evidence_reader, checkpoint: ReviewCheckpoint) -> bool:
+    """True only when the recorded head provably cannot settle this cycle.
+
+    Settlement needs every required check completed and successful on the head.
+    While they are incomplete no review can settle the record, so the five-call
+    full read would only confirm what one call already proves.
+    """
+    probe = getattr(evidence_reader, "checks_incomplete", None)
+    if not callable(probe) or not checkpoint.observed_head_sha:
+        return False
+    try:
+        return probe(
+            repository=checkpoint.repository, pull_request=checkpoint.pull_request,
+            head_sha=checkpoint.observed_head_sha,
+            required_checks=checkpoint.required_checks,
+        ) is True
+    except Exception:  # noqa: BLE001 - a failed probe must fall back to the full read
+        return False
+
+
+def _record_observed_head(task, checkpoint: ReviewCheckpoint, evidence):
+    head = getattr(evidence, "pr_head_sha", "")
+    if not isinstance(head, str) or not _SHA.fullmatch(head) or head == checkpoint.observed_head_sha:
+        return task
+    return replace(
+        task,
+        checkpoint=encode_review_checkpoint(replace(checkpoint, observed_head_sha=head)),
+    )
 
 
 def _merge_state_or_none(evidence_reader, checkpoint: ReviewCheckpoint) -> str | None:
@@ -433,6 +471,9 @@ def reconcile_review_once(
                 blocked.append(task.task_id)
                 changed = True
                 continue
+            if _checks_still_incomplete(evidence_reader, checkpoint):
+                pending.append(task.task_id)
+                continue
             try:
                 evidence = evidence_reader.read(
                     repository=checkpoint.repository, pull_request=checkpoint.pull_request,
@@ -533,6 +574,10 @@ def reconcile_review_once(
                     blocked.append(task.task_id)
                     changed = True
                 else:
+                    updated = _record_observed_head(task, checkpoint, evidence)
+                    if updated is not task:
+                        tasks[task.task_id] = updated
+                        changed = True
                     pending.append(task.task_id)
                 continue
 
@@ -571,6 +616,10 @@ def reconcile_review_once(
                     blocked.append(task.task_id)
                     changed = True
                 else:
+                    updated = _record_observed_head(task, checkpoint, evidence)
+                    if updated is not task:
+                        tasks[task.task_id] = updated
+                        changed = True
                     pending.append(task.task_id)
                 continue
             tasks[task.task_id] = replace(
