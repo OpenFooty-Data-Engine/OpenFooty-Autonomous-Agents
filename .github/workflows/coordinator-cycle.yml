@@ -55,8 +55,6 @@ jobs:
           file: .github/isolated-worker.Dockerfile
           tags: openfooty-agent-executor:runtime
           load: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
       - name: Restore provider cooldowns
         if: steps.queue.outputs.needs_executor == 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
