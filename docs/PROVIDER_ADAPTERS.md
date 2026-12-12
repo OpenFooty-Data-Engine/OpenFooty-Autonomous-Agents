@@ -144,6 +144,15 @@ by default). The coordinator workflow restores and saves this file per worker
 through the Actions cache, so a provider that failed in one run is not retried
 blindly in the next. Ledger read or write failures never block generation.
 
+That cache is per worker and is evicted, so it cannot be the only record.
+Setting `OPENFOOTY_PROVIDER_COOLDOWN_STORE=github` (repository variable) also
+stores the deadlines in `state/provider-cooldowns.json` on the private ledger
+branch, written with blob-SHA compare-and-swap. Every worker then reads one
+shared record, and a cache miss no longer hides an active cooldown. Reads and
+writes stay best effort: a ledger outage falls back to the local file and never
+blocks generation. The default is off, because each cooldown read costs one
+ledger API call.
+
 Each coordinator worker also writes `artifacts/provider-cost-report-<worker>.json`
 and uploads it as a workflow artifact. The report records `paid_spend_usd: 0`,
 the ready providers, per-provider call outcomes, active cooldowns, and the run
