@@ -490,6 +490,50 @@ class TolerantReviewParsingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _parse_review(raw)
 
+    def test_json_wrapped_in_a_markdown_fence_is_accepted(self):
+        raw = "```json\n" + json.dumps({"decision": "approve", "summary": "Looks correct."}) + "\n```"
+        self.assertEqual(_parse_review(raw)["decision"], "approve")
+
+    def test_null_findings_mean_no_findings(self):
+        raw = json.dumps({"decision": "approve", "summary": "Looks correct.", "findings": None})
+        self.assertEqual(_parse_review(raw)["findings"], [])
+
+    def test_decision_case_and_severity_case_are_normalized(self):
+        raw = json.dumps({
+            "decision": "Request-Changes", "summary": "Issue.",
+            "findings": [{"severity": "HIGH", "path": "a.py", "line": 3, "detail": "breaks"}],
+        })
+        parsed = _parse_review(raw)
+        self.assertEqual(parsed["decision"], "request_changes")
+        self.assertEqual(parsed["findings"][0]["severity"], "high")
+
+    def test_github_style_decision_wording_is_accepted(self):
+        raw = json.dumps({
+            "decision": "changes_requested", "summary": "Issue.",
+            "findings": [{"severity": "low", "path": "a.py", "line": 1, "detail": "typo"}],
+        })
+        self.assertEqual(_parse_review(raw)["decision"], "request_changes")
+
+    def test_a_quoted_line_number_is_accepted(self):
+        raw = json.dumps({
+            "decision": "request_changes", "summary": "Issue.",
+            "findings": [{"severity": "low", "path": "a.py", "line": "42", "detail": "typo"}],
+        })
+        self.assertEqual(_parse_review(raw)["findings"][0]["line"], 42)
+
+    def test_unusable_content_is_still_rejected(self):
+        for raw in (
+            "not json at all",
+            "```json\n{broken\n```",
+            json.dumps({"decision": "approve", "summary": ""}),
+            json.dumps({"decision": "maybe", "summary": "Unclear."}),
+            json.dumps({"decision": "approve", "summary": "Ok.", "findings": [{"severity": "low", "path": "", "line": 1, "detail": "x"}]}),
+            json.dumps({"decision": "approve", "summary": "Ok.", "findings": [{"severity": "low", "path": "a.py", "line": 0, "detail": "x"}]}),
+            json.dumps({"decision": "request_changes", "summary": "Issue."}),
+        ):
+            with self.assertRaises(ValueError):
+                _parse_review(raw)
+
     def test_a_bad_severity_is_still_rejected(self):
         raw = json.dumps({
             "decision": "request_changes", "summary": "Issue.",
