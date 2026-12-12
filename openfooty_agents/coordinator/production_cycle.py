@@ -65,7 +65,7 @@ from openfooty_agents.recon.scanner import scan_repository
 
 from openfooty_agents.coordinator.executor import (
     ProductionExecutor, RepositoryCheckoutError,
-    _build_reconnaissance_context, _git_checkout,
+    _build_reconnaissance_context, _git_checkout, _remote_head_sha,
     _isolated_execution_diagnostic, _is_transient_auditor_failure,
     _patch_repair_feedback, _safe_patch_agent_value_error,
     _validate_sandbox_acceptance_patch, _MAX_PATCH_PROPOSAL_ATTEMPTS,
@@ -959,6 +959,54 @@ def _reconcile_review_candidate(
     return decisions, False
 
 
+def _reconnaissance_scanner(
+    *, store, read_token: str,
+    reconnaissance_reports: dict[str, Any],
+    scanned_reports: dict[tuple[str, str], dict[str, Any]] | None = None,
+):
+    """Scan each task's base once per run and reuse reports by commit.
+
+    A run scans in up to five cycles, and consecutive cycles usually see the
+    same branch head. A ref lookup costs one round trip, while a shallow clone
+    plus a full tree walk costs seconds, so an unchanged commit is answered
+    from the cache without touching the filesystem.
+    """
+    reports_by_commit = scanned_reports if scanned_reports is not None else {}
+
+    def reconnaissance(task):
+        scan_ref = task.repair_branch if task.repair_pull_request is not None else "main"
+        try:
+            head_sha = _remote_head_sha(task.repository, read_token, ref=scan_ref)
+        except RepositoryCheckoutError:
+            # A repair whose branch was deleted (its PR merged) must burn a
+            # bounded attempt instead of aborting every repair run.
+            _record_checkout_failure(store, task)
+            return None
+        cached = reports_by_commit.get((task.repository, head_sha))
+        if cached is not None:
+            if task.repair_pull_request is None or head_sha == task.repair_head_sha:
+                reconnaissance_reports[task.task_id] = cached
+            return cached
+        with tempfile.TemporaryDirectory(prefix="openfooty-agent-recon-") as temp:
+            checkout = Path(temp) / "checkout"
+            try:
+                scanned_sha = _git_checkout(task.repository, read_token, checkout, ref=scan_ref)
+            except RepositoryCheckoutError:
+                _record_checkout_failure(store, task)
+                return None
+            report = scan_repository(checkout)
+        reports_by_commit[(task.repository, scanned_sha)] = report
+        # A repair that already landed moves the branch head. The executor's
+        # own guard turns that mismatch into a bounded transient outcome, but a
+        # report scanned from the moved head must not be cached under a task
+        # that still names the old one.
+        if task.repair_pull_request is None or scanned_sha == task.repair_head_sha:
+            reconnaissance_reports[task.task_id] = report
+        return report
+
+    return reconnaissance
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -1432,25 +1480,10 @@ def main(argv: list[str] | None = None) -> int:
             runtime_policy=policy_raw, image=image,
             reconnaissance_reports=reconnaissance_reports,
         )
-        def reconnaissance(task):
-            with tempfile.TemporaryDirectory(prefix="openfooty-agent-recon-") as temp:
-                checkout = Path(temp) / "checkout"
-                scan_ref = task.repair_branch if task.repair_pull_request is not None else "main"
-                try:
-                    scanned_sha = _git_checkout(task.repository, read_token, checkout, ref=scan_ref)
-                except RepositoryCheckoutError:
-                    # A repair whose branch was deleted (its PR merged) must burn a
-                    # bounded attempt instead of aborting every repair run.
-                    _record_checkout_failure(store, task)
-                    return None
-                report = scan_repository(checkout)
-                # A repair that already landed moves the branch head. The
-                # executor's own guard turns that mismatch into a bounded
-                # transient outcome, but a report scanned from the moved head
-                # must not be cached under a task that still names the old one.
-                if task.repair_pull_request is None or scanned_sha == task.repair_head_sha:
-                    reconnaissance_reports[task.task_id] = report
-                return report
+        reconnaissance = _reconnaissance_scanner(
+            store=store, read_token=read_token,
+            reconnaissance_reports=reconnaissance_reports,
+        )
         cycles = []
         for cycle_number in range(1, 6):
             result = run_cycle(
