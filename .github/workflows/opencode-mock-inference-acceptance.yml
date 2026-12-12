@@ -36,7 +36,10 @@ jobs:
       - name: Checkout trusted harness
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          # Check out the ref that was dispatched. The workflow definition is
+          # already taken from that ref, so pinning the harness to main only
+          # prevents a branch's config/scripts from ever being exercised.
+          ref: ${{ github.ref_name }}
           persist-credentials: false
 
       - name: Download previously verified OpenCode image artifact

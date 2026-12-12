@@ -147,6 +147,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("image_build_run_id", triggers)
         self.assertIn("run-id: ${{ inputs.image_build_run_id }}", workflow)
         self.assertNotIn("run-id: 48534662219", workflow)
+        # A branch dispatch must exercise that branch's config/scripts.
+        self.assertIn("ref: ${{ github.ref_name }}", workflow)
+        self.assertNotIn("ref: main", workflow)
         self.assertIn("inputs.confirm_mock_only == true && inputs.confirm_no_provider_calls == true", workflow)
         self.assertIn("python scripts/opencode_mock_acceptance.py", workflow)
         harness = (root / "scripts/opencode_mock_acceptance.py").read_text()

@@ -33,7 +33,7 @@ Pinned references:
 
 ## Runtime boundary
 
-The manual-only workflow requires both confirmation inputs to be true and the run ID of a successful verified image-build workflow. The run ID is an explicit input so a rebuilt artifact can be selected after expiry; the image-build workflow retains artifacts for up to 90 days. It verifies the archive checksum and recorded build inputs, and checks the loaded image's non-root identity and disabled auto-update setting.
+The manual-only workflow requires both confirmation inputs to be true and the run ID of a successful verified image-build workflow. It checks out the ref it was dispatched from, so a branch's harness and config can be accepted before merge; the runtime boundary below is unchanged. The run ID is an explicit input so a rebuilt artifact can be selected after expiry; the image-build workflow retains artifacts for up to 90 days. It verifies the archive checksum and recorded build inputs, and checks the loaded image's non-root identity and disabled auto-update setting.
 
 OpenCode runs inside a disposable container with:
 
