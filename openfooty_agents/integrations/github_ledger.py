@@ -3,7 +3,8 @@
 Writes are compare-and-swap updates: every save must present the exact blob SHA
 returned by the preceding load. A 409 is surfaced as a compare-and-swap conflict; 422 validation errors are
 not retried as conflicts, and rate limits are deferred safely. Concurrent production mutations use mutate_snapshot() to
-reload and revalidate leases, task state and path locks before bounded retries.
+reload and revalidate leases, task state and path locks before bounded retries. Transient 5xx responses and
+connection failures are retried up to three times; the compare-and-swap check protects a retried write.
 """
 from __future__ import annotations
 
@@ -32,6 +33,8 @@ DEFAULT_REPOSITORY = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
 DEFAULT_BRANCH = "agent-ledger"
 DEFAULT_PATH = "state/task-ledger.json"
 API_ROOT = "https://api.github.com"
+TRANSIENT_ATTEMPTS = 3
+TRANSIENT_BACKOFF_SECONDS = 0.5
 
 
 class LedgerRateLimitError(LedgerTransportError):
@@ -111,55 +114,67 @@ class GitHubContentsLedgerStore:
             headers["Content-Type"] = "application/json"
             data = json.dumps(body, separators=(",", ":")).encode("utf-8")
         request = Request(endpoint, data=data, method=method, headers=headers)
-        try:
-            with urlopen(request, timeout=self.timeout_seconds) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-                self.governor.observe_headers(self.identity_label, response.headers)
-        except HTTPError as exc:
-            if exc.code == 409:
-                raise LedgerConflictError(
-                    "Ledger compare-and-swap conflict; reload before attempting another save"
-                ) from None
-            if exc.code in (403, 429):
-                headers = exc.headers
-                self.governor.observe_headers(self.identity_label, headers)
-                retry_header = headers.get("Retry-After") if headers is not None else None
-                remaining = headers.get("X-RateLimit-Remaining") if headers is not None else None
-                reset = headers.get("X-RateLimit-Reset") if headers is not None else None
-                body = ""
-                try:
-                    body = exc.read(2048).decode("utf-8", errors="replace").lower()
-                except (OSError, AttributeError):
-                    pass
-                rate_limited = exc.code == 429 or remaining == "0" or (
-                    "secondary rate limit" in body or "rate limit exceeded" in body
-                )
-                if rate_limited:
-                    self.governor.record_rate_limit(self.identity_label, headers)
-                    delay = None
+        for attempt in range(TRANSIENT_ATTEMPTS):
+            try:
+                with urlopen(request, timeout=self.timeout_seconds) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                    self.governor.observe_headers(self.identity_label, response.headers)
+                break
+            except HTTPError as exc:
+                if exc.code >= 500 and attempt + 1 < TRANSIENT_ATTEMPTS:
+                    time.sleep(TRANSIENT_BACKOFF_SECONDS * (2 ** attempt))
+                    continue
+                if exc.code == 409:
+                    raise LedgerConflictError(
+                        "Ledger compare-and-swap conflict; reload before attempting another save"
+                    ) from None
+                if exc.code in (403, 429):
+                    headers = exc.headers
+                    self.governor.observe_headers(self.identity_label, headers)
+                    retry_header = headers.get("Retry-After") if headers is not None else None
+                    remaining = headers.get("X-RateLimit-Remaining") if headers is not None else None
+                    reset = headers.get("X-RateLimit-Reset") if headers is not None else None
+                    body = ""
                     try:
-                        delay = max(0.0, float(retry_header)) if retry_header else None
-                    except (TypeError, ValueError):
+                        body = exc.read(2048).decode("utf-8", errors="replace").lower()
+                    except (OSError, AttributeError):
+                        pass
+                    rate_limited = exc.code == 429 or remaining == "0" or (
+                        "secondary rate limit" in body or "rate limit exceeded" in body
+                    )
+                    if rate_limited:
+                        self.governor.record_rate_limit(self.identity_label, headers)
                         delay = None
-                    if delay is None and remaining == "0" and reset:
                         try:
-                            delay = max(0.0, float(reset) - time.time())
+                            delay = max(0.0, float(retry_header)) if retry_header else None
                         except (TypeError, ValueError):
                             delay = None
-                    raise LedgerRateLimitError(60.0 if delay is None else delay) from None
-            if exc.code in (401, 403, 404):
-                raise LedgerAccessError(
-                    f"GitHub denied ledger access (HTTP {exc.code}); check token and branch permissions"
+                        if delay is None and remaining == "0" and reset:
+                            try:
+                                delay = max(0.0, float(reset) - time.time())
+                            except (TypeError, ValueError):
+                                delay = None
+                        raise LedgerRateLimitError(60.0 if delay is None else delay) from None
+                if exc.code in (401, 403, 404):
+                    raise LedgerAccessError(
+                        f"GitHub denied ledger access (HTTP {exc.code}); check token and branch permissions"
+                    ) from None
+                if exc.code == 422:
+                    raise LedgerStoreError("GitHub rejected the ledger update (HTTP 422)") from None
+                raise LedgerTransportError(
+                    f"GitHub ledger request failed (HTTP {exc.code})"
                 ) from None
-            if exc.code == 422:
-                raise LedgerStoreError("GitHub rejected the ledger update (HTTP 422)") from None
-            raise LedgerTransportError(
-                f"GitHub ledger request failed (HTTP {exc.code})"
-            ) from None
-        except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise LedgerTransportError(
-                f"GitHub ledger request failed ({type(exc).__name__})"
-            ) from None
+            except (URLError, TimeoutError) as exc:
+                if attempt + 1 < TRANSIENT_ATTEMPTS:
+                    time.sleep(TRANSIENT_BACKOFF_SECONDS * (2 ** attempt))
+                    continue
+                raise LedgerTransportError(
+                    f"GitHub ledger request failed ({type(exc).__name__})"
+                ) from None
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise LedgerTransportError(
+                    f"GitHub ledger request failed ({type(exc).__name__})"
+                ) from None
         if not isinstance(payload, dict):
             raise LedgerTransportError("GitHub returned a malformed ledger response")
         return payload
