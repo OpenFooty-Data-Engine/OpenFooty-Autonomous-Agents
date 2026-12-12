@@ -1,7 +1,8 @@
 """Validated, idempotent task intake for the durable coordinator ledger."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 import json
 
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
@@ -28,6 +29,15 @@ class TaskIntakeResult:
     created: bool
     split_count: int
 
+
+
+def _created_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _same_definition(existing: Task, proposed: Task) -> bool:
+    """Compare every intake-controlled field; the stamp is generated per parse."""
+    return replace(existing, created_at="") == replace(proposed, created_at="")
 
 
 def parse_task_definition(raw: str) -> Task:
@@ -88,6 +98,7 @@ def parse_task_definition(raw: str) -> Task:
         dependencies=tuple(dependencies),
         max_attempts=payload.get("max_attempts", 3),
         role=payload.get("role", "engineering"),
+        created_at=_created_now(),
     )
     _validate_new_task(task)
     return task
@@ -151,7 +162,7 @@ def enqueue_task(
         present = tuple(task_id for task_id in task_ids if task_id in existing)
         if present:
             if len(present) == len(task_ids) and all(
-                existing[chunk.task_id] == chunk for chunk in chunks
+                _same_definition(existing[chunk.task_id], chunk) for chunk in chunks
             ):
                 return snapshot, TaskIntakeResult(task_ids, False, len(chunks))
             raise ValueError("Task ID already exists with different content or lifecycle state")
