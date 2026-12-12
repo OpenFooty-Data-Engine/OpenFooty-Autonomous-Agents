@@ -412,6 +412,90 @@ def _same_repair_definition(existing: Task, proposed: Task) -> bool:
     ))
 
 
+# A block recorded because the pull request was in a particular state is only
+# valid while that state holds. Once the pull request is merged or closed no
+# later review can clear it, so the record must settle instead of waiting for
+# an operator who was never told which fact changed.
+_STATE_DEPENDENT_BLOCK_PREFIXES = (
+    "PR commit parent does not match the tested review checkpoint",
+    "Published PR tree does not match the tested review checkpoint",
+    "Merged pull request lacks valid exact-head completion evidence",
+)
+
+
+def _reopenable_block(task: Task) -> bool:
+    """Whether a blocked review record may be re-examined against its pull request."""
+    return (
+        task.status is TaskStatus.BLOCKED
+        and bool(task.checkpoint)
+        and (task.last_error or "").startswith(_STATE_DEPENDENT_BLOCK_PREFIXES)
+    )
+
+
+def _settle_blocked_review(task: Task, evidence_reader) -> Task | None:
+    """Settle a blocked review record once its pull request is terminal.
+
+    Returns the updated record, or None when the pull request is still open and
+    a later review can still clear the block.
+    """
+    try:
+        checkpoint = decode_review_checkpoint(task.checkpoint)
+    except ValueError:
+        return None
+    state = _merge_state_or_none(evidence_reader, checkpoint)
+    if state == "closed":
+        return replace(
+            apply_failure(
+                task, FailureKind.INVALID_OUTPUT,
+                "Published pull request was closed without merge "
+                f"(PR #{checkpoint.pull_request})",
+            ),
+            checkpoint="", owner=None,
+        )
+    if state != "merged":
+        return None
+    try:
+        evidence = evidence_reader.read(
+            repository=checkpoint.repository, pull_request=checkpoint.pull_request,
+            tested_base_sha=checkpoint.tested_base_sha,
+            tested_tree_sha=checkpoint.tested_tree_sha,
+            required_checks=checkpoint.required_checks,
+            auditor_logins=checkpoint.auditor_logins,
+            owner_signoff_required=checkpoint.owner_signoff_required,
+            owner_logins=checkpoint.owner_logins,
+        )
+    except StaleReviewCheckpointError:
+        return replace(
+            task, status=TaskStatus.FAILED, owner=None,
+            last_error=(
+                "Merged pull request does not descend from the tested base; "
+                "completion could not be verified"
+            ),
+        )
+    except Exception:
+        return None
+    if (
+        _evidence_matches_checkpoint(evidence, checkpoint)
+        and not completion_evidence_errors(evidence)
+        and getattr(evidence, "review_decision", "") != "changes_requested"
+    ):
+        return replace(task, status=TaskStatus.COMPLETED, owner=None, last_error="")
+    if (
+        _merged_head_is_trusted(evidence, checkpoint)
+        and getattr(evidence, "published_tree_sha", None) != checkpoint.tested_tree_sha
+    ):
+        return _settle_merged_checkpoint(task, checkpoint, evidence)
+    # The pull request is merged and nothing can change afterwards, so asking
+    # for reconciliation again would only repeat the same question.
+    return replace(
+        task, status=TaskStatus.FAILED, owner=None,
+        last_error=(
+            "Merged pull request lacks valid exact-head completion evidence; "
+            "operator reconciliation required"
+        ),
+    )
+
+
 def _active_repair_descendants(task_id: str, tasks: dict[str, Task]) -> tuple[str, ...]:
     """Return active repair descendants so ancestor checkpoints stay dormant."""
     active_statuses = {
@@ -451,6 +535,21 @@ def reconcile_review_once(
         tasks = {task.task_id: task for task in snapshot.tasks}
         completed, pending, blocked, repairs, failed = [], [], [], [], []
         changed = False
+        for task in snapshot.tasks:
+            if not _reopenable_block(task):
+                continue
+            if selected_repositories is not None and task.repository not in selected_repositories:
+                continue
+            settled = _settle_blocked_review(task, evidence_reader)
+            if settled is None or settled == task:
+                blocked.append(task.task_id)
+                continue
+            tasks[task.task_id] = settled
+            {
+                TaskStatus.COMPLETED: completed,
+                TaskStatus.FAILED: failed,
+            }.get(settled.status, pending).append(task.task_id)
+            changed = True
         for task in snapshot.tasks:
             if task.status is not TaskStatus.AWAITING_REVIEW:
                 continue
