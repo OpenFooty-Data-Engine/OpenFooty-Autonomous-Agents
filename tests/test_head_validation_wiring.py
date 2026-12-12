@@ -57,34 +57,27 @@ class RequiredCheckProvenanceTests(unittest.TestCase):
                 f"candidates: {[w for w, _ in matches]}",
             )
 
-    def test_excluded_workflows_never_execute_the_pull_request_head(self):
+    def test_every_workflow_either_validates_the_head_or_is_excluded(self):
         from openfooty_agents.coordinator.github_checks import PRODUCTION_LANE_WORKFLOWS
 
-        for relative in sorted(PRODUCTION_LANE_WORKFLOWS):
-            path = ROOT / relative
-            self.assertTrue(path.exists(), f"{relative} is missing")
-            text = path.read_text()
+        excluded = set(PRODUCTION_LANE_WORKFLOWS)
+        for relative in sorted(excluded):
+            self.assertTrue((ROOT / relative).exists(), f"{relative} is missing")
+
+        offenders = []
+        for workflow, text in _workflows():
+            relative = f".github/workflows/{workflow}"
             validates_head = _triggers_on_pull_request(text) and not _pins_trusted_main(text)
-            self.assertFalse(
-                validates_head,
-                f"{relative} runs the PR head, so its status does validate the change "
-                "and must gate the merge instead of being excluded",
-            )
-
-    def test_every_pr_triggered_main_pinned_workflow_is_excluded(self):
-        from openfooty_agents.coordinator.github_checks import PRODUCTION_LANE_WORKFLOWS
-
-        runs_pr_events_but_tests_main = {
-            f".github/workflows/{workflow}"
-            for workflow, text in _workflows()
-            if _triggers_on_pull_request(text) and _pins_trusted_main(text)
-        }
-        self.assertTrue(runs_pr_events_but_tests_main)
-        self.assertEqual(
-            runs_pr_events_but_tests_main - set(PRODUCTION_LANE_WORKFLOWS), set(),
-            "a workflow that runs on PR events but checks out main cannot validate "
-            "the PR, so it must be excluded from gating",
-        )
+            if relative in excluded:
+                # An excluded workflow may never see the PR head; if it starts
+                # to, its status is real evidence and must gate instead.
+                if validates_head:
+                    offenders.append(f"{relative} executes the PR head but is excluded")
+            elif _triggers_on_pull_request(text) and _pins_trusted_main(text):
+                # Runs on PR events yet checks out main: a tick that says
+                # nothing about the change under review.
+                offenders.append(f"{relative} runs on PR events but checks out main")
+        self.assertEqual(offenders, [])
 
 
 class WorkflowCommandContractTests(unittest.TestCase):

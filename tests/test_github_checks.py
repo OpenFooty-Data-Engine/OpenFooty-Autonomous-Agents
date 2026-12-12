@@ -42,13 +42,24 @@ class ProductionLaneCheckTests(unittest.TestCase):
         self.assertFalse(is_production_lane_check(
             self._api(".github/workflows/unknown.yml"), self.PREFIX, check))
 
-    def test_unverifiable_provenance_fails_closed(self):
+    def test_transport_failure_keeps_the_check_blocking(self):
         class API:
             def get(self, path):
-                raise RuntimeError("temporary API failure")
+                raise RuntimeError("github_api_transport_error")
 
         check = self._check("dispatch", "https://github.com/owner/repo/actions/runs/123/job/1")
         self.assertFalse(is_production_lane_check(API(), self.PREFIX, check))
+
+    def test_programming_errors_are_not_swallowed(self):
+        # Only the API client's RuntimeError is a transport condition. A bug in
+        # provenance handling must surface instead of silently blocking a merge.
+        class API:
+            def get(self, path):
+                raise AttributeError("malformed client")
+
+        check = self._check("dispatch", "https://github.com/owner/repo/actions/runs/123/job/1")
+        with self.assertRaises(AttributeError):
+            is_production_lane_check(API(), self.PREFIX, check)
 
     def test_wrong_host_or_repository_is_never_excluded(self):
         class API:

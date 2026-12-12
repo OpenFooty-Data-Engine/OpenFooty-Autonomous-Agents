@@ -47,7 +47,10 @@ def is_production_lane_check(api, prefix: str, check: dict) -> bool:
         return False
     try:
         run = api.get(f"{prefix}/actions/runs/{run_id}")
-    except Exception:
+    except RuntimeError:
+        # GitHubAPI raises RuntimeError for HTTP, transport and JSON failures.
+        # Returning False keeps the check blocking, which is the safe direction:
+        # an unverified provenance can never excuse a check from the gate.
         return False
     return isinstance(run, dict) and run.get("path") in PRODUCTION_LANE_WORKFLOWS
 
