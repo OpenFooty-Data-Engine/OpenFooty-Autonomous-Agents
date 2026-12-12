@@ -85,21 +85,21 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(result["error"]["message"], "request_sequence_invalid")
         self.assertEqual(len(state.phases), 3)
 
-    def test_system_config_registers_catalog_alias_and_limits_scope(self):
+    def test_system_config_registers_local_provider_and_limits_scope(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         config = json.loads((root / ".github/opencode-mock-system-config.json").read_text())
-        self.assertEqual(config["model"], "opencode/openfooty-mock")
-        self.assertEqual(set(config["providers"]), {"opencode"})
-        provider = config["providers"]["opencode"]
-        self.assertNotIn("package", provider)
-        model = provider["models"]["openfooty-mock"]
-        self.assertEqual(model["modelID"], "big-pickle")
-        self.assertEqual(model["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
-        self.assertEqual(model["body"]["model"], MODEL_ID)
-        self.assertNotIn("apiKey", model["settings"])
+        self.assertEqual(config["model"], "openfooty-local/mock-model")
+        self.assertEqual(set(config["providers"]), {"openfooty-local"})
+        provider = config["providers"]["openfooty-local"]
+        self.assertEqual(provider["package"], "@opencode/ai/providers/openai/chat")
+        self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
+        model = provider["models"]["mock-model"]
+        self.assertEqual(model["name"], "OpenFooty deterministic mock model")
+        self.assertIs(model["capabilities"]["tools"], True)
+        self.assertNotIn("apiKey", model.get("settings", {}))
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
-        self.assertIn(("provider.use", "opencode", "allow"), policies)
+        self.assertIn(("provider.use", "openfooty-local", "allow"), policies)
         self.assertIn(("tool.use", "*", "deny"), policies)
         self.assertIn(("tool.use", "read:/workspace/*", "allow"), policies)
         self.assertIn(("tool.use", "edit:/workspace/*", "allow"), policies)
@@ -113,6 +113,19 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(plugin_allows, {"opencode.models.dev"})
         for action in ("mcp.use", "skill.use", "websearch.use", "integration.connect", "integration.use"):
             self.assertIn((action, "*", "deny"), policies)
+
+    def test_debug_config_parser_reports_materialized_providers(self):
+        from scripts.opencode_mock_acceptance import parse_debug_config_providers
+        materialized = json.dumps([
+            {"type": "document", "info": {"providers": {"openfooty-local": {"models": {"mock-model": {}}}}}},
+        ]).encode()
+        self.assertEqual(parse_debug_config_providers(materialized), (["openfooty-local"], ["mock-model"]))
+        dropped = json.dumps([
+            {"type": "document", "info": {"providers": {}}},
+            {"type": "directory"},
+        ]).encode()
+        self.assertEqual(parse_debug_config_providers(dropped), ([], []))
+        self.assertEqual(parse_debug_config_providers(b"not json"), ([], []))
 
     def test_host_side_diagnostics_redact_both_streams_and_delete_raw_files(self):
         from scripts.opencode_mock_diagnostics import sanitize_report
@@ -147,6 +160,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn("image_build_run_id", triggers)
         self.assertIn("run-id: ${{ inputs.image_build_run_id }}", workflow)
         self.assertNotIn("run-id: 48534662219", workflow)
+        # A branch dispatch must exercise that branch's config/scripts.
+        self.assertIn("ref: ${{ github.ref_name }}", workflow)
+        self.assertNotIn("ref: main", workflow)
         self.assertIn("inputs.confirm_mock_only == true && inputs.confirm_no_provider_calls == true", workflow)
         self.assertIn("python scripts/opencode_mock_acceptance.py", workflow)
         harness = (root / "scripts/opencode_mock_acceptance.py").read_text()
@@ -178,6 +194,10 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('report["debug_config_exit_code"]', harness)
         self.assertIn('report["debug_config_mentions_opencode"]', harness)
         self.assertIn('report["debug_config_mentions_trusted_file"]', harness)
+        self.assertIn('report["debug_config_provider_materialized"]', harness)
+        self.assertIn('parse_debug_config_providers(debug_config.stdout)', harness)
+        self.assertIn('trusted_config_provider_not_materialized', harness)
+        self.assertIn('opencode_provider_not_registered', harness)
         self.assertIn('debug_config_output = debug_config.stdout + b"\\n" + debug_config.stderr', harness)
         self.assertIn('stdout_path.open("ab")', harness)
         self.assertIn('stderr_path.open("ab")', harness)
@@ -204,6 +224,10 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('report["debug_config_exit_code"]', harness)
         self.assertIn('report["debug_config_mentions_opencode"]', harness)
         self.assertIn('report["debug_config_mentions_trusted_file"]', harness)
+        self.assertIn('report["debug_config_provider_materialized"]', harness)
+        self.assertIn('parse_debug_config_providers(debug_config.stdout)', harness)
+        self.assertIn('trusted_config_provider_not_materialized', harness)
+        self.assertIn('opencode_provider_not_registered', harness)
         self.assertIn('stdout_path.open("ab")', harness)
         self.assertIn('stderr_path.open("ab")', harness)
         self.assertIn('dst=/tmp/opencode,readonly', harness)
@@ -217,7 +241,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertNotIn('dst=/workspace/opencode.json', harness)
         self.assertNotIn("project_config_path", harness)
         self.assertIn('report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"', harness)
-        self.assertIn('"run", "--standalone", "--model", "opencode/openfooty-mock"', harness)
+        self.assertIn('"run", "--standalone", "--model", "openfooty-local/mock-model"', harness)
+        self.assertIn('b\'"providerID": "openfooty-local"\'', harness)
+        self.assertIn('b\'"model": "mock-model"\'', harness)
         self.assertIn("completed = run(opencode_command, timeout=120, check=False)", harness)
         self.assertIn("registry_command =", harness)
         self.assertIn('"models", "--standalone"', harness)

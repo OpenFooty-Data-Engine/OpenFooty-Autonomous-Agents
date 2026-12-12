@@ -5,6 +5,9 @@
   "auditor_logins": [
     "CyGhJa002"
   ],
+  "execution_targets": [
+    "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+  ],
   "repositories": {
     "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox": {
       "required_checks": [
@@ -23,7 +26,10 @@
       ],
       "command_timeout_seconds": 300,
       "owner_signoff_required": false,
-      "owner_logins": []
+      "owner_logins": [],
+      "allowed_paths": [
+        "tests/test_agent_sandbox.py"
+      ]
     }
   }
 }

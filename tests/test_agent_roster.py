@@ -35,10 +35,23 @@ class AgentRosterConfigTests(unittest.TestCase):
             self.assertIn(agent["primary"]["provider"], allowed)
             for fallback in agent["fallbacks"]:
                 self.assertIn(fallback["provider"], allowed)
-        self.assertNotIn("groq", self.data["providers"])
+        for removed in ("groq", "mistral", "siliconflow", "requesty", "modelscope"):
+            self.assertNotIn(removed, self.data["providers"])
+        for name in ("openrouter", "runcrate", "ai_sdk"):
+            provider = self.data["providers"][name]
+            self.assertTrue(provider["enabled"], name)
+            self.assertTrue(provider["free_tier_candidate"], name)
+            self.assertTrue(provider["free_model_allowlist_env"].endswith("_FREE_MODELS"))
+            self.assertEqual(
+                provider["status"],
+                "candidate_requires_free_model_allowlist_and_smoke_test",
+            )
         self.assertFalse(self.data["providers"]["zai"]["enabled"])
-        self.assertFalse(self.data["providers"]["nvidia"]["enabled"])
-        self.assertFalse(self.data["providers"]["nvidia"]["free_tier_candidate"])
+        nvidia = self.data["providers"]["nvidia"]
+        self.assertTrue(nvidia["enabled"])
+        self.assertTrue(nvidia["free_tier_candidate"])
+        self.assertEqual(nvidia["data_policy_confirmation_env"], "NVIDIA_FREE_DATA_POLICY_CONFIRMED")
+        self.assertEqual(nvidia["status"], "candidate_for_account_smoke_test")
         cloudflare = self.data["providers"]["cloudflare"]
         model_ids = {model["model_id"] for model in cloudflare["free_models"]}
         self.assertIn("@cf/zai-org/glm-4.7-flash", model_ids)

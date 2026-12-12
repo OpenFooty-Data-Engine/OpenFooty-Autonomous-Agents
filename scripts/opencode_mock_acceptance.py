@@ -27,6 +27,29 @@ def run(command: list[str], *, timeout: int = 30, check: bool = True) -> subproc
     return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, check=check)
 
 
+def parse_debug_config_providers(output: bytes) -> tuple[list[str], list[str]]:
+    """Return provider and model IDs that survived OpenCode's config parsing."""
+    try:
+        documents = json.loads(output)
+    except (UnicodeDecodeError, ValueError):
+        return [], []
+    if not isinstance(documents, list):
+        return [], []
+    provider_ids: set[str] = set()
+    model_ids: set[str] = set()
+    for document in documents:
+        info = document.get("info") if isinstance(document, dict) else None
+        providers = info.get("providers") if isinstance(info, dict) else None
+        if not isinstance(providers, dict):
+            continue
+        for provider_id, provider in providers.items():
+            provider_ids.add(str(provider_id))
+            models = provider.get("models") if isinstance(provider, dict) else None
+            if isinstance(models, dict):
+                model_ids.update(str(model_id) for model_id in models)
+    return sorted(provider_ids), sorted(model_ids)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", required=True)
@@ -157,7 +180,7 @@ def main() -> int:
             # namespace level, not by changing OpenCode's model-catalog behavior.
             "--workdir", "/workspace",
             "--entrypoint", "/usr/local/bin/opencode", args.image,
-            "run", "--standalone", "--model", "opencode/openfooty-mock",
+            "run", "--standalone", "--model", "openfooty-local/mock-model",
             "--agent", "acceptance", "--format", "json", PROMPT,
         ]
         # Inspect the effective config using OpenCode's own diagnostic command
@@ -191,11 +214,22 @@ def main() -> int:
         debug_config = run(debug_config_command, timeout=30, check=False)
         debug_config_output = debug_config.stdout + b"\n" + debug_config.stderr
         report["debug_config_exit_code"] = debug_config.returncode
-        report["debug_config_mentions_opencode"] = b'"providerID": "opencode"' in debug_config_output and b'"model": "openfooty-mock"' in debug_config_output
+        report["debug_config_mentions_opencode"] = b'"providerID": "openfooty-local"' in debug_config_output and b'"model": "mock-model"' in debug_config_output
         report["debug_config_mentions_trusted_file"] = b"/tmp/opencode/opencode.json" in debug_config_output
+        debug_provider_ids, debug_model_ids = parse_debug_config_providers(debug_config.stdout)
+        report["debug_config_provider_ids"] = debug_provider_ids
+        report["debug_config_model_ids"] = debug_model_ids
+        report["debug_config_provider_materialized"] = (
+            "openfooty-local" in debug_provider_ids and "mock-model" in debug_model_ids
+        )
         report["debug_config_output_chars"] = len(debug_config_output)
         stdout_path.write_bytes(debug_config.stdout[-1_000_000:])
         stderr_path.write_bytes(debug_config.stderr[-1_000_000:])
+        # A provider that does not survive config parsing can never reach the
+        # live registry, so stop with the precise cause instead of reporting a
+        # later provider.no-route as if the mock server had failed.
+        if not report["debug_config_provider_materialized"]:
+            raise RuntimeError("trusted_config_provider_not_materialized")
 
         # Query OpenCode's live HTTP registry directly, after loading the same
         # immutable config and in the same no-egress network namespace. The CLI
@@ -362,12 +396,12 @@ print("OPENFOOTY_RUNTIME_REGISTRY=" + json.dumps(result, sort_keys=True))
         registry = run(registry_command, timeout=90, check=False)
         registry_output = (registry.stdout + b"\n" + registry.stderr).decode("utf-8", "replace")
         registry_models = sorted({
-            match.group(0) for line in registry_output.splitlines() if (match := re.search(r"(?<![A-Za-z0-9._-])opencode/[A-Za-z0-9._:-]+", line))
-            if re.search(r"(?<![A-Za-z0-9._-])opencode/[A-Za-z0-9._:-]+", line)
+            match.group(0) for line in registry_output.splitlines() if (match := re.search(r"(?<![A-Za-z0-9._-])openfooty-local/[A-Za-z0-9._:-]+", line))
+            if re.search(r"(?<![A-Za-z0-9._-])openfooty-local/[A-Za-z0-9._:-]+", line)
         })
         report["registry_model_inventory_exit_code"] = registry.returncode
         report["registry_catalog_alias_model_ids"] = registry_models
-        report["registry_selected_model_available"] = "opencode/openfooty-mock" in registry_models
+        report["registry_selected_model_available"] = "openfooty-local/mock-model" in registry_models
         report["provider_registry_readiness_source"] = "models_cli_after_plugin_activation"
         report["opencode_execution_mode"] = "standalone_session"
         with stdout_path.open("ab") as stream:
@@ -391,7 +425,11 @@ print("OPENFOOTY_RUNTIME_REGISTRY=" + json.dumps(result, sort_keys=True))
 
         report["opencode_exit_code"] = opencode_exit
         if opencode_exit != 0 and "error" not in report:
-            report["error"] = "opencode_nonzero_exit"
+            report["error"] = (
+                "opencode_provider_not_registered"
+                if not report.get("runtime_api_provider_ids")
+                else "opencode_nonzero_exit"
+            )
 
 
     except Exception as exc:

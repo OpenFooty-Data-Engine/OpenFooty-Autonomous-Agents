@@ -200,9 +200,11 @@ def generate_code_patch_proposal(
         repository_context=repository_context,
         repair_feedback=repair_feedback,
     )
+    from openfooty_agents.providers.cooldowns import CooldownLedger
     from openfooty_agents.providers.http_adapters import ProviderError, generate_with_fallback
     from openfooty_agents.providers.routing import FailureKind
 
+    cooldown_ledger = CooldownLedger()
     ordered = tuple(dict.fromkeys(name.strip().lower() for name in providers))
     last_contract_error: PatchProposalError | None = None
     last_transient_error: ProviderError | None = None
@@ -224,6 +226,7 @@ def generate_code_patch_proposal(
                     (provider,), retry_prompt, task=task, max_tokens=8192,
                     response_mime_type="application/json",
                     response_schema=_PATCH_PROPOSAL_RESPONSE_SCHEMA,
+                    cooldown_ledger=cooldown_ledger,
                 )
             except ProviderError as exc:
                 if exc.kind in (FailureKind.REFUSAL, FailureKind.UNKNOWN):

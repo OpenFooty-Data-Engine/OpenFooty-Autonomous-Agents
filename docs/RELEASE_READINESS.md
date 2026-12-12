@@ -65,6 +65,12 @@ Activation requires a deliberately harmless test task in the private `OpenFooty-
 
 Capture run URLs, commit SHAs, PR URL, check names, review identity, ledger state transitions, and the final cost report. A green unit-test suite is necessary but does not substitute for this test.
 
+## Clock scope
+
+All dispatch, lease, and cooldown timestamps use `datetime.now(timezone.utc)`.
+`docs/SANDBOX_RUNTIME_AND_INTERNAL_CLOCK_AUDIT.md` is a historical audit of the
+sandbox clock; it is not part of the dispatch path.
+
 ## Activation sequence
 
 1. The production coordinator entrypoint and isolated Docker worker are now wired and covered by offline integration tests.
@@ -127,17 +133,25 @@ illustrative names/commands with values verified from each target repository):
 ```json
 {
   "auditor_logins": ["trusted-auditor-login"],
+  "execution_targets": ["OpenFooty-Data-Engine/football-prediction-app"],
   "repositories": {
     "OpenFooty-Data-Engine/football-prediction-app": {
       "required_checks": ["unit-tests"],
       "trusted_test_commands": [["python", "-m", "pytest", "-q"]],
       "command_timeout_seconds": 300,
       "owner_signoff_required": false,
-      "owner_logins": []
+      "owner_logins": [],
+      "allowed_paths": ["tests/test_example.py"]
     }
   }
 }
 ```
+
+`execution_targets` is the owner-controlled list of repositories that may run
+tasks. A policy that names more than one repository must set it explicitly;
+otherwise dispatch fails closed. `allowed_paths` is an optional exact-file
+allowlist per repository; omitting it keeps the reviewed built-in profile for
+that repository.
 
 Only include a target after its real required check names and trusted test
 commands have been confirmed. The example command is illustrative, not an

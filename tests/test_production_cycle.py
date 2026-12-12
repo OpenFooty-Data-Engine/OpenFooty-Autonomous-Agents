@@ -7,14 +7,15 @@ import unittest
 from openfooty_agents.coordinator.github_merge_runtime import PublisherGitHubAPI
 from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
-    require_sandbox_only_policy, _build_reconnaissance_context, _summarize_task_outcome,
+    execution_targets, _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
     _validate_sandbox_acceptance_patch,
     select_sandbox_settled_tasks, select_merge_reconciliation_candidates, load_review_queue_with_retry,
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
     _append_external_review_candidate, _safe_reconciliation_exception_reason,
-    _is_transient_auditor_failure,
+    _is_transient_auditor_failure, _safe_auditor_provider_failure_code,
+    _safe_runtime_configuration_reason,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -62,6 +63,37 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertFalse(_is_transient_auditor_failure(
             "auditor_provider_unavailable_gemini_quota_exhausted_429"
         ))
+
+    def test_safe_auditor_failure_code_preserves_provider_and_category_only(self):
+        self.assertEqual(
+            _safe_auditor_provider_failure_code(
+                "auditor_provider_unavailable_gemini_transient_503"
+            ),
+            "gemini_transient_503",
+        )
+        self.assertEqual(
+            _safe_auditor_provider_failure_code(
+                "auditor_provider_unavailable_cloudflare_quota_exhausted_429"
+            ),
+            "cloudflare_quota_exhausted_429",
+        )
+        self.assertEqual(
+            _safe_auditor_provider_failure_code(
+                "auditor_provider_unavailable_gemini_live_transient"
+            ),
+            "gemini_live_transient",
+        )
+
+    def test_safe_auditor_failure_code_rejects_untrusted_or_unrecognized_text(self):
+        for detail in (
+            "auditor_provider_unavailable_gemini_transient_secret=token",
+            "auditor_provider_unavailable_unknown_transient",
+            "provider timeout: api_key=secret",
+            "auditor_model_unavailable_gemini_transient",
+        ):
+            with self.subTest(detail=detail):
+                self.assertEqual(_safe_auditor_provider_failure_code(detail), "")
+
 
     def test_sandbox_preflight_scope_excludes_control_plane_review_tasks(self):
         from types import SimpleNamespace
@@ -223,24 +255,52 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         )
         self.assertFalse(sandbox["owner_signoff_required"])
         self.assertEqual(sandbox["owner_logins"], [])
+        self.assertEqual(
+            parsed["execution_targets"],
+            ["OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"],
+        )
+        self.assertEqual(sandbox["allowed_paths"], ["tests/test_agent_sandbox.py"])
 
-    def test_production_execution_policy_is_hard_restricted_to_sandbox(self):
+    def test_execution_targets_are_owner_controlled_and_bounded(self):
         raw = Path("config/runtime_policy.json").read_text(encoding="utf-8")
-        parsed = require_sandbox_only_policy(load_runtime_policy(raw))
         sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
-        self.assertEqual(set(parsed["repositories"]), {sandbox})
+        self.assertEqual(execution_targets(load_runtime_policy(raw)), (sandbox,))
 
         expanded = json.loads(raw)
         expanded["repositories"][REPOSITORY] = policy()["repositories"][REPOSITORY]
+        expanded["execution_targets"] = [REPOSITORY]
+        self.assertEqual(
+            execution_targets(load_runtime_policy(json.dumps(expanded))), (REPOSITORY,),
+        )
+
+        missing = json.loads(raw)
+        missing["execution_targets"] = ["OpenFooty-Data-Engine/not-configured"]
         with self.assertRaises(RuntimeConfigurationError):
-            require_sandbox_only_policy(load_runtime_policy(json.dumps(expanded)))
+            load_runtime_policy(json.dumps(missing))
+
+        unapproved = json.loads(raw)
+        unapproved["repositories"]["attacker/example"] = policy()["repositories"][REPOSITORY]
+        unapproved["execution_targets"] = ["attacker/example"]
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(unapproved))
+
+        multi = json.loads(raw)
+        multi["repositories"][REPOSITORY] = policy()["repositories"][REPOSITORY]
+        multi.pop("execution_targets")
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(multi))
 
         control_plane = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
-        expanded = json.loads(raw)
-        expanded["repositories"][control_plane] = policy()["repositories"][REPOSITORY]
+        review_only = json.loads(raw)
+        review_only["repositories"][control_plane] = policy()["repositories"][REPOSITORY]
+        review_only["execution_targets"] = [control_plane]
         with self.assertRaises(RuntimeConfigurationError):
-            require_sandbox_only_policy(load_runtime_policy(json.dumps(expanded)))
+            load_runtime_policy(json.dumps(review_only))
 
+        bad_paths = policy()
+        bad_paths["repositories"][REPOSITORY]["allowed_paths"] = ["../escape.py"]
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(bad_paths))
 
     def test_rejects_unapproved_repository_and_missing_auditor(self):
         invalid_repo = policy()
@@ -286,6 +346,27 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         configured["repositories"][REPOSITORY]["owner_signoff_required"] = True
         with self.assertRaises(RuntimeConfigurationError):
             load_runtime_policy(json.dumps(configured))
+
+    def test_runtime_configuration_errors_emit_bounded_reason_codes(self):
+        self.assertEqual(
+            _safe_runtime_configuration_reason(RuntimeConfigurationError(
+                "A multi-repository policy must name execution_targets")),
+            "runtime_policy_execution_targets_required",
+        )
+        self.assertEqual(
+            _safe_runtime_configuration_reason(RuntimeConfigurationError(
+                "Allowed paths are invalid for owner/repo")),
+            "runtime_policy_allowed_paths_invalid",
+        )
+        self.assertEqual(
+            _safe_runtime_configuration_reason(RuntimeConfigurationError(
+                "Execution policy is invalid for owner/repo")),
+            "runtime_policy_execution_profile_invalid",
+        )
+        self.assertEqual(
+            _safe_runtime_configuration_reason(RuntimeConfigurationError("unexpected detail")),
+            "unclassified_runtime_configuration_error",
+        )
 
     def test_production_dispatch_requires_explicit_owner_approval_interlock(self):
         coordinator = Path(".github/workflows/coordinator-cycle.yml").read_text(encoding="utf-8")
@@ -875,10 +956,10 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             )
 
         with (
-            patch("openfooty_agents.coordinator.production_cycle._git_checkout", side_effect=checkout),
-            patch("openfooty_agents.coordinator.production_cycle.generate_code_patch_proposal_for_role", return_value=proposal),
-            patch("openfooty_agents.coordinator.production_cycle.run_isolated_patch", side_effect=execute_patch),
-            patch("openfooty_agents.coordinator.production_cycle.GitHubPullRequestPublisher", return_value=publisher_instance),
+            patch("openfooty_agents.coordinator.executor._git_checkout", side_effect=checkout),
+            patch("openfooty_agents.coordinator.executor.generate_code_patch_proposal_for_role", return_value=proposal),
+            patch("openfooty_agents.coordinator.executor.run_isolated_patch", side_effect=execute_patch),
+            patch("openfooty_agents.coordinator.executor.GitHubPullRequestPublisher", return_value=publisher_instance),
         ):
             outcome = executor(task)
 
@@ -912,10 +993,10 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             return dataclass_replace(result, base_sha="e" * 40)
 
         with (
-            patch("openfooty_agents.coordinator.production_cycle._git_checkout", side_effect=checkout),
-            patch("openfooty_agents.coordinator.production_cycle.generate_code_patch_proposal_for_role", return_value=proposal),
-            patch("openfooty_agents.coordinator.production_cycle.run_isolated_patch", side_effect=execute_wrong_base),
-            patch("openfooty_agents.coordinator.production_cycle.GitHubPullRequestPublisher", return_value=bad_publisher),
+            patch("openfooty_agents.coordinator.executor._git_checkout", side_effect=checkout),
+            patch("openfooty_agents.coordinator.executor.generate_code_patch_proposal_for_role", return_value=proposal),
+            patch("openfooty_agents.coordinator.executor.run_isolated_patch", side_effect=execute_wrong_base),
+            patch("openfooty_agents.coordinator.executor.GitHubPullRequestPublisher", return_value=bad_publisher),
         ):
             rejected = bad_executor(task)
         self.assertFalse(rejected.success)

@@ -1,0 +1,98 @@
+name: Nightly provider smoke matrix
+
+on:
+  schedule:
+    # One bounded call per configured provider, before the daily readiness run.
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-provider-smoke-matrix
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: Smoke ${{ matrix.provider }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [gemini, cloudflare, nvidia, kilo, openrouter, runcrate, ai_sdk]
+    env:
+      LIVE_PROVIDER: ${{ matrix.provider }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+      GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
+      GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
+      CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
+      NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED || vars.NVIDIA_ZERO_COST_CONFIRMED }}
+      NVIDIA_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.NVIDIA_FREE_DATA_POLICY_CONFIRMED || vars.NVIDIA_FREE_DATA_POLICY_CONFIRMED }}
+      KILO_FREE_ZERO_COST_CONFIRMED: ${{ secrets.KILO_FREE_ZERO_COST_CONFIRMED }}
+      KILO_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.KILO_FREE_DATA_POLICY_CONFIRMED }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENROUTER_FREE_MODELS: ${{ vars.OPENROUTER_FREE_MODELS }}
+      OPENROUTER_ZERO_COST_CONFIRMED: ${{ secrets.OPENROUTER_ZERO_COST_CONFIRMED || vars.OPENROUTER_ZERO_COST_CONFIRMED }}
+      RUNCRATE_API_KEY: ${{ secrets.RUNCRATE_API_KEY }}
+      RUNCRATE_FREE_MODELS: ${{ vars.RUNCRATE_FREE_MODELS }}
+      RUNCRATE_ZERO_COST_CONFIRMED: ${{ secrets.RUNCRATE_ZERO_COST_CONFIRMED || vars.RUNCRATE_ZERO_COST_CONFIRMED }}
+      AI_SDK_BASE_URL: ${{ vars.AI_SDK_BASE_URL }}
+      AI_SDK_FREE_MODELS: ${{ vars.AI_SDK_FREE_MODELS }}
+      AI_SDK_ZERO_COST_CONFIRMED: ${{ secrets.AI_SDK_ZERO_COST_CONFIRMED || vars.AI_SDK_ZERO_COST_CONFIRMED }}
+    steps:
+      - name: Checkout runtime
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Make one bounded call when the provider is configured
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sys
+
+          from openfooty_agents.providers.http_adapters import ProviderError, generate
+          from openfooty_agents.providers.readiness import inspect_provider_readiness
+
+          provider = os.environ["LIVE_PROVIDER"]
+          state = inspect_provider_readiness()["providers"].get(provider, {})
+          if not state.get("ready"):
+              print(json.dumps({
+                  "status": "skipped", "provider": provider,
+                  "reason": "not_configured",
+              }, sort_keys=True))
+              sys.exit(0)
+          try:
+              response = generate(
+                  provider,
+                  "Reply with exactly: OPENFOOTY_PROVIDER_SMOKE_OK",
+                  timeout_seconds=30,
+                  max_tokens=64,
+              )
+          except ProviderError as exc:
+              print(json.dumps({
+                  "status": "failure", "provider": provider,
+                  "failure_kind": exc.kind.value,
+                  "status_code": exc.status_code,
+              }, sort_keys=True))
+              sys.exit(1)
+          print(json.dumps({
+              "status": "success", "provider": provider,
+              "model": response.model,
+              "text_ok": response.text.strip() == "OPENFOOTY_PROVIDER_SMOKE_OK",
+          }, sort_keys=True))
+          PY

@@ -27,6 +27,7 @@ response cap. The response body is not printed.
 3. Do not add direct Kimi, DeepSeek, or Z.ai credentials. They remain disabled
    by the zero-cost policy.
 4. Run **Provider Readiness Preflight** first. It makes no network requests.
+5. The **Nightly provider smoke matrix** makes one bounded call per configured provider at 04:00 UTC. Unconfigured providers are skipped, not failed.
 5. Then run **Controlled Live Provider Smoke Test** from Actions, select one
    provider, and check the confirmation only after verifying that no charge
    can occur.
