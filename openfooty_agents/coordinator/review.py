@@ -412,6 +412,26 @@ def _same_repair_definition(existing: Task, proposed: Task) -> bool:
     ))
 
 
+# A block recorded because the pull request was in a particular state is only
+# valid while that state holds. Once the pull request is merged or closed no
+# later review can clear it, so the record must become terminal instead of
+# waiting for an operator who was never told which fact changed.
+_STATE_DEPENDENT_BLOCK_PREFIXES = (
+    "PR commit parent does not match the tested review checkpoint",
+    "Published PR tree does not match the tested review checkpoint",
+    "Merged pull request lacks valid exact-head completion evidence",
+)
+
+
+def _reopenable_block(task: Task) -> bool:
+    """Whether a blocked review task may be re-examined against the live pull request."""
+    return (
+        task.status is TaskStatus.BLOCKED
+        and bool(task.checkpoint)
+        and (task.last_error or "").startswith(_STATE_DEPENDENT_BLOCK_PREFIXES)
+    )
+
+
 def _active_repair_descendants(task_id: str, tasks: dict[str, Task]) -> tuple[str, ...]:
     """Return active repair descendants so ancestor checkpoints stay dormant."""
     active_statuses = {
@@ -452,12 +472,14 @@ def reconcile_review_once(
         completed, pending, blocked, repairs, failed = [], [], [], [], []
         changed = False
         for task in snapshot.tasks:
-            if task.status is not TaskStatus.AWAITING_REVIEW:
+            rechecking = _reopenable_block(task)
+            if task.status is not TaskStatus.AWAITING_REVIEW and not rechecking:
                 continue
             active_repairs = _active_repair_descendants(task.task_id, tasks)
             if active_repairs:
-                pending.append(task.task_id)
-                repairs.extend(active_repairs)
+                if not rechecking:
+                    pending.append(task.task_id)
+                    repairs.extend(active_repairs)
                 continue
             if selected_repositories is not None and task.repository not in selected_repositories:
                 continue
@@ -471,8 +493,15 @@ def reconcile_review_once(
                 blocked.append(task.task_id)
                 changed = True
                 continue
+            if rechecking and _merge_state_or_none(
+                evidence_reader, checkpoint,
+            ) not in {"merged", "closed"}:
+                # Still open: a later review can still clear the block, so the
+                # record keeps its original reason and its place in the queue.
+                blocked.append(task.task_id)
+                continue
             if _checks_still_incomplete(evidence_reader, checkpoint):
-                pending.append(task.task_id)
+                (blocked if rechecking else pending).append(task.task_id)
                 continue
             try:
                 evidence = evidence_reader.read(
@@ -545,13 +574,15 @@ def reconcile_review_once(
                 continue
             if published_tree != checkpoint.tested_tree_sha:
                 tasks[task.task_id] = replace(
-                    task, status=TaskStatus.BLOCKED, owner=None,
+                    task,
+                    status=TaskStatus.FAILED if rechecking else TaskStatus.BLOCKED,
+                    owner=None,
                     last_error=(
                         "Published PR tree does not match the tested review checkpoint; "
                         "operator reconciliation required"
                     ),
                 )
-                blocked.append(task.task_id)
+                (failed if rechecking else blocked).append(task.task_id)
                 changed = True
                 continue
 
@@ -565,13 +596,15 @@ def reconcile_review_once(
                     and getattr(evidence, "merged", False)
                 ):
                     tasks[task.task_id] = replace(
-                        task, status=TaskStatus.BLOCKED, owner=None,
+                        task,
+                        status=TaskStatus.FAILED if rechecking else TaskStatus.BLOCKED,
+                        owner=None,
                         last_error=(
                             "Merged pull request lacks valid exact-head completion evidence; "
                             "operator reconciliation required"
                         ),
                     )
-                    blocked.append(task.task_id)
+                    (failed if rechecking else blocked).append(task.task_id)
                     changed = True
                 else:
                     updated = _record_observed_head(task, checkpoint, evidence)
