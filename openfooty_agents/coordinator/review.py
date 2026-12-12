@@ -166,14 +166,29 @@ def _root_task_id(task: Task, tasks: dict[str, Task]) -> str:
 
 
 def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks: dict[str, Task]) -> Task:
+    validate_task(task)
+    validate_review_checkpoint(checkpoint)
+    if (
+        task.repository not in ALLOWED_REPOSITORIES
+        or checkpoint.repository != task.repository
+        or getattr(evidence, "repository", None) != task.repository
+        or getattr(evidence, "pr_head_repository", None) != task.repository
+    ):
+        raise ValueError("In-place repair evidence must identify the task's exact approved repository")
     reviewer = getattr(evidence, "review_reviewer_id", "")
     reviewed_sha = getattr(evidence, "review_reviewed_sha", "")
     findings = getattr(evidence, "review_findings", ())
+    repair_branch = getattr(evidence, "pr_head_branch", "")
     if (
         getattr(evidence, "review_decision", "") != "changes_requested"
         or reviewer not in checkpoint.auditor_logins
         or reviewer == getattr(evidence, "author_id", None)
         or reviewed_sha != getattr(evidence, "pr_head_sha", None)
+        or getattr(evidence, "tested_base_sha", None) != checkpoint.tested_base_sha
+        or not isinstance(repair_branch, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,239}", repair_branch)
+        or ".." in repair_branch or "//" in repair_branch
+        or repair_branch.endswith(("/", "."))
         or not findings
         or len(findings) > 50
     ):
@@ -246,6 +261,10 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
         max_attempts=3,
         repair_of=task.task_id,
         role=Role.ENGINEERING2.value,
+        repair_pull_request=checkpoint.pull_request,
+        repair_branch=repair_branch,
+        repair_head_sha=reviewed_sha,
+        repair_pr_base_sha=checkpoint.tested_base_sha,
     )
     validate_task(repair)
     return repair
@@ -256,7 +275,28 @@ def _same_repair_definition(existing: Task, proposed: Task) -> bool:
     return all(getattr(existing, field) == getattr(proposed, field) for field in (
         "task_id", "repository", "title", "priority", "work_items",
         "acceptance_criteria", "dependencies", "max_attempts", "repair_of", "role",
+        "repair_pull_request", "repair_branch", "repair_head_sha", "repair_pr_base_sha",
     ))
+
+
+def _active_repair_descendants(task_id: str, tasks: dict[str, Task]) -> tuple[str, ...]:
+    """Return active repair descendants so ancestor checkpoints stay dormant."""
+    active_statuses = {
+        TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.AWAITING_REVIEW,
+    }
+    active = []
+    for candidate in tasks.values():
+        if candidate.task_id == task_id or candidate.status not in active_statuses:
+            continue
+        current = candidate
+        seen = set()
+        while current.repair_of and current.repair_of in tasks and current.task_id not in seen:
+            if current.repair_of == task_id:
+                active.append(candidate.task_id)
+                break
+            seen.add(current.task_id)
+            current = tasks[current.repair_of]
+    return tuple(sorted(active))
 
 
 def reconcile_review_once(
@@ -280,6 +320,11 @@ def reconcile_review_once(
         changed = False
         for task in snapshot.tasks:
             if task.status is not TaskStatus.AWAITING_REVIEW:
+                continue
+            active_repairs = _active_repair_descendants(task.task_id, tasks)
+            if active_repairs:
+                pending.append(task.task_id)
+                repairs.extend(active_repairs)
                 continue
             if selected_repositories is not None and task.repository not in selected_repositories:
                 continue
@@ -402,12 +447,64 @@ def reconcile_review_once(
             tasks[task.task_id] = replace(
                 task, status=TaskStatus.COMPLETED, owner=None, last_error="",
             )
+            if task.task_id in repairs:
+                repairs.remove(task.task_id)
             completed.append(task.task_id)
             changed = True
+            # A repaired child represents the same PR and exact base checkpoint.
+            # Once its new head is approved, settle the original task lineage too.
+            # Validate the complete explicit repair_of chain before completing
+            # any ancestor. A broken link, cycle, changed PR or changed PR base
+            # must not partially settle the lineage.
+            ancestor_ids = []
+            ancestor_id = task.repair_of
+            seen_ancestors = {task.task_id}
+            lineage_valid = True
+            while ancestor_id is not None:
+                if ancestor_id not in tasks or ancestor_id in seen_ancestors:
+                    lineage_valid = False
+                    break
+                seen_ancestors.add(ancestor_id)
+                ancestor = tasks[ancestor_id]
+                try:
+                    validate_task(ancestor)
+                    ancestor_checkpoint = decode_review_checkpoint(ancestor.checkpoint)
+                except ValueError:
+                    lineage_valid = False
+                    break
+                if (
+                    ancestor.repository != task.repository
+                    or ancestor.status is not TaskStatus.AWAITING_REVIEW
+                    or ancestor_checkpoint.repository != checkpoint.repository
+                    or ancestor_checkpoint.pull_request != checkpoint.pull_request
+                    or ancestor_checkpoint.tested_base_sha != checkpoint.tested_base_sha
+                ):
+                    lineage_valid = False
+                    break
+                if ancestor.repair_of is not None and ancestor.repair_of not in tasks:
+                    lineage_valid = False
+                    break
+                ancestor_ids.append(ancestor_id)
+                ancestor_id = ancestor.repair_of
+
+            if lineage_valid:
+                for ancestor_id in ancestor_ids:
+                    ancestor = tasks[ancestor_id]
+                    tasks[ancestor_id] = replace(
+                        ancestor, status=TaskStatus.COMPLETED, owner=None, last_error="",
+                    )
+                    if ancestor_id in pending:
+                        pending.remove(ancestor_id)
+                    if ancestor_id in blocked:
+                        blocked.remove(ancestor_id)
+                    if ancestor_id in repairs:
+                        repairs.remove(ancestor_id)
+                    completed.append(ancestor_id)
+
 
         if not changed:
             return snapshot, ReviewReconcileResult(
-                tuple(completed), tuple(pending), tuple(blocked), tuple(repairs),
+                tuple(completed), tuple(pending), tuple(blocked), tuple(dict.fromkeys(repairs)),
             )
         original_ids = {item.task_id for item in snapshot.tasks}
         updated = LedgerSnapshot(

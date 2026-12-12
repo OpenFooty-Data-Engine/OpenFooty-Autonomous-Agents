@@ -207,6 +207,147 @@ class GitHubPullRequestPublisher:
             self._fallback_used = True
             return self._request_with_token(self._token, method, path, payload)
 
+    def update_reviewed_pull_request(
+        self,
+        *,
+        repository: str,
+        task_id: str,
+        pull_request: int,
+        branch: str,
+        expected_head_sha: str,
+        tested_base_sha: str,
+        files: dict[str, str],
+        patch: str,
+        execution: ExecutionResult,
+    ) -> PublishedPullRequest:
+        """Append a tested repair commit to the exact reviewed PR branch.
+
+        The PR number, branch, head and base are re-read before writing. The
+        branch ref is updated non-force and only if it still points at the
+        reviewed head, preventing stale repair workers from overwriting newer
+        work. This method never creates, closes, approves or merges a PR.
+        """
+        if repository not in ALLOWED_REPOSITORIES:
+            raise ValueError("Repository is outside the approved project scope")
+        if (
+            isinstance(pull_request, bool) or not isinstance(pull_request, int)
+            or pull_request < 1
+        ):
+            raise ValueError("An existing positive pull request number is required")
+        if (
+            not isinstance(branch, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,239}", branch)
+            or ".." in branch or "//" in branch or "@{" in branch
+            or branch.endswith(("/", "."))
+        ):
+            raise ValueError("Reviewed PR branch name is invalid")
+        if not _SHA.fullmatch(expected_head_sha or "") or not _SHA.fullmatch(tested_base_sha or ""):
+            raise ValueError("Repair requires full reviewed-head and tested-base SHAs")
+        if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", task_id):
+            raise ValueError("Task ID is invalid for publisher identity selection")
+        self._select_publisher_credential(task_id)
+        if not isinstance(files, dict) or not files or len(files) > 20:
+            raise ValueError("Publisher requires between 1 and 20 changed files")
+        if any(not _validate_path(path) for path in files):
+            raise ValueError("Publisher received an unsafe changed path")
+        if any(not isinstance(content, str) for content in files.values()):
+            raise ValueError("Publisher accepts UTF-8 text files only")
+        if sum(len(value.encode("utf-8")) for value in files.values()) > 2_000_000:
+            raise ValueError("Changed file content exceeds the publisher size limit")
+        if not isinstance(execution, ExecutionResult) or execution.success is not True:
+            raise ValueError("A successful isolated execution result is required")
+        if not execution.checks or any(
+            check.returncode != 0 or not check.command for check in execution.checks
+        ):
+            raise ValueError("Every trusted execution check must have passed")
+        if execution.base_sha != expected_head_sha:
+            raise ValueError("Repair execution does not match the exact reviewed PR head")
+        if not _SHA.fullmatch(execution.result_tree_sha or ""):
+            raise ValueError("Execution evidence omitted its verified result tree")
+        if not _SHA256.fullmatch(execution.patch_sha256 or ""):
+            raise ValueError("Execution evidence omitted its patch digest")
+        if hashlib.sha256(patch.encode("utf-8")).hexdigest() != execution.patch_sha256:
+            raise ValueError("Publisher patch does not match the tested patch digest")
+        paths = tuple(sorted(files))
+        if paths != tuple(sorted(execution.changed_paths)):
+            raise ValueError("Publisher file set does not match tested changed paths")
+
+        owner, name = repository.split("/", 1)
+        prefix = f"/repos/{quote(owner)}/{quote(name)}"
+        pr_path = f"{prefix}/pulls/{pull_request}"
+        pr = self._request("GET", pr_path)
+        head = pr.get("head") or {}
+        base = pr.get("base") or {}
+        if (
+            pr.get("state") != "open" or pr.get("draft") is not False
+            or head.get("ref") != branch or head.get("sha") != expected_head_sha
+            or ((head.get("repo") or {}).get("full_name")) != repository
+            or base.get("ref") != "main" or base.get("sha") != tested_base_sha
+        ):
+            raise PublishError("Reviewed PR identity or exact head changed; refusing in-place repair")
+
+        base_commit = self._request("GET", f"{prefix}/git/commits/{expected_head_sha}")
+        base_tree = (base_commit.get("tree") or {}).get("sha")
+        if not isinstance(base_tree, str) or not _SHA.fullmatch(base_tree):
+            raise PublishError("Could not verify the reviewed PR head tree")
+
+        entries = []
+        for path in paths:
+            encoded = base64.b64encode(files[path].encode("utf-8")).decode("ascii")
+            blob = self._request("POST", f"{prefix}/git/blobs", {
+                "content": encoded, "encoding": "base64",
+            })
+            blob_sha = blob.get("sha")
+            if not isinstance(blob_sha, str) or not _SHA.fullmatch(blob_sha):
+                raise PublishError("GitHub did not return a valid repair file blob")
+            entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob_sha})
+
+        tree = self._request("POST", f"{prefix}/git/trees", {
+            "base_tree": base_tree, "tree": entries,
+        })
+        tree_sha = tree.get("sha")
+        if tree_sha != execution.result_tree_sha:
+            raise PublishError("Published repair tree differs from the exact tested execution tree")
+
+        commit = self._request("POST", f"{prefix}/git/commits", {
+            "message": f"Repair PR #{pull_request}: {task_id}",
+            "tree": tree_sha,
+            "parents": [expected_head_sha],
+        })
+        commit_sha = commit.get("sha")
+        if not isinstance(commit_sha, str) or not _SHA.fullmatch(commit_sha):
+            raise PublishError("GitHub did not return a valid repair commit")
+
+        ref_path = f"{prefix}/git/refs/heads/{quote(branch, safe='/')}"
+        current_ref = self._request("GET", ref_path)
+        if ((current_ref.get("object") or {}).get("sha")) != expected_head_sha:
+            raise PublishError("Reviewed PR branch moved during repair; refusing stale update")
+        updated_ref = self._request("PATCH", ref_path, {
+            "sha": commit_sha,
+            "force": False,
+        })
+        if ((updated_ref.get("object") or {}).get("sha")) != commit_sha:
+            raise PublishError("GitHub did not confirm the non-force PR branch update")
+
+        refreshed = self._request("GET", pr_path)
+        refreshed_head = refreshed.get("head") or {}
+        refreshed_base = refreshed.get("base") or {}
+        number = refreshed.get("number")
+        url = refreshed.get("html_url")
+        expected_url = f"https://github.com/{owner}/{name}/pull/{pull_request}"
+        if (
+            number != pull_request or url != expected_url
+            or refreshed.get("state") != "open" or refreshed.get("draft") is not False
+            or refreshed_head.get("ref") != branch or refreshed_head.get("sha") != commit_sha
+            or ((refreshed_head.get("repo") or {}).get("full_name")) != repository
+            or refreshed_base.get("ref") != "main"
+            or refreshed_base.get("sha") != tested_base_sha
+        ):
+            raise PublishError("Updated PR does not match the exact repaired head and original base")
+        return PublishedPullRequest(
+            repository, branch, pull_request, url, commit_sha, tree_sha,
+        )
+
     def publish_pull_request(
         self,
         *,

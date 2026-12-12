@@ -1294,7 +1294,14 @@ def main(argv: list[str] | None = None) -> int:
         def reconnaissance(task):
             with tempfile.TemporaryDirectory(prefix="openfooty-agent-recon-") as temp:
                 checkout = Path(temp) / "checkout"
-                _git_checkout(task.repository, read_token, checkout)
+                scan_ref = task.repair_branch if task.repair_pull_request is not None else "main"
+                scanned_sha = _git_checkout(
+                    task.repository, read_token, checkout, ref=scan_ref,
+                )
+                if task.repair_pull_request is not None and scanned_sha != task.repair_head_sha:
+                    raise RepositoryCheckoutError(
+                        "Reviewed PR branch moved before repair reconnaissance completed",
+                    )
                 report = scan_repository(checkout)
                 reconnaissance_reports[task.task_id] = report
                 return report

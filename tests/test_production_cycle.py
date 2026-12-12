@@ -176,7 +176,7 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(store.load.call_count, 3)
         self.assertEqual(sleep.call_count, 2)
     def test_publisher_identity_is_verified_and_bound_for_auditor_exclusions(self):
-        from unittest.mock import patch
+        from unittest.mock import Mock, patch
 
         with (
             patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
@@ -880,6 +880,161 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 self.assertEqual(decision["status"], expected)
                 audit.assert_not_called()
                 gate.assert_not_called()
+
+    def test_engineering2_repairs_the_existing_pr_head_instead_of_creating_a_new_pr(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        import hashlib
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, decode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import Task, WorkItem, attach_reconnaissance
+        from openfooty_agents.execution.sandbox import CheckResult, ExecutionResult
+
+        head = "d" * 40
+        base = "b" * 40
+        scan_id = "a" * 64
+        patch_text = "diff --git a/src/feature.py b/src/feature.py\\n"
+        task = Task(
+            task_id="repair-task-42",
+            repository=REPOSITORY,
+            title="Repair reviewed PR",
+            priority=1,
+            work_items=(WorkItem(
+                "finding-1", "Address reviewer finding",
+                ("src/feature.py",), ("Handle missing values",),
+            ),),
+            acceptance_criteria=("Handle missing values",),
+            repair_of="original-task",
+            role="engineering2",
+            repair_pull_request=42,
+            repair_branch="agent/feature-branch",
+            repair_head_sha=head,
+            repair_pr_base_sha=base,
+        )
+        task = attach_reconnaissance(task, scan_id, head)
+        report = {
+            "scan_id": scan_id,
+            "git": {"head_sha": head},
+            "safe_project_context": {},
+            "repository": REPOSITORY,
+        }
+        reports = {task.task_id: report}
+        executor = ProductionExecutor(
+            read_token="read-token",
+            publisher_token="publisher-token",
+            runtime_policy=json.dumps(policy()),
+            image="openfooty-agent-executor:runtime",
+            reconnaissance_reports=reports,
+        )
+        publisher_instance = SimpleNamespace(
+            update_reviewed_pull_request=Mock(
+                return_value=SimpleNamespace(pull_request_number=42),
+            ),
+            publish_pull_request=Mock(),
+        )
+
+        def checkout(repository, token, destination, *, ref="main"):
+            self.assertEqual(ref, "agent/feature-branch")
+            destination.mkdir(parents=True, exist_ok=True)
+            source = destination / "src" / "feature.py"
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("VALUE = 1\\n", encoding="utf-8")
+            return head
+
+        proposal = SimpleNamespace(patch=patch_text, summary="Handle null values")
+        def execute_patch(*args, **kwargs):
+            checkout_path = kwargs["checkout"]
+            changed = checkout_path / "src" / "feature.py"
+            changed.write_text("VALUE = 2\\n", encoding="utf-8")
+            return ExecutionResult(
+                True,
+                ("src/feature.py",),
+                (CheckResult(("python", "-m", "unittest"), 0, "ok"),),
+                "",
+                head,
+                hashlib.sha256(patch_text.encode("utf-8")).hexdigest(),
+                "c" * 40,
+            )
+
+        with (
+            patch("openfooty_agents.coordinator.executor._git_checkout", side_effect=checkout),
+            patch("openfooty_agents.coordinator.executor.generate_code_patch_proposal_for_role", return_value=proposal),
+            patch("openfooty_agents.coordinator.executor.run_isolated_patch", side_effect=execute_patch),
+            patch("openfooty_agents.coordinator.executor.GitHubPullRequestPublisher", return_value=publisher_instance),
+        ):
+            outcome = executor(task)
+
+        self.assertTrue(outcome.awaiting_review)
+        checkpoint = decode_review_checkpoint(outcome.checkpoint)
+        self.assertEqual(checkpoint.pull_request, 42)
+        self.assertEqual(checkpoint.tested_base_sha, base)
+        self.assertEqual(checkpoint.tested_tree_sha, "c" * 40)
+        publisher_instance.update_reviewed_pull_request.assert_called_once()
+        call = publisher_instance.update_reviewed_pull_request.call_args.kwargs
+        self.assertEqual(call["pull_request"], 42)
+        self.assertEqual(call["branch"], "agent/feature-branch")
+        self.assertEqual(call["expected_head_sha"], head)
+        self.assertEqual(call["tested_base_sha"], base)
+        publisher_instance.publish_pull_request.assert_not_called()
+
+        bad_publisher = SimpleNamespace(
+            update_reviewed_pull_request=Mock(),
+            publish_pull_request=Mock(),
+        )
+        bad_executor = ProductionExecutor(
+            read_token="read-token",
+            publisher_token="publisher-token",
+            runtime_policy=json.dumps(policy()),
+            image="openfooty-agent-executor:runtime",
+            reconnaissance_reports=reports,
+        )
+        def execute_wrong_base(*args, **kwargs):
+            result = execute_patch(*args, **kwargs)
+            from dataclasses import replace as dataclass_replace
+            return dataclass_replace(result, base_sha="e" * 40)
+
+        with (
+            patch("openfooty_agents.coordinator.executor._git_checkout", side_effect=checkout),
+            patch("openfooty_agents.coordinator.executor.generate_code_patch_proposal_for_role", return_value=proposal),
+            patch("openfooty_agents.coordinator.executor.run_isolated_patch", side_effect=execute_wrong_base),
+            patch("openfooty_agents.coordinator.executor.GitHubPullRequestPublisher", return_value=bad_publisher),
+        ):
+            rejected = bad_executor(task)
+        self.assertFalse(rejected.success)
+        self.assertEqual(rejected.failure_kind, FailureKind.INVALID_OUTPUT)
+        self.assertIn("does not match the exact checked-out base", rejected.message)
+        bad_publisher.update_reviewed_pull_request.assert_not_called()
+        bad_publisher.publish_pull_request.assert_not_called()
+
+        moved_publisher = SimpleNamespace(
+            update_reviewed_pull_request=Mock(),
+            publish_pull_request=Mock(),
+        )
+        moved_executor = ProductionExecutor(
+            read_token="read-token",
+            publisher_token="publisher-token",
+            runtime_policy=json.dumps(policy()),
+            image="openfooty-agent-executor:runtime",
+            reconnaissance_reports=reports,
+        )
+
+        def moved_checkout(repository, token, destination, *, ref="main"):
+            self.assertEqual(ref, "agent/feature-branch")
+            destination.mkdir(parents=True, exist_ok=True)
+            source = destination / "src" / "feature.py"
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("VALUE = 1\n", encoding="utf-8")
+            return "e" * 40
+
+        with (
+            patch("openfooty_agents.coordinator.executor._git_checkout", side_effect=moved_checkout),
+            patch("openfooty_agents.coordinator.executor.GitHubPullRequestPublisher", return_value=moved_publisher),
+        ):
+            moved = moved_executor(task)
+        self.assertFalse(moved.success)
+        self.assertEqual(moved.failure_kind, FailureKind.TRANSIENT)
+        self.assertIn("Reviewed PR branch moved", moved.message)
+        moved_publisher.update_reviewed_pull_request.assert_not_called()
+        moved_publisher.publish_pull_request.assert_not_called()
 
     def test_missing_publisher_token_blocks_before_model_or_checkout(self):
         executor = ProductionExecutor(

@@ -207,6 +207,128 @@ class GitHubPullRequestPublisherTests(unittest.TestCase):
         )
         self.assertEqual(result.pull_request_number, 42)
 
+    def test_updates_only_the_exact_reviewed_pr_branch_without_creating_another_pr(self):
+        head = "f" * 40
+        branch_name = "agent/existing-feature"
+        class InPlacePublisher(FakePublisher):
+            def _request(self, method, path, payload=None):
+                self.calls.append((method, path, payload))
+                if method == "GET" and path.endswith("/pulls/42"):
+                    return {
+                        "number": 42,
+                        "html_url": "https://github.com/OpenFooty-Data-Engine/football-prediction-app/pull/42",
+                        "state": "open", "draft": False,
+                        "head": {
+                            "ref": branch_name,
+                            "sha": "e" * 40 if getattr(self, "updated", False) else head,
+                            "repo": {"full_name": "OpenFooty-Data-Engine/football-prediction-app"},
+                        },
+                        "base": {"ref": "main", "sha": BASE},
+                    }
+                if method == "GET" and path.endswith(f"/git/commits/{head}"):
+                    return {"tree": {"sha": "c" * 40}}
+                if method == "POST" and path.endswith("/git/blobs"):
+                    return {"sha": "d" * 40}
+                if method == "POST" and path.endswith("/git/trees"):
+                    return {"sha": TREE}
+                if method == "POST" and path.endswith("/git/commits"):
+                    self.assert_parent = payload["parents"]
+                    return {"sha": "e" * 40}
+                if method == "GET" and path.endswith(f"/git/refs/heads/{branch_name}"):
+                    return {"object": {"sha": head}}
+                if method == "PATCH" and path.endswith(f"/git/refs/heads/{branch_name}"):
+                    self.ref_update = payload
+                    self.updated = True
+                    return {"object": {"sha": "e" * 40}}
+                raise AssertionError((method, path, payload))
+
+        patch_text = PATCH
+        repair_exec = ExecutionResult(
+            True, ("sample.py",),
+            (CheckResult(("python", "-m", "unittest"), 0, "ok"),),
+            "", head, hashlib.sha256(patch_text.encode("utf-8")).hexdigest(), TREE,
+        )
+        publisher = InPlacePublisher()
+        result = publisher.update_reviewed_pull_request(
+            repository="OpenFooty-Data-Engine/football-prediction-app",
+            task_id="repair-task-42",
+            pull_request=42,
+            branch=branch_name,
+            expected_head_sha=head,
+            tested_base_sha=BASE,
+            files={"sample.py": "VALUE = 3\\n"},
+            patch=patch_text,
+            execution=repair_exec,
+        )
+        self.assertEqual(result.pull_request_number, 42)
+        self.assertEqual(result.branch, branch_name)
+        self.assertEqual(result.commit_sha, "e" * 40)
+        self.assertEqual(publisher.assert_parent, [head])
+        self.assertEqual(publisher.ref_update, {"sha": "e" * 40, "force": False})
+        self.assertFalse(any(method == "POST" and path.endswith("/pulls") for method, path, _ in publisher.calls))
+        self.assertTrue(any(method == "PATCH" and path.endswith("/git/refs/heads/" + branch_name) for method, path, _ in publisher.calls))
+
+    def test_refuses_in_place_repair_when_reviewed_head_has_moved(self):
+        class MovedHead(FakePublisher):
+            def _request(self, method, path, payload=None):
+                self.calls.append((method, path, payload))
+                if method == "GET" and path.endswith("/pulls/42"):
+                    return {
+                        "number": 42, "state": "open", "draft": False,
+                        "head": {"ref": "agent/existing-feature", "sha": "e" * 40, "repo": {"full_name": "OpenFooty-Data-Engine/football-prediction-app"}},
+                        "base": {"ref": "main", "sha": BASE},
+                    }
+                raise AssertionError((method, path, payload))
+
+        head = "f" * 40
+        repair_exec = ExecutionResult(
+            True, ("sample.py",),
+            (CheckResult(("python", "-m", "unittest"), 0, "ok"),),
+            "", head, hashlib.sha256(PATCH.encode("utf-8")).hexdigest(), TREE,
+        )
+        publisher = MovedHead()
+        with self.assertRaisesRegex(PublishError, "exact head changed"):
+            publisher.update_reviewed_pull_request(
+                repository="OpenFooty-Data-Engine/football-prediction-app",
+                task_id="repair-task-42", pull_request=42,
+                branch="agent/existing-feature", expected_head_sha=head,
+                tested_base_sha=BASE, files={"sample.py": "VALUE = 3\\n"},
+                patch=PATCH, execution=repair_exec,
+            )
+        self.assertFalse(any(method == "PATCH" for method, _, _ in publisher.calls))
+
+    def test_refuses_draft_pr_before_any_in_place_branch_update(self):
+        head = "f" * 40
+        class DraftPR(FakePublisher):
+            def _request(self, method, path, payload=None):
+                self.calls.append((method, path, payload))
+                if method == "GET" and path.endswith("/pulls/42"):
+                    return {
+                        "number": 42, "state": "open", "draft": True,
+                        "head": {
+                            "ref": "agent/existing-feature", "sha": head,
+                            "repo": {"full_name": "OpenFooty-Data-Engine/football-prediction-app"},
+                        },
+                        "base": {"ref": "main", "sha": BASE},
+                    }
+                raise AssertionError((method, path, payload))
+
+        repair_exec = ExecutionResult(
+            True, ("sample.py",),
+            (CheckResult(("python", "-m", "unittest"), 0, "ok"),),
+            "", head, hashlib.sha256(PATCH.encode("utf-8")).hexdigest(), TREE,
+        )
+        publisher = DraftPR()
+        with self.assertRaisesRegex(PublishError, "Reviewed PR identity"):
+            publisher.update_reviewed_pull_request(
+                repository="OpenFooty-Data-Engine/football-prediction-app",
+                task_id="repair-task-42", pull_request=42,
+                branch="agent/existing-feature", expected_head_sha=head,
+                tested_base_sha=BASE, files={"sample.py": "VALUE = 3\\n"},
+                patch=PATCH, execution=repair_exec,
+            )
+        self.assertFalse(any(method in {"POST", "PATCH"} for method, _, _ in publisher.calls))
+
     def test_github_403_without_rate_limit_headers_remains_a_non_retryable_error(self):
         headers = Message()
         error = HTTPError("https://api.github.com", 403, "permission denied", headers, None)

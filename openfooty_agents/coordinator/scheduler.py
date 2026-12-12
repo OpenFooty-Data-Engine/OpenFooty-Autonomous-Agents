@@ -11,6 +11,7 @@ from openfooty_agents.providers.routing import FailureKind
 
 _SCAN_ID = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
+_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,239}$")
 
 
 class TaskStatus(str, Enum):
@@ -50,6 +51,11 @@ class Task:
     repair_of: str | None = None
     role: str = Role.ENGINEERING.value
     attempt_history: tuple[str, ...] = ()
+    repair_pull_request: int | None = None
+    repair_branch: str = ""
+    repair_head_sha: str = ""
+    # Immutable PR base for review completion; reconnaissance_base_sha is the PR head used for execution.
+    repair_pr_base_sha: str = ""
 
 
 def validate_attempt_budget(attempts: int, max_attempts: int, *, maximum: int = 3) -> bool:
@@ -105,6 +111,34 @@ def validate_task(task: Task) -> None:
         raise ValueError("Repair task must reference a different, non-empty original task ID")
     if task_role is Role.ENGINEERING2 and task.repair_of is None:
         raise ValueError("Engineering 2 accepts reviewer-repair tasks only")
+    repair_metadata = (
+        task.repair_pull_request is not None,
+        bool(task.repair_branch),
+        bool(task.repair_head_sha),
+        bool(task.repair_pr_base_sha),
+    )
+    if any(repair_metadata) and not all(repair_metadata):
+        raise ValueError("In-place repair requires the PR number, branch, exact head and tested base")
+    if task.repair_pull_request is not None and (
+        isinstance(task.repair_pull_request, bool)
+        or not isinstance(task.repair_pull_request, int)
+        or task.repair_pull_request < 1
+        or task_role is not Role.ENGINEERING2
+        or task.repair_of is None
+    ):
+        raise ValueError("In-place PR repair metadata is restricted to Engineering 2 repair tasks")
+    if task.repair_branch and (
+        not _BRANCH.fullmatch(task.repair_branch)
+        or ".." in task.repair_branch
+        or "//" in task.repair_branch
+        or "@{" in task.repair_branch
+        or task.repair_branch.endswith(("/", "."))
+    ):
+        raise ValueError("In-place repair branch name is invalid")
+    if task.repair_head_sha and not _COMMIT_SHA.fullmatch(task.repair_head_sha):
+        raise ValueError("In-place repair requires a full reviewed PR head SHA")
+    if task.repair_pr_base_sha and not _COMMIT_SHA.fullmatch(task.repair_pr_base_sha):
+        raise ValueError("In-place repair requires a full tested PR base SHA")
     if (
         not isinstance(task.attempt_history, tuple)
         or len(task.attempt_history) > 20

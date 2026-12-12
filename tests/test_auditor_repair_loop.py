@@ -63,7 +63,9 @@ def rejection(**overrides):
     values = dict(
         repository=REPOSITORY, pull_request=42, pr_state="open",
         is_draft=False, merged=False, author_id="engineering-agent",
-        pr_head_sha=HEAD, tested_base_sha=BASE, tested_tree_sha=TREE,
+        pr_head_sha=HEAD, pr_head_branch="agent/feature-branch",
+        pr_head_repository=REPOSITORY,
+        tested_base_sha=BASE, tested_tree_sha=TREE,
         published_tree_sha=TREE, required_checks=("unit-tests",),
         check_runs=(CheckEvidence("unit-tests", HEAD, "completed", "success"),),
         independent_review=IndependentReview("", "", "", ""),
@@ -100,6 +102,10 @@ class AuditorRepairLoopTests(unittest.TestCase):
         self.assertEqual(repair.role, "engineering2")
         self.assertEqual(repair.status, TaskStatus.QUEUED)
         self.assertEqual(repair.work_items[0].paths, ("src/feature.py",))
+        self.assertEqual(repair.repair_pull_request, 42)
+        self.assertEqual(repair.repair_branch, "agent/feature-branch")
+        self.assertEqual(repair.repair_head_sha, HEAD)
+        self.assertEqual(repair.repair_pr_base_sha, BASE)
         self.assertTrue(any("98765" in item for item in repair.acceptance_criteria))
         self.assertIn(original, store.snapshot.tasks)
         preserved = next(item for item in store.snapshot.tasks if item.task_id == original.task_id)
@@ -133,6 +139,18 @@ class AuditorRepairLoopTests(unittest.TestCase):
 
         result = reconcile_review_once(store, Reader())
         self.assertEqual(result.pending_task_ids, ("task-original",))
+        self.assertFalse(result.repair_task_ids)
+        self.assertEqual(len(store.snapshot.tasks), 1)
+
+    def test_cross_fork_reviewed_pr_cannot_be_repaired_in_place(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(pr_head_repository="someone-else/football-prediction-app")
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
         self.assertFalse(result.repair_task_ids)
         self.assertEqual(len(store.snapshot.tasks), 1)
 
@@ -255,12 +273,11 @@ class AuditorRepairLoopTests(unittest.TestCase):
         original = waiting_task()
         store = MemoryStore(LedgerSnapshot((original,)))
         now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
-        new_base = "e" * 40
         new_tree = "f" * 40
         new_head = "a" * 40
         repair_checkpoint = encode_review_checkpoint(ReviewCheckpoint(
-            repository=REPOSITORY, pull_request=43,
-            tested_base_sha=new_base, tested_tree_sha=new_tree,
+            repository=REPOSITORY, pull_request=42,
+            tested_base_sha=BASE, tested_tree_sha=new_tree,
             required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
         ))
         calls = []
@@ -270,7 +287,7 @@ class AuditorRepairLoopTests(unittest.TestCase):
                 "schema_version": 1,
                 "repository_root_name": "football-prediction-app",
                 "repository": selected.repository,
-                "git": {"head_sha": new_base, "working_tree_status": ""},
+                "git": {"head_sha": HEAD, "working_tree_status": ""},
                 "inventory": [],
                 "inventory_truncated": False,
                 "scan_policy": {
@@ -285,12 +302,12 @@ class AuditorRepairLoopTests(unittest.TestCase):
 
         class Reader:
             def read(self, **kwargs):
-                if kwargs["pull_request"] == 42:
+                if kwargs["tested_tree_sha"] == TREE:
                     return rejection()
                 return CompletionEvidence(
-                    repository=REPOSITORY, pull_request=43, pr_state="open",
+                    repository=REPOSITORY, pull_request=42, pr_state="open",
                     is_draft=False, merged=False, author_id="engineering-agent",
-                    pr_head_sha=new_head, tested_base_sha=new_base,
+                    pr_head_sha=new_head, tested_base_sha=BASE,
                     tested_tree_sha=new_tree, published_tree_sha=new_tree,
                     required_checks=("unit-tests",),
                     check_runs=(CheckEvidence("unit-tests", new_head, "completed", "success"),),
@@ -304,7 +321,7 @@ class AuditorRepairLoopTests(unittest.TestCase):
 
         def executor(selected):
             calls.append(selected)
-            self.assertEqual(selected.reconnaissance_base_sha, new_base)
+            self.assertEqual(selected.reconnaissance_base_sha, HEAD)
             return ExecutionOutcome(
                 False, message="Reviewable PR published",
                 awaiting_review=True, checkpoint=repair_checkpoint,
@@ -325,10 +342,83 @@ class AuditorRepairLoopTests(unittest.TestCase):
             Reader(), lambda _: self.fail("no queued work remains"),
             owner="worker-review", now=now, clock=lambda: now,
         )
-        self.assertEqual(second.review.completed_task_ids, (calls[0].task_id,))
+        self.assertEqual(
+            set(second.review.completed_task_ids),
+            {calls[0].task_id, original.task_id},
+        )
         repaired = next(item for item in store.snapshot.tasks if item.task_id == calls[0].task_id)
         self.assertEqual(repaired.status, TaskStatus.COMPLETED)
         self.assertEqual(repaired.repair_of, original.task_id)
+        original_after_repair = next(item for item in store.snapshot.tasks if item.task_id == original.task_id)
+        self.assertEqual(original_after_repair.status, TaskStatus.COMPLETED)
+
+    def test_evidence_repository_must_match_task_and_checkpoint_repository(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(repository="someone-else/football-prediction-app")
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.pending_task_ids, ("task-original",))
+        self.assertFalse(result.repair_task_ids)
+        self.assertEqual(len(store.snapshot.tasks), 1)
+
+    def test_ancestor_is_not_completed_when_its_pr_base_checkpoint_differs(self):
+        original = waiting_task()
+        other_base = "e" * 40
+        repaired_tree = "f" * 40
+        repaired_head = "a" * 40
+        child_checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=42,
+            tested_base_sha=other_base, tested_tree_sha=repaired_tree,
+            required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+        ))
+        child = Task(
+            task_id="repair-child",
+            repository=REPOSITORY,
+            title="Repair reviewed PR",
+            priority=1,
+            work_items=(WorkItem(
+                "finding-1", "Fix reviewer finding",
+                ("src/feature.py",), ("Fix the finding",),
+            ),),
+            acceptance_criteria=("Fix the finding",),
+            repair_of=original.task_id,
+            role="engineering2",
+            status=TaskStatus.AWAITING_REVIEW,
+            checkpoint=child_checkpoint,
+            repair_pull_request=42,
+            repair_branch="agent/feature-branch",
+            repair_head_sha=HEAD,
+            repair_pr_base_sha=other_base,
+        )
+        store = MemoryStore(LedgerSnapshot((original, child)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return CompletionEvidence(
+                    repository=REPOSITORY, pull_request=42, pr_state="open",
+                    is_draft=False, merged=False, author_id="engineering-agent",
+                    pr_head_sha=repaired_head, tested_base_sha=other_base,
+                    tested_tree_sha=repaired_tree, published_tree_sha=repaired_tree,
+                    required_checks=("unit-tests",),
+                    check_runs=(CheckEvidence("unit-tests", repaired_head, "completed", "success"),),
+                    independent_review=IndependentReview(
+                        "trusted-auditor", "auditor", repaired_head, "approved",
+                    ),
+                    review_decision="approved",
+                    review_reviewer_id="trusted-auditor",
+                    review_reviewed_sha=repaired_head,
+                    pr_head_branch="agent/feature-branch",
+                    pr_head_repository=REPOSITORY,
+                )
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.completed_task_ids, ("repair-child",))
+        self.assertIn(original.task_id, result.pending_task_ids)
+        original_after = next(item for item in store.snapshot.tasks if item.task_id == original.task_id)
+        self.assertEqual(original_after.status, TaskStatus.AWAITING_REVIEW)
 
     def test_repair_attempt_limit_blocks_without_overwriting_history(self):
         original = waiting_task()
@@ -338,6 +428,7 @@ class AuditorRepairLoopTests(unittest.TestCase):
             work_items=(WorkItem(f"old-item-{index}", "Prior repair",
                                  ("src/feature.py",), ("Prior feedback",)),),
             acceptance_criteria=("Prior feedback",), repair_of=original.task_id,
+            status=TaskStatus.FAILED,
         ) for index in range(3))
         store = MemoryStore(LedgerSnapshot((original,) + old_repairs))
 

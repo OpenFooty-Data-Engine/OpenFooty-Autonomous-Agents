@@ -148,11 +148,17 @@ def load_review_queue_with_retry(store, eligible_open_prs, *, max_attempts: int 
         time.sleep(delay_seconds * (attempt + 1))
     return snapshot, candidates
 
-def _git_checkout(repository: str, token: str, destination: Path) -> str:
+def _git_checkout(repository: str, token: str, destination: Path, *, ref: str = "main") -> str:
     if repository not in ALLOWED_REPOSITORIES:
         raise RepositoryCheckoutError("Target repository is outside the approved allowlist")
     if not token.strip():
         raise RepositoryCheckoutError("A read-only target repository token is required")
+    if (
+        not isinstance(ref, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,239}", ref)
+        or ".." in ref or "//" in ref or ref.endswith(("/", "."))
+    ):
+        raise RepositoryCheckoutError("Requested checkout ref is invalid")
     owner, name = repository.split("/", 1)
     encoded = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
     with tempfile.TemporaryDirectory(prefix="openfooty-git-home-") as home:
@@ -166,7 +172,7 @@ def _git_checkout(repository: str, token: str, destination: Path) -> str:
         }
         result = subprocess.run(
             [
-                "git", "clone", "--depth", "1", "--branch", "main",
+                "git", "clone", "--depth", "1", "--branch", ref,
                 f"https://github.com/{owner}/{name}.git", str(destination),
             ],
             shell=False, check=False, capture_output=True, text=True,
@@ -502,7 +508,13 @@ class ProductionExecutor:
                 # fail-closed and are never retried automatically.
                 for proposal_attempt in range(_MAX_PATCH_PROPOSAL_ATTEMPTS):
                     checkout = Path(temp) / f"checkout-{proposal_attempt}"
-                    base_sha = _git_checkout(task.repository, self.read_token, checkout)
+                    checkout_ref = task.repair_branch if task.repair_pull_request is not None else "main"
+                    base_sha = _git_checkout(task.repository, self.read_token, checkout, ref=checkout_ref)
+                    if task.repair_pull_request is not None and base_sha != task.repair_head_sha:
+                        return ExecutionOutcome(
+                            False, FailureKind.TRANSIENT,
+                            "Reviewed PR branch moved after repair reconnaissance; rescan before retrying",
+                        )
                     if base_sha != task.reconnaissance_base_sha:
                         return ExecutionOutcome(
                             False, FailureKind.TRANSIENT,
@@ -561,6 +573,14 @@ class ProductionExecutor:
                             1020, repository_policy["command_timeout_seconds"] + 30,
                         ),
                     )
+                    # The sandbox evidence must identify the exact checkout HEAD.
+                    # For in-place repair this is the old PR head, not the PR's
+                    # immutable main-branch base stored in the review checkpoint.
+                    if execution.success and execution.base_sha != base_sha:
+                        return ExecutionOutcome(
+                            False, FailureKind.INVALID_OUTPUT,
+                            "Isolated execution evidence does not match the exact checked-out base",
+                        )
                     if execution.success:
                         changed_files = {}
                         for relative in execution.changed_paths:
@@ -615,36 +635,60 @@ class ProductionExecutor:
                 auditors = tuple(policy["auditor_logins"])
                 # Validate the complete checkpoint shape before creating a PR.
                 owner_logins = tuple(repository_policy.get("owner_logins", ()))
+                # The execution base is the checked-out PR head. The review checkpoint
+                # remains anchored to the PR's original main-branch base.
+                pr_base_sha = (
+                    task.repair_pr_base_sha
+                    if task.repair_pull_request is not None
+                    else base_sha
+                )
                 encode_review_checkpoint(ReviewCheckpoint(
-                    repository=task.repository, pull_request=1,
-                    tested_base_sha=base_sha, tested_tree_sha=execution.result_tree_sha,
+                    repository=task.repository, pull_request=(
+                        task.repair_pull_request
+                        if task.repair_pull_request is not None else 1
+                    ),
+                    tested_base_sha=pr_base_sha,
+                    tested_tree_sha=execution.result_tree_sha,
                     required_checks=checks, auditor_logins=auditors,
                     owner_signoff_required=owner_required,
                     owner_logins=owner_logins if owner_required else (),
                 ))
                 publisher = GitHubPullRequestPublisher(self.publisher_token)
-                published = publisher.publish_pull_request(
-                    repository=task.repository,
-                    task_id=task.task_id,
-                    base_branch="main",
-                    base_sha=base_sha,
-                    files=changed_files,
-                    patch=proposal.patch,
-                    execution=execution,
-                    title=task.title[:200],
-                    body=(
-                        f"**Task:** {task.title}\n\n"
-                        f"**Proposal:** {proposal.summary}\n\n"
-                        f"**Acceptance criteria:**\n"
-                        + "\n".join(f"- {item}" for item in task.acceptance_criteria)
-                        + "\n\nCreated by the gated OpenFooty coordinator. "
-                        "This PR requires normal checks and independent review."
-                    )[:20_000],
-                )
+                if task.repair_pull_request is not None:
+                    published = publisher.update_reviewed_pull_request(
+                        repository=task.repository,
+                        task_id=task.task_id,
+                        pull_request=task.repair_pull_request,
+                        branch=task.repair_branch,
+                        expected_head_sha=task.repair_head_sha,
+                        tested_base_sha=task.repair_pr_base_sha,
+                        files=changed_files,
+                        patch=proposal.patch,
+                        execution=execution,
+                    )
+                else:
+                    published = publisher.publish_pull_request(
+                        repository=task.repository,
+                        task_id=task.task_id,
+                        base_branch="main",
+                        base_sha=base_sha,
+                        files=changed_files,
+                        patch=proposal.patch,
+                        execution=execution,
+                        title=task.title[:200],
+                        body=(
+                            f"**Task:** {task.title}\n\n"
+                            f"**Proposal:** {proposal.summary}\n\n"
+                            f"**Acceptance criteria:**\n"
+                            + "\n".join(f"- {item}" for item in task.acceptance_criteria)
+                            + "\n\nCreated by the gated OpenFooty coordinator. "
+                            "This PR requires normal checks and independent review."
+                        )[:20_000],
+                    )
                 checkpoint = encode_review_checkpoint(ReviewCheckpoint(
                     repository=task.repository,
                     pull_request=published.pull_request_number,
-                    tested_base_sha=base_sha,
+                    tested_base_sha=pr_base_sha,
                     tested_tree_sha=execution.result_tree_sha,
                     required_checks=checks,
                     auditor_logins=auditors,

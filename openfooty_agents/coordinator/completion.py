@@ -63,6 +63,8 @@ class CompletionEvidence:
     review_reviewer_id: str = ""
     review_reviewed_sha: str = ""
     review_findings: tuple[ReviewFinding, ...] = ()
+    pr_head_branch: str = ""
+    pr_head_repository: str = ""
 
 
 def completion_evidence_errors(evidence: CompletionEvidence | None) -> tuple[str, ...]:
