@@ -53,6 +53,14 @@ jobs:
           load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Restore provider cooldowns
+        if: steps.queue.outputs.needs_executor == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: state/provider-cooldowns-${{ matrix.worker_id }}.json
+          key: provider-cooldowns-${{ matrix.worker_id }}-${{ github.run_id }}
+          restore-keys: |
+            provider-cooldowns-${{ matrix.worker_id }}-
       - name: Reconcile reviews, scan and process up to five cycles in this isolated worker
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -76,10 +84,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
           CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
-
-
-
+          OPENFOOTY_PROVIDER_COOLDOWN_PATH: state/provider-cooldowns-${{ matrix.worker_id }}.json
         run: python -m openfooty_agents.coordinator.production_cycle
+      - name: Save provider cooldowns
+        if: always() && steps.queue.outputs.needs_executor == 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: state/provider-cooldowns-${{ matrix.worker_id }}.json
+          key: provider-cooldowns-${{ matrix.worker_id }}-${{ github.run_id }}
       - name: Publish task health alerts even after a failed cycle
         if: always()
         env:

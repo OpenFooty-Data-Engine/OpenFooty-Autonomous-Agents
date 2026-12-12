@@ -116,6 +116,13 @@ is that all providers are disabled.
 
 Cloudflare Workers AI provides a shared free allocation of 10,000 Neurons per day, resetting at 00:00 UTC. Initial free-tier candidates are `@cf/zai-org/glm-4.7-flash` and `@cf/google/gemma-4-26b-a4b-it`. Model eligibility can change; exclude models requiring paid billing and hard-stop when the free allocation is exhausted.
 
+Provider failures are remembered in `state/provider-cooldowns.json`. A provider
+that reports daily quota exhaustion is skipped for six hours, and a transient
+failure or short rate limit is skipped for its Retry-After window (60 seconds
+by default). The coordinator workflow restores and saves this file per worker
+through the Actions cache, so a provider that failed in one run is not retried
+blindly in the next. Ledger read or write failures never block generation.
+
 The readiness result is a configuration preflight only. A provider marked ready
 has not been contacted, its live quota has not been measured, and its billing
 entitlement has not been independently verified by this workflow. It must never

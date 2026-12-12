@@ -15,6 +15,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
+from openfooty_agents.providers.cooldowns import (
+    DAILY_QUOTA_COOLDOWN_SECONDS, TRANSIENT_COOLDOWN_SECONDS,
+)
 from openfooty_agents.providers.routing import FailureKind, classify_failure, choose_next
 
 _MAX_INLINE_RETRY_AFTER_SECONDS = 30.0
@@ -422,6 +425,7 @@ def generate_with_fallback(
     task: str | None = None,
     response_mime_type: str | None = None,
     response_schema: dict | None = None,
+    cooldown_ledger=None,
 ) -> ModelResponse:
     """Try configured providers with bounded, Retry-After-aware backoff.
 
@@ -436,6 +440,14 @@ def generate_with_fallback(
     ))
     if not ordered:
         raise ProviderError("none", FailureKind.CONFIGURATION)
+    if cooldown_ledger is not None:
+        available = tuple(
+            name for name in ordered
+            if cooldown_ledger.unavailable_until(name) is None
+        )
+        if not available:
+            raise ProviderError(ordered[0], FailureKind.COOLDOWN)
+        ordered = available
     current = ordered[0]
     attempt = 1
     attempts_by_provider: dict[str, int] = {}
@@ -448,7 +460,7 @@ def generate_with_fallback(
                 from openfooty_agents.providers.gemini_model_router import (
                     GitHubQuotaLedger, generate_gemini_with_model_fallback,
                 )
-                return generate_gemini_with_model_fallback(
+                response = generate_gemini_with_model_fallback(
                     task, prompt,
                     ledger=GitHubQuotaLedger(),
                     timeout_seconds=timeout_seconds,
@@ -456,17 +468,30 @@ def generate_with_fallback(
                     response_mime_type=response_mime_type,
                     response_schema=response_schema,
                 )
-            return generate(
-                current, prompt, timeout_seconds=timeout_seconds,
-                max_tokens=max_tokens,
-                response_mime_type=(
-                    response_mime_type if current in ("gemini", "cloudflare") else None
-                ),
-                response_schema=(
-                    response_schema if current in ("gemini", "cloudflare") else None
-                ),
-            )
+            else:
+                response = generate(
+                    current, prompt, timeout_seconds=timeout_seconds,
+                    max_tokens=max_tokens,
+                    response_mime_type=(
+                        response_mime_type if current in ("gemini", "cloudflare") else None
+                    ),
+                    response_schema=(
+                        response_schema if current in ("gemini", "cloudflare") else None
+                    ),
+                )
+            if cooldown_ledger is not None:
+                cooldown_ledger.clear(current)
+            return response
         except ProviderError as exc:
+            if cooldown_ledger is not None:
+                seconds = exc.retry_after_seconds
+                if seconds is None:
+                    if exc.kind is FailureKind.QUOTA_EXHAUSTED:
+                        seconds = DAILY_QUOTA_COOLDOWN_SECONDS
+                    elif exc.kind is FailureKind.TRANSIENT:
+                        seconds = TRANSIENT_COOLDOWN_SECONDS
+                if seconds is not None:
+                    cooldown_ledger.defer(current, seconds)
             decision = choose_next(
                 ordered, current, exc.kind, attempt,
                 attempts_by_provider=attempts_by_provider,

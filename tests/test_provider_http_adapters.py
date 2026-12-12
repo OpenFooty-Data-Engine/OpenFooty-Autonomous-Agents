@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from openfooty_agents.providers.http_adapters import (
+    DEFAULT_ENDPOINTS,
     ModelResponse,
     ProviderConfig,
     ProviderError,
@@ -323,6 +324,68 @@ class ProviderAdapterTests(unittest.TestCase):
             {"choices": [{"message": {"content": "Unwrapped response"}}]},
         )
         self.assertEqual(result.text, "Unwrapped response")
+
+    def test_cooldown_ledger_skips_a_cooling_provider(self):
+        class Ledger:
+            def unavailable_until(self, provider):
+                return object() if provider == "nvidia" else None
+
+            def clear(self, provider):
+                pass
+
+            def defer(self, provider, seconds):
+                pass
+
+        with patch.dict(os.environ, {
+            "NVIDIA_API_KEY": "secret",
+            "NVIDIA_MODEL": "model",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+            "KILO_FREE_ZERO_COST_CONFIRMED": "true",
+            "KILO_FREE_DATA_POLICY_CONFIRMED": "true",
+        }), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": "Hello"}}]},
+        ) as post:
+            result = generate_with_fallback(
+                ("nvidia", "kilo"), "Say hello", cooldown_ledger=Ledger(),
+            )
+        self.assertEqual(result.text, "Hello")
+        self.assertEqual(
+            post.call_args.args[0],
+            DEFAULT_ENDPOINTS["kilo"] + "/chat/completions",
+        )
+
+    def test_quota_failure_records_a_cooldown(self):
+        class Ledger:
+            def __init__(self):
+                self.deferred = []
+
+            def unavailable_until(self, provider):
+                return None
+
+            def clear(self, provider):
+                pass
+
+            def defer(self, provider, seconds):
+                self.deferred.append((provider, seconds))
+
+        ledger = Ledger()
+        with patch.dict(os.environ, {
+            "NVIDIA_API_KEY": "secret",
+            "NVIDIA_MODEL": "model",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        }), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            side_effect=ProviderError(
+                "provider", FailureKind.QUOTA_EXHAUSTED, 429,
+                retry_after_seconds=120,
+            ),
+        ):
+            with self.assertRaises(ProviderError):
+                generate_with_fallback(("nvidia",), "hi", cooldown_ledger=ledger)
+        self.assertEqual(ledger.deferred, [("nvidia", 120)])
 
     def test_openai_compatible_request_shape(self):
         cfg = ProviderConfig("nvidia", "secret", "model", base_url="https://example.test/v1", zero_cost_confirmed=True)

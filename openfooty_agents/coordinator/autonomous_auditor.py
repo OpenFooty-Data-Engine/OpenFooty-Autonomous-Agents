@@ -327,6 +327,9 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
     # same provider once more before considering the separate Live fallback.
     # Never retry daily quota exhaustion, permission/configuration failures,
     # invalid structured output, or a long persisted cooldown.
+    from openfooty_agents.providers.cooldowns import CooldownLedger
+
+    cooldown_ledger = CooldownLedger()
     last_error = None
     for attempt in range(2):
         try:
@@ -334,6 +337,7 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
                 (provider,), prompt, timeout_seconds=60, max_tokens=4096,
                 task="evidence_review" if provider == "gemini" else None,
                 response_mime_type="application/json", response_schema=_REVIEW_SCHEMA,
+                cooldown_ledger=cooldown_ledger,
             )
             return response.model, _parse_review(response.text)
         except ProviderError as exc:
