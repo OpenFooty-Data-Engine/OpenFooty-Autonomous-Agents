@@ -1,3 +1,4 @@
+import json
 import base64
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -464,3 +465,33 @@ class GeminiLiveReviewFallbackTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TolerantReviewParsingTests(unittest.TestCase):
+    """Benign model variation must not be reported as an unavailable auditor."""
+
+    def test_extra_top_level_keys_are_accepted(self):
+        raw = json.dumps({
+            "decision": "approve", "summary": "Looks correct.",
+            "findings": [], "confidence": 0.93,
+        })
+        parsed = _parse_review(raw)
+        self.assertEqual(parsed["decision"], "approve")
+        self.assertEqual(parsed["findings"], [])
+
+    def test_missing_findings_defaults_to_empty(self):
+        raw = json.dumps({"decision": "approve", "summary": "Looks correct."})
+        self.assertEqual(_parse_review(raw)["findings"], [])
+
+    def test_missing_decision_is_still_rejected(self):
+        raw = json.dumps({"summary": "Looks correct."})
+        with self.assertRaises(ValueError):
+            _parse_review(raw)
+
+    def test_a_bad_severity_is_still_rejected(self):
+        raw = json.dumps({
+            "decision": "request_changes", "summary": "Issue.",
+            "findings": [{"severity": "blocker", "path": "a.py", "line": 1, "detail": "x"}],
+        })
+        with self.assertRaises(ValueError):
+            _parse_review(raw)
