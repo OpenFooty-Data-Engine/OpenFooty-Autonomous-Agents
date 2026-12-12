@@ -16,12 +16,11 @@ from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
     evaluate_merge, serialize_merge_audit,
 )
-from openfooty_agents.coordinator.review import decode_review_checkpoint
+from openfooty_agents.coordinator.review import REVIEW_ROLE, decode_review_checkpoint
 from openfooty_agents.coordinator.scheduler import TaskStatus
 from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor, persist_cooldown_state, restore_cooldowns
 from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
 
-REVIEW_ROLE = "evidence_review"
 API = "https://api.github.com"
 GRAPHQL = "https://api.github.com/graphql"
 

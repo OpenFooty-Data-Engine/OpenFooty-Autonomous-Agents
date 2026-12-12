@@ -25,6 +25,7 @@ _PROFILES = {
     SANDBOX_PROFILE.repository: SANDBOX_PROFILE,
 }
 _MAX_REPAIR_TASKS_PER_ORIGINAL = 3
+REVIEW_ROLE = "evidence_review"
 
 
 @dataclass(frozen=True)
@@ -116,6 +117,21 @@ def decode_review_checkpoint(raw: str) -> ReviewCheckpoint:
         return checkpoint
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
         raise ValueError("Stored review checkpoint is invalid") from None
+
+
+def _settle_merged_checkpoint(task, checkpoint: ReviewCheckpoint, evidence):
+    """Complete a review record whose pull request merged at a trusted head."""
+    return replace(
+        task, status=TaskStatus.COMPLETED, owner=None, last_error="",
+        checkpoint=encode_review_checkpoint(
+            replace(
+                checkpoint,
+                tested_tree_sha=getattr(
+                    evidence, "published_tree_sha", checkpoint.tested_tree_sha,
+                ),
+            ),
+        ),
+    )
 
 
 def _merged_head_is_trusted(evidence, checkpoint: ReviewCheckpoint) -> bool:
@@ -451,11 +467,8 @@ def reconcile_review_once(
                 # merged PR legitimately publishes a different tree. Re-anchor the
                 # checkpoint on the approved merged head instead of blocking work
                 # that is already finished.
-                tasks[task.task_id] = replace(
-                    task, status=TaskStatus.COMPLETED, owner=None, last_error="",
-                    checkpoint=encode_review_checkpoint(
-                        replace(checkpoint, tested_tree_sha=published_tree),
-                    ),
+                tasks[task.task_id] = _settle_merged_checkpoint(
+                    task, checkpoint, evidence,
                 )
                 if task.task_id in repairs:
                     repairs.remove(task.task_id)
@@ -590,6 +603,47 @@ def reconcile_review_once(
                         repairs.remove(ancestor_id)
                     completed.append(ancestor_id)
 
+
+        # A blocked review record whose pull request later merged at a trusted
+        # head has reached its outcome. Blocking only meant this lane could not
+        # act (a changes-requested review of a repository with no repair access
+        # profile, for example), so it must not stay blocked forever after the
+        # change landed. The merged head still has to carry the exact-head
+        # approval and required checks the gate would demand.
+        for task in snapshot.tasks:
+            if task.status is not TaskStatus.BLOCKED or task.role != REVIEW_ROLE:
+                continue
+            if selected_repositories is not None and task.repository not in selected_repositories:
+                continue
+            try:
+                checkpoint = decode_review_checkpoint(task.checkpoint)
+            except ValueError:
+                continue
+            try:
+                evidence = evidence_reader.read(
+                    repository=checkpoint.repository,
+                    pull_request=checkpoint.pull_request,
+                    tested_base_sha=checkpoint.tested_base_sha,
+                    tested_tree_sha=checkpoint.tested_tree_sha,
+                    required_checks=checkpoint.required_checks,
+                    auditor_logins=checkpoint.auditor_logins,
+                    owner_signoff_required=checkpoint.owner_signoff_required,
+                    owner_logins=checkpoint.owner_logins,
+                )
+            except Exception:
+                continue
+            if not (
+                getattr(evidence, "pr_state", "") == "closed"
+                and getattr(evidence, "merged", False) is True
+            ):
+                continue
+            if not _merged_head_is_trusted(evidence, checkpoint):
+                continue
+            tasks[task.task_id] = _settle_merged_checkpoint(task, checkpoint, evidence)
+            if task.task_id in blocked:
+                blocked.remove(task.task_id)
+            completed.append(task.task_id)
+            changed = True
 
         if not changed:
             return snapshot, ReviewReconcileResult(

@@ -28,6 +28,7 @@ from openfooty_agents.policies.access_policy import (
     RepositoryAccessProfile, safe_relative, resolve_scoped_path,
 )
 from openfooty_agents.coordinator.review import (
+    REVIEW_ROLE,
     ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
     reconcile_review_once,
 )
@@ -72,7 +73,6 @@ from openfooty_agents.coordinator.executor import (
 )
 
 
-REVIEW_ROLE = "evidence_review"
 
 
 def _summarize_task_outcome(snapshot, attempted_task_ids: list[str]) -> str:

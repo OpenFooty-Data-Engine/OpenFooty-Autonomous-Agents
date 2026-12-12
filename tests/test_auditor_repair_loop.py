@@ -525,3 +525,84 @@ class AuditorRepairLoopTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BlockedReviewSettlementTests(unittest.TestCase):
+    """A blocked review record must not stay blocked after its PR merged."""
+
+    BLOCKED_REASON = "No repair access profile exists for the target repository"
+
+    def _blocked_review(self):
+        return replace(
+            waiting_task(), task_id="external-pr-review-42", role="evidence_review",
+            status=TaskStatus.BLOCKED, last_error=self.BLOCKED_REASON,
+        )
+
+    def _merged(self, **overrides):
+        merged_head = overrides.pop("merged_head", HEAD)
+        reviewed_sha = overrides.pop("reviewed_sha", merged_head)
+        values = dict(
+            pr_state="closed", merged=True, published_tree_sha="e" * 40,
+            pr_head_sha=merged_head,
+            check_runs=(CheckEvidence("unit-tests", merged_head, "completed", "success"),),
+            independent_review=IndependentReview(
+                "trusted-auditor", "auditor", reviewed_sha, "approved",
+            ),
+            review_decision="approved", review_reviewed_sha=reviewed_sha,
+            review_findings=(),
+        )
+        values.update(overrides)
+        return rejection(**values)
+
+    @staticmethod
+    def _reader(evidence):
+        class Reader:
+            def read(self, **kwargs):
+                return evidence
+        return Reader()
+
+    def test_blocked_review_record_completes_when_the_merged_head_is_trusted(self):
+        blocked = self._blocked_review()
+        store = MemoryStore(LedgerSnapshot((blocked,)))
+
+        result = reconcile_review_once(store, self._reader(self._merged()))
+
+        self.assertEqual(result.completed_task_ids, (blocked.task_id,))
+        settled = store.snapshot.tasks[0]
+        self.assertEqual(settled.status, TaskStatus.COMPLETED)
+        self.assertEqual(settled.last_error, "")
+
+    def test_blocked_review_record_stays_blocked_without_exact_head_approval(self):
+        blocked = self._blocked_review()
+        store = MemoryStore(LedgerSnapshot((blocked,)))
+
+        # The approval covers an earlier head; the merged commit is unreviewed.
+        result = reconcile_review_once(
+            store,
+            self._reader(self._merged(merged_head="a" * 40, reviewed_sha=HEAD)),
+        )
+
+        self.assertEqual(result.completed_task_ids, ())
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
+        self.assertEqual(store.snapshot.tasks[0].last_error, self.BLOCKED_REASON)
+
+    def test_blocked_record_for_an_open_pr_stays_blocked(self):
+        blocked = self._blocked_review()
+        store = MemoryStore(LedgerSnapshot((blocked,)))
+
+        reconcile_review_once(
+            store, self._reader(self._merged(pr_state="open", merged=False)),
+        )
+
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
+
+    def test_blocked_engineering_record_is_not_settled_by_a_merge(self):
+        blocked = replace(
+            waiting_task(), status=TaskStatus.BLOCKED, last_error=self.BLOCKED_REASON,
+        )
+        store = MemoryStore(LedgerSnapshot((blocked,)))
+
+        result = reconcile_review_once(store, self._reader(self._merged()))
+
+        self.assertEqual(result.completed_task_ids, ())
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
