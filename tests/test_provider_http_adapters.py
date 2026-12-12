@@ -418,6 +418,47 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(result.text, "Hello")
         self.assertEqual(post.call_args.args[0], "https://example.test/v1/chat/completions")
 
+    def test_openrouter_pins_the_free_model_and_blocks_gateway_fallbacks(self):
+        cfg = ProviderConfig(
+            "openrouter", "secret", "openai/gpt-oss-20b:free",
+            base_url="https://openrouter.ai/api/v1", zero_cost_confirmed=True,
+        )
+        with patch.dict(os.environ, {
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+        }), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": "Hello"}}]},
+        ) as post:
+            result = generate("openrouter", "Say hello", config=cfg)
+        self.assertEqual(result.text, "Hello")
+        payload = post.call_args.args[1]
+        self.assertEqual(payload["model"], "openai/gpt-oss-20b:free")
+        self.assertEqual(payload["provider"], {"allow_fallbacks": False})
+        self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
+
+    def test_openrouter_json_schema_request_shape(self):
+        cfg = ProviderConfig(
+            "openrouter", "secret", "openai/gpt-oss-20b:free",
+            base_url="https://openrouter.ai/api/v1", zero_cost_confirmed=True,
+        )
+        schema = {"type": "object", "properties": {"summary": {"type": "string"}}}
+        with patch.dict(os.environ, {
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+        }), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": '{"summary":"ok"}'}}]},
+        ) as post:
+            result = generate(
+                "openrouter", "Return JSON", config=cfg,
+                response_mime_type="application/json", response_schema=schema,
+            )
+        self.assertTrue(result.json_mode)
+        payload = post.call_args.args[1]
+        self.assertEqual(payload["response_format"]["type"], "json_schema")
+        self.assertTrue(payload["response_format"]["json_schema"]["strict"])
+
     def test_nvidia_config_requires_free_data_policy_attestation(self):
         values = {
             "NVIDIA_API_KEY": "secret",

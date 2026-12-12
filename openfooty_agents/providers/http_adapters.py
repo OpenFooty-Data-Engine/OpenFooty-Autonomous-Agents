@@ -481,6 +481,30 @@ def generate(
             # repository's strict downstream parser.
             payload["response_format"] = {"type": "json_object"}
         headers = {}
+    elif name == "openrouter":
+        url = (selected.base_url or "").rstrip("/") + "/chat/completions"
+        payload = {
+            "model": selected.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": max_tokens,
+            # Pin the selected free model; the gateway must not substitute a
+            # paid or alternate upstream provider.
+            "provider": {"allow_fallbacks": False},
+            "temperature": 0,
+        }
+        if response_mime_type == "application/json":
+            if response_schema is None:
+                payload["response_format"] = {"type": "json_object"}
+            else:
+                payload["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "openfooty_code_patch_proposal",
+                        "schema": _cloudflare_json_schema(response_schema),
+                        "strict": True,
+                    },
+                }
+        headers = {"Authorization": f"Bearer {selected.api_key}"}
     else:
         url = (selected.base_url or "").rstrip("/") + "/chat/completions"
         payload = {
@@ -573,10 +597,10 @@ def generate_with_fallback(
                     current, prompt, timeout_seconds=timeout_seconds,
                     max_tokens=max_tokens,
                     response_mime_type=(
-                        response_mime_type if current in ("gemini", "cloudflare") else None
+                        response_mime_type if current in ("gemini", "cloudflare", "openrouter") else None
                     ),
                     response_schema=(
-                        response_schema if current in ("gemini", "cloudflare") else None
+                        response_schema if current in ("gemini", "cloudflare", "openrouter") else None
                     ),
                 )
             _record_usage(current, "success")
