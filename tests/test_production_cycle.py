@@ -1335,6 +1335,83 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             ("tests/test_agent_sandbox.py",),
         )
 
+    def test_review_registration_leaves_the_published_engineering_task_intact(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+
+        sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+        head, base, tree = "a" * 40, "b" * 40, "c" * 40
+        engineering = Task(
+            task_id="sandbox-json-sorted-stability",
+            repository=sandbox,
+            title="Add a deterministic JSON encoding test",
+            priority=2,
+            work_items=(WorkItem(
+                item_id="sandbox-json-sorted-stability",
+                title="Add a sorted-JSON equality test",
+                paths=("tests/test_agent_sandbox.py",),
+                acceptance_criteria=("Only tests/test_agent_sandbox.py is modified",),
+            ),),
+            acceptance_criteria=("The sandbox-tests check passes",),
+            status=TaskStatus.AWAITING_REVIEW,
+            checkpoint=encode_review_checkpoint(ReviewCheckpoint(
+                repository=sandbox, pull_request=5,
+                tested_base_sha="1" * 40, tested_tree_sha="2" * 40,
+                required_checks=("sandbox-tests",), auditor_logins=("CyGhJa002",),
+            )),
+            role="engineering",
+        )
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot((engineering,))
+                self.saves = 0
+
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.saves += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha="new-ledger-blob")
+
+        class API:
+            def pages(self, path):
+                if path == f"/repos/{sandbox}/pulls?state=open&per_page=100":
+                    return [{"number": 5}]
+                if path == f"/repos/{sandbox}/pulls/5/files?per_page=100":
+                    return [{"filename": "tests/test_agent_sandbox.py"}]
+                return []
+
+            def get(self, path):
+                if path == f"/repos/{sandbox}/branches/main":
+                    return {"commit": {"sha": base}}
+                if path == f"/repos/{sandbox}/pulls/5":
+                    return {
+                        "state": "open", "draft": False, "merged": False, "mergeable": True,
+                        "base": {"ref": "main", "sha": base},
+                        "head": {"sha": head, "repo": {"full_name": sandbox}},
+                    }
+                if path == f"/repos/{sandbox}/commits/{head}":
+                    return {"commit": {"tree": {"sha": tree}}}
+                raise AssertionError(f"Unexpected API path: {path}")
+
+        store = Store()
+        results = _register_external_review_candidates(
+            store, API(), Path("config/merge_policy.json"),
+        )
+        sandbox_results = [item for item in results if item.get("repository") == sandbox]
+        self.assertEqual(sandbox_results[0]["status"], "registered_for_independent_review")
+        by_id = {task.task_id: task for task in store.snapshot.tasks}
+        self.assertEqual(len(by_id), 2)
+        self.assertEqual(by_id["sandbox-json-sorted-stability"], engineering)
+        review = by_id["external-pr-review-openfooty-agent-sandbox-5"]
+        self.assertEqual(review.role, "evidence_review")
+        self.assertEqual(review.status, TaskStatus.AWAITING_REVIEW)
+
+
     def test_external_pr_intake_identifies_forbidden_base_branch_update(self):
         from types import SimpleNamespace
         from unittest.mock import patch
