@@ -23,6 +23,14 @@ on:
         description: Optional exact model id to test instead of the configured one
         required: false
         type: string
+      mode:
+        description: Ping, or prove the provider can satisfy the reviewer's JSON schema
+        required: false
+        type: choice
+        default: ping
+        options:
+          - ping
+          - review_schema
 
 permissions:
   contents: read
@@ -84,6 +92,7 @@ jobs:
             *) echo "No model override supported for $LIVE_PROVIDER"; exit 1 ;;
           esac
       - name: Make exactly one bounded provider call
+        if: inputs.mode == 'ping'
         run: |
           python - <<'PY'
           import json
@@ -123,6 +132,62 @@ jobs:
               "response_characters": len(response.text),
               "response_content_logged": False,
               "fallback_used": False,
+              "repository_write_performed": False,
+          }, sort_keys=True))
+          PY
+      - name: Prove the reviewer JSON schema in exactly one bounded call
+        if: inputs.mode == 'review_schema'
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from openfooty_agents.coordinator.autonomous_auditor import (
+              _REVIEW_SCHEMA, _parse_review,
+          )
+          from openfooty_agents.providers.http_adapters import (
+              ProviderError, generate, load_provider_config,
+          )
+
+          # Mirrors the production review request: same schema, same MIME type.
+          PROMPT = """You are an independent pull request reviewer. Review the diff.
+          Answer with JSON matching the schema: decision, summary, findings[].
+
+          DIFF:
+          --- a/openfooty_agents/sample.py
+          +++ b/openfooty_agents/sample.py
+          @@ -1,3 +1,4 @@
+           def ratio(total, count):
+          -    return total / count
+          +    return total / count if count else None
+          """
+
+          provider = os.environ["LIVE_PROVIDER"]
+          config = load_provider_config(provider)
+          try:
+              response = generate(
+                  provider, PROMPT, config=config, timeout_seconds=60, max_tokens=1024,
+                  response_mime_type="application/json", response_schema=_REVIEW_SCHEMA,
+              )
+              review = _parse_review(response.text)
+          except ProviderError as exc:
+              print(json.dumps({
+                  "status": "failure", "mode": "review_schema", "provider": provider,
+                  "failure_kind": exc.kind.value, "http_status": exc.status_code,
+                  "provider_error_body_logged": False, "credentials_logged": False,
+              }, sort_keys=True))
+              raise
+          except ValueError as exc:
+              print(json.dumps({
+                  "status": "failure", "mode": "review_schema", "provider": provider,
+                  "failure_kind": "invalid_review_schema", "detail": str(exc),
+                  "provider_error_body_logged": False, "credentials_logged": False,
+              }, sort_keys=True))
+              raise
+          print(json.dumps({
+              "status": "success", "mode": "review_schema", "provider": response.provider,
+              "model": response.model, "decision": review["decision"],
+              "findings": len(review["findings"]), "schema_valid": True,
+              "response_content_logged": False, "fallback_used": False,
               "repository_write_performed": False,
           }, sort_keys=True))
           PY
