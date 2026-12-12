@@ -464,6 +464,29 @@ def _register_external_review_candidates(
                                     "status": "waiting_for_current_base",
                                 })
                             continue
+                    # base.sha tracks the base branch tip, so it matches live main
+                    # even when the head was branched before that tip existed. A
+                    # checkpoint taken then records a base the head does not
+                    # contain, and every later evidence read reports the review as
+                    # stale after the merge. Bring the branch up to date first.
+                    if not is_merged and pr.get("mergeable_state") == "behind":
+                        head_repository = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
+                        if allow_branch_update and head_repository == repository and pr.get("mergeable") is True:
+                            stage = "branch_update"
+                            api.request(
+                                "PUT", f"{API}{prefix}/pulls/{number}/update-branch",
+                                {"expected_head_sha": head},
+                            )
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "base_update_requested",
+                            })
+                        else:
+                            results.append({
+                                "repository": repository, "pull_request": number,
+                                "status": "waiting_for_current_base",
+                            })
+                        continue
                     if not is_merged and pr.get("mergeable") is False:
                         continue
                     existing = store.load().snapshot

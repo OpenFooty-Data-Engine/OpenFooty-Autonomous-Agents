@@ -19,6 +19,8 @@ Model IDs resolve as `secrets.<NAME>_MODEL`, then `vars.<NAME>_MODEL`, then a do
 ## Review gate
 
 - Merge needs one approving review from a write-access account plus every required check green. Dismissing refuted reviews as admin does not satisfy that gate; the reviewer has to converge.
+- A review binds to a commit SHA. Force-pushing a reviewed branch leaves the approval on the old SHA, so the merged head carries no approval and the ledger record fails afterwards. Append commits instead of amending.
+- Let the gate merge. An admin merge of a head the gate would refuse leaves a permanently failed record, because the settled evidence is read back against the checkpoint.
 - The auditor cannot see code outside its excerpt. If a finding misreads control flow, suspect the excerpt before rewriting the code.
 - `pull_request_review` runs of `merge-reconciliation.yml` end in `startup_failure` by design (the workflow declares no such trigger); `tests/` pins that.
 
