@@ -2,7 +2,7 @@
 
 NVIDIA is a candidate provider: it is only used after its account endpoint,
 free entitlement, zero-cost attestation and free-data-policy attestation are
-verified. Groq and other unapproved providers are excluded.
+verified. Unapproved providers are excluded.
 """
 from __future__ import annotations
 
@@ -12,7 +12,12 @@ from openfooty_agents.contracts.role_contract import Role
 
 # Shared last-resort order for every role. NVIDIA leads because it is the
 # current free-tier candidate under evaluation; Gemini and Cloudflare remain.
-FREE_PROVIDER_FALLBACKS: tuple[str, ...] = ("nvidia", "gemini", "cloudflare")
+# The free gateways trail the verified routes and are only usable after their
+# zero-cost attestation and free-model allowlist are configured.
+FREE_PROVIDER_FALLBACKS: tuple[str, ...] = (
+    "nvidia", "gemini", "cloudflare",
+    "modelscope", "openrouter", "runcrate", "ai_sdk",
+)
 
 
 def _role_order(*preferred: str) -> tuple[str, ...]:

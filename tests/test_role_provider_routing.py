@@ -40,8 +40,11 @@ class RoleProviderRoutingTests(unittest.TestCase):
             self.assertEqual(providers[:2], first_choices)
             self.assertEqual(len(providers), len(set(providers)))
             self.assertNotIn("groq", providers)
-            # NVIDIA is an approved candidate but only as the shared fallback.
-            self.assertEqual(providers[-1], "nvidia")
+            # Verified routes come first; the free gateways trail as fallbacks.
+            self.assertEqual(
+                providers[-5:],
+                ("nvidia", "modelscope", "openrouter", "runcrate", "ai_sdk"),
+            )
             for disabled in ("kimi", "deepseek", "zai"):
                 self.assertNotIn(disabled, providers)
 
@@ -50,7 +53,13 @@ class RoleProviderRoutingTests(unittest.TestCase):
 
         self.assertEqual(FREE_PROVIDER_FALLBACKS[0], "nvidia")
         self.assertNotIn("groq", FREE_PROVIDER_FALLBACKS)
-        self.assertEqual(set(FREE_PROVIDER_FALLBACKS), {"nvidia", "gemini", "cloudflare"})
+        self.assertEqual(
+            set(FREE_PROVIDER_FALLBACKS),
+            {
+                "nvidia", "gemini", "cloudflare",
+                "modelscope", "openrouter", "runcrate", "ai_sdk",
+            },
+        )
 
     def test_controlled_override_may_prioritize_nvidia(self):
         import os

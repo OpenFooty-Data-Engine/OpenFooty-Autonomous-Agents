@@ -55,6 +55,42 @@ class ProviderReadinessTests(unittest.TestCase):
         self.assertNotIn("groq", result["providers"])
         self.assertNotIn("groq", result["ready_providers"])
 
+    def test_free_gateways_need_an_allowlist_and_attestation(self):
+        values = {
+            "MODELSCOPE_API_KEY": "secret",
+            "MODELSCOPE_FREE_MODELS": "Qwen/Qwen3.5-35B-A3B",
+            "MODELSCOPE_ZERO_COST_CONFIRMED": "true",
+            "OPENROUTER_API_KEY": "secret",
+            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+            "RUNCRATE_API_KEY": "secret",
+            "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash",
+            "RUNCRATE_ZERO_COST_CONFIRMED": "true",
+            "AI_GATEWAY_API_KEY": "secret",
+            "AI_SDK_FREE_MODELS": "openai/gpt-oss-120b",
+            "AI_SDK_ZERO_COST_CONFIRMED": "true",
+        }
+        result = inspect_provider_readiness(values)
+        for name in ("modelscope", "openrouter", "runcrate", "ai_sdk"):
+            self.assertTrue(result["providers"][name]["ready"], name)
+        self.assertEqual(
+            result["providers"]["openrouter"]["selected_model"],
+            "openai/gpt-oss-20b:free",
+        )
+        self.assertNotIn("secret", str(result))
+
+    def test_openrouter_rejects_a_model_without_the_free_suffix(self):
+        result = inspect_provider_readiness({
+            "OPENROUTER_API_KEY": "secret",
+            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b",
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+        })
+        self.assertFalse(result["providers"]["openrouter"]["ready"])
+        self.assertIn(
+            "OPENROUTER_MODEL_NOT_FREE",
+            result["providers"]["openrouter"]["missing_or_unconfirmed"],
+        )
+
     def test_cloudflare_is_ready_only_with_all_four_explicit_settings(self):
         values = {
             "CLOUDFLARE_API_TOKEN": "secret-token",

@@ -19,7 +19,7 @@ class RoleProviderOverrideTests(unittest.TestCase):
                 ("gemini", "cloudflare"),
             )
 
-    def test_nvidia_is_the_last_resort_for_every_role(self):
+    def test_verified_routes_precede_the_free_gateways(self):
         with patch.dict(os.environ, {}, clear=True):
             for role in (
                 "coordinator", "engineering", "engineering2", "evidence_review",
@@ -27,7 +27,10 @@ class RoleProviderOverrideTests(unittest.TestCase):
                 "research_docs",
             ):
                 with self.subTest(role=role):
-                    self.assertEqual(providers_for_role(role)[-1], "nvidia")
+                    self.assertEqual(
+                        providers_for_role(role)[-5:],
+                        ("nvidia", "modelscope", "openrouter", "runcrate", "ai_sdk"),
+                    )
 
     def test_override_cannot_introduce_unapproved_provider(self):
         for provider in ("groq", "deepseek", "zai"):
@@ -41,11 +44,14 @@ class RoleProviderOverrideTests(unittest.TestCase):
                 ):
                     providers_for_role("engineering")
 
-    def test_default_engineering_order_is_gemini_then_cloudflare_then_nvidia(self):
+    def test_default_engineering_order_prefers_verified_routes(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(
                 providers_for_role("engineering"),
-                ("gemini", "cloudflare", "nvidia"),
+                (
+                    "gemini", "cloudflare", "nvidia",
+                    "modelscope", "openrouter", "runcrate", "ai_sdk",
+                ),
             )
 
 

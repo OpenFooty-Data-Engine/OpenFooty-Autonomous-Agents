@@ -21,7 +21,7 @@ from openfooty_agents.providers.routing import FailureKind
 class ProviderAdapterTests(unittest.TestCase):
     def test_config_requires_key_model_and_cloudflare_account(self):
         with self.assertRaises(ProviderError):
-            load_provider_config("groq", {})
+            load_provider_config("modelscope", {})
         with self.assertRaises(ProviderError):
             load_provider_config("cloudflare", {
                 "CLOUDFLARE_API_TOKEN": "secret",
@@ -29,18 +29,19 @@ class ProviderAdapterTests(unittest.TestCase):
                 "CLOUDFLARE_ZERO_COST_CONFIRMED": "true",
             })
         with self.assertRaises(ProviderError):
-            load_provider_config("groq", {
-                "GROQ_API_KEY": "secret",
-                "GROQ_MODEL": "free-model",
-                "GROQ_ZERO_COST_CONFIRMED": "true",
+            load_provider_config("modelscope", {
+                "MODELSCOPE_API_KEY": "secret",
+                "MODELSCOPE_MODEL": "free-model",
+                "MODELSCOPE_ZERO_COST_CONFIRMED": "true",
             })
 
 
     def test_provider_requires_explicit_zero_cost_confirmation(self):
         with self.assertRaises(ProviderError):
-            load_provider_config("groq", {
-                "GROQ_API_KEY": "secret",
-                "GROQ_MODEL": "model",
+            load_provider_config("modelscope", {
+                "MODELSCOPE_API_KEY": "secret",
+                "MODELSCOPE_MODEL": "model",
+                "MODELSCOPE_FREE_MODELS": "model",
             })
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(ProviderError):
@@ -438,13 +439,79 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(cfg.base_url, "https://integrate.api.nvidia.com/v1")
         self.assertTrue(cfg.zero_cost_confirmed)
 
-    def test_groq_is_disabled_even_with_credentials(self):
+    def test_groq_is_no_longer_a_supported_provider(self):
         with self.assertRaises(ProviderError):
             load_provider_config("groq", {
                 "GROQ_API_KEY": "secret",
                 "GROQ_MODEL": "free-model",
                 "GROQ_ZERO_COST_CONFIRMED": "true",
             })
+
+    def test_free_gateways_require_an_allowlisted_model_and_pin_the_endpoint(self):
+        modelscope = load_provider_config("modelscope", {
+            "MODELSCOPE_API_KEY": "secret",
+            "MODELSCOPE_ZERO_COST_CONFIRMED": "true",
+            "MODELSCOPE_FREE_MODELS": "Qwen/Qwen3.5-35B-A3B, MiniMax/MiniMax-M3",
+            "MODELSCOPE_BASE_URL": "https://paid.example/v1",
+        })
+        self.assertEqual(modelscope.model, "Qwen/Qwen3.5-35B-A3B")
+        self.assertEqual(modelscope.base_url, "https://api-inference.modelscope.cn/v1")
+
+        with self.assertRaises(ProviderError):
+            load_provider_config("modelscope", {
+                "MODELSCOPE_API_KEY": "secret",
+                "MODELSCOPE_ZERO_COST_CONFIRMED": "true",
+                "MODELSCOPE_FREE_MODELS": "Qwen/Qwen3.5-35B-A3B",
+                "MODELSCOPE_MODEL": "Qwen/Qwen3-Max-Paid",
+            })
+
+        with self.assertRaises(ProviderError):
+            load_provider_config("openrouter", {
+                "OPENROUTER_API_KEY": "secret",
+                "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+                "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b",
+            })
+
+        openrouter = load_provider_config("openrouter", {
+            "OPENROUTER_API_KEY": "secret",
+            "OPENROUTER_ZERO_COST_CONFIRMED": "true",
+            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+        })
+        self.assertEqual(openrouter.model, "openai/gpt-oss-20b:free")
+        self.assertEqual(openrouter.base_url, "https://openrouter.ai/api/v1")
+
+        for provider, key, model in (
+            ("runcrate", "RUNCRATE_API_KEY", "zai-org/GLM-5.3-Flash"),
+            ("ai_sdk", "AI_GATEWAY_API_KEY", "openai/gpt-oss-120b"),
+        ):
+            cfg = load_provider_config(provider, {
+                key: "secret",
+                f"{provider.upper()}_ZERO_COST_CONFIRMED": "true",
+                f"{provider.upper()}_FREE_MODELS": model,
+            })
+            self.assertEqual(cfg.model, model)
+            self.assertEqual(cfg.base_url, DEFAULT_ENDPOINTS[provider])
+
+    def test_free_gateway_call_boundary_rejects_a_paid_endpoint_override(self):
+        with patch.dict(os.environ, {
+            "MODELSCOPE_API_KEY": "secret",
+            "MODELSCOPE_ZERO_COST_CONFIRMED": "true",
+            "MODELSCOPE_FREE_MODELS": "Qwen/Qwen3.5-35B-A3B",
+        }, clear=True):
+            with self.assertRaises(ProviderError):
+                generate("modelscope", "prompt", config=ProviderConfig(
+                    "modelscope", "secret", "Qwen/Qwen3.5-35B-A3B",
+                    base_url="https://paid.example/v1", zero_cost_confirmed=True,
+                ))
+            with patch("openfooty_agents.providers.http_adapters._post", return_value={
+                "choices": [{"message": {"content": "Hello"}}]
+            }) as post:
+                result = generate("modelscope", "Say hello")
+        self.assertEqual(result.text, "Hello")
+        self.assertEqual(
+            post.call_args.args[0],
+            "https://api-inference.modelscope.cn/v1/chat/completions",
+        )
 
     def test_reasoning_content_fills_empty_content(self):
         result = _extract_text(

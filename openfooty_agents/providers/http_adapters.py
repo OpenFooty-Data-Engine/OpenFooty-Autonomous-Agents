@@ -86,15 +86,32 @@ ENV = {
     "deepseek": ("DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"),
     # Kilo's anonymous route needs no API key; the model is pinned to a free ID.
     "kilo": ("", "KILO_FREE_MODEL"),
+    # Free-tier gateways. Each selected model must also appear in the
+    # provider's *_FREE_MODELS allowlist; see FREE_MODEL_ALLOWLIST_ENV.
+    "modelscope": ("MODELSCOPE_API_KEY", "MODELSCOPE_MODEL"),
+    "openrouter": ("OPENROUTER_API_KEY", "OPENROUTER_MODEL"),
+    "runcrate": ("RUNCRATE_API_KEY", "RUNCRATE_MODEL"),
+    "ai_sdk": ("AI_GATEWAY_API_KEY", "AI_SDK_MODEL"),
 }
 # Direct Kimi/DeepSeek and unverified Z.ai routes are disabled under the $0 policy.
-# Groq signup is unavailable to this account, so it is disabled even if a key appears.
-DISABLED_PROVIDERS = frozenset({"groq", "kimi", "deepseek", "zai"})
+DISABLED_PROVIDERS = frozenset({"kimi", "deepseek", "zai"})
 ZERO_COST_CONFIRMATION_ENV = {
     "gemini": "GEMINI_ZERO_COST_CONFIRMED",
     "cloudflare": "CLOUDFLARE_ZERO_COST_CONFIRMED",
     "nvidia": "NVIDIA_ZERO_COST_CONFIRMED",
     "kilo": "KILO_FREE_ZERO_COST_CONFIRMED",
+    "modelscope": "MODELSCOPE_ZERO_COST_CONFIRMED",
+    "openrouter": "OPENROUTER_ZERO_COST_CONFIRMED",
+    "runcrate": "RUNCRATE_ZERO_COST_CONFIRMED",
+    "ai_sdk": "AI_SDK_ZERO_COST_CONFIRMED",
+}
+# Providers that may only use an explicitly listed free model. The owner sets
+# the allowlist, so a paid model ID cannot be selected by accident.
+FREE_MODEL_ALLOWLIST_ENV = {
+    "modelscope": "MODELSCOPE_FREE_MODELS",
+    "openrouter": "OPENROUTER_FREE_MODELS",
+    "runcrate": "RUNCRATE_FREE_MODELS",
+    "ai_sdk": "AI_SDK_FREE_MODELS",
 }
 # Providers whose upstream terms require a separate owner attestation before use.
 DATA_POLICY_CONFIRMATION_ENV = {
@@ -110,7 +127,16 @@ DEFAULT_ENDPOINTS = {
     "kimi": "https://api.moonshot.ai/v1",
     "deepseek": "https://api.deepseek.com",
     "kilo": "https://ai-gateway.kilo.ai/api/v1",
+    "modelscope": "https://api-inference.modelscope.cn/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+    "runcrate": "https://api.runcrate.ai/v1",
+    "ai_sdk": "https://ai-gateway.vercel.sh/v1",
 }
+
+
+def _free_model_allowlist(name: str, values: Mapping[str, str]) -> tuple[str, ...]:
+    raw = values.get(FREE_MODEL_ALLOWLIST_ENV.get(name, ""), "")
+    return tuple(dict.fromkeys(item.strip() for item in raw.split(",") if item.strip()))
 
 
 def load_provider_config(provider: str, environ: Mapping[str, str] | None = None) -> ProviderConfig:
@@ -143,8 +169,24 @@ def load_provider_config(provider: str, environ: Mapping[str, str] | None = None
             zero_cost_confirmed=True,
         )
     key = values.get(key_name, "").strip()
-    if (not key and name not in NO_KEY_REQUIRED_PROVIDERS) or not model:
+    if (not key and name not in NO_KEY_REQUIRED_PROVIDERS) or (
+        not model and name not in FREE_MODEL_ALLOWLIST_ENV
+    ):
         raise ProviderError(name, FailureKind.CONFIGURATION)
+    if name in FREE_MODEL_ALLOWLIST_ENV:
+        allowlist = _free_model_allowlist(name, values)
+        model = model or (allowlist[0] if allowlist else "")
+        if not allowlist or model not in allowlist:
+            raise ProviderError(name, FailureKind.CONFIGURATION)
+        if name == "openrouter" and not model.endswith(":free"):
+            raise ProviderError(name, FailureKind.CONFIGURATION)
+        # Pin the documented endpoint so a free-tier key cannot be pointed at
+        # a paid gateway through a *_BASE_URL override.
+        return ProviderConfig(
+            name, key, model,
+            base_url=DEFAULT_ENDPOINTS[name],
+            zero_cost_confirmed=True,
+        )
     if name == "cloudflare":
         account_id = values.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
         if not account_id:
@@ -343,6 +385,15 @@ def generate(
                 selected.model != "recursive/flint-v1.1:free"
                 or selected.base_url != DEFAULT_ENDPOINTS["kilo"]
                 or selected.api_key != ""
+            )
+        )
+        or (
+            name in FREE_MODEL_ALLOWLIST_ENV
+            and (
+                selected.model not in _free_model_allowlist(name, os.environ)
+                or selected.base_url != DEFAULT_ENDPOINTS[name]
+                or not selected.api_key.strip()
+                or (name == "openrouter" and not selected.model.endswith(":free"))
             )
         )
     ):

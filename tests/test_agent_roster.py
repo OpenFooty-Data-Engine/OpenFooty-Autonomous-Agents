@@ -35,10 +35,17 @@ class AgentRosterConfigTests(unittest.TestCase):
             self.assertIn(agent["primary"]["provider"], allowed)
             for fallback in agent["fallbacks"]:
                 self.assertIn(fallback["provider"], allowed)
-        groq = self.data["providers"]["groq"]
-        self.assertFalse(groq["enabled"])
-        self.assertFalse(groq["free_tier_candidate"])
-        self.assertEqual(groq["status"], "disabled_account_signup_unavailable")
+        for removed in ("groq", "mistral", "siliconflow", "requesty"):
+            self.assertNotIn(removed, self.data["providers"])
+        for name in ("modelscope", "openrouter", "runcrate", "ai_sdk"):
+            provider = self.data["providers"][name]
+            self.assertTrue(provider["enabled"], name)
+            self.assertTrue(provider["free_tier_candidate"], name)
+            self.assertTrue(provider["free_model_allowlist_env"].endswith("_FREE_MODELS"))
+            self.assertEqual(
+                provider["status"],
+                "candidate_requires_free_model_allowlist_and_smoke_test",
+            )
         self.assertFalse(self.data["providers"]["zai"]["enabled"])
         nvidia = self.data["providers"]["nvidia"]
         self.assertTrue(nvidia["enabled"])

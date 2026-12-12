@@ -270,14 +270,49 @@
       "enabled": true,
       "status": "candidate_for_account_smoke_test"
     },
-    "groq": {
-      "display_name": "Groq API",
-      "secret_name": "GROQ_API_KEY",
-      "free_tier_candidate": false,
-      "enabled": false,
-      "quota_policy": "disabled_account_signup_unavailable",
+    "modelscope": {
+      "display_name": "ModelScope API-Inference",
+      "secret_name": "MODELSCOPE_API_KEY",
+      "zero_cost_confirmation_env": "MODELSCOPE_ZERO_COST_CONFIRMED",
+      "free_model_allowlist_env": "MODELSCOPE_FREE_MODELS",
+      "free_tier_candidate": true,
+      "quota_policy": "free daily Magicubes; roughly 2,000 requests/day with per-model caps; hard-stop at the free allocation",
       "must_block_paid_overage": true,
-      "status": "disabled_account_signup_unavailable"
+      "enabled": true,
+      "status": "candidate_requires_free_model_allowlist_and_smoke_test"
+    },
+    "openrouter": {
+      "display_name": "OpenRouter",
+      "secret_name": "OPENROUTER_API_KEY",
+      "zero_cost_confirmation_env": "OPENROUTER_ZERO_COST_CONFIRMED",
+      "free_model_allowlist_env": "OPENROUTER_FREE_MODELS",
+      "free_tier_candidate": true,
+      "quota_policy": "only model IDs ending in :free; 20 RPM and 50 RPD on the free pool; never use the dynamic openrouter/free alias",
+      "must_block_paid_overage": true,
+      "enabled": true,
+      "status": "candidate_requires_free_model_allowlist_and_smoke_test"
+    },
+    "runcrate": {
+      "display_name": "Runcrate Inference API",
+      "secret_name": "RUNCRATE_API_KEY",
+      "zero_cost_confirmation_env": "RUNCRATE_ZERO_COST_CONFIRMED",
+      "free_model_allowlist_env": "RUNCRATE_FREE_MODELS",
+      "free_tier_candidate": true,
+      "quota_policy": "weekly free allowance resets Monday; never continue on workspace credit after the free allowance",
+      "must_block_paid_overage": true,
+      "enabled": true,
+      "status": "candidate_requires_free_model_allowlist_and_smoke_test"
+    },
+    "ai_sdk": {
+      "display_name": "AI SDK Gateway (Vercel AI Gateway)",
+      "secret_name": "AI_GATEWAY_API_KEY",
+      "zero_cost_confirmation_env": "AI_SDK_ZERO_COST_CONFIRMED",
+      "free_model_allowlist_env": "AI_SDK_FREE_MODELS",
+      "free_tier_candidate": true,
+      "quota_policy": "free-tier monthly credit with per-model caps; only models on the free-tier subset; hard-stop when credit is exhausted",
+      "must_block_paid_overage": true,
+      "enabled": true,
+      "status": "candidate_requires_free_model_allowlist_and_smoke_test"
     },
     "zai": {
       "display_name": "Z.ai GLM API",
