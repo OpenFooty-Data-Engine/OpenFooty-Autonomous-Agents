@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import ast
 import base64
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 import json
 import hashlib
@@ -1217,6 +1217,41 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         except Exception as exc:  # noqa: BLE001 - emit only safe exception class
             print(json.dumps({"ok": False, "error": f"sandbox_review_reconciliation_failed_{type(exc).__name__}"}))
+            return 1
+    if arguments == ["--audit-ledger"]:
+        token = os.environ.get("GITHUB_TOKEN", "")
+        try:
+            from openfooty_agents.coordinator.ledger_audit import audit_ledger
+
+            store = GitHubContentsLedgerStore(token=token)
+            snapshot = store.load().snapshot
+            report = audit_ledger({"tasks": [
+                {**asdict(task), "status": task.status.value}
+                for task in snapshot.tasks
+            ]})
+            print(json.dumps(report.as_dict(), sort_keys=True))
+            return 0
+        except Exception as exc:  # noqa: BLE001 - emit only safe exception class
+            print(json.dumps({
+                "ok": False, "error": f"ledger_audit_failed_{type(exc).__name__}",
+            }, sort_keys=True))
+            return 1
+    if arguments == ["--check-activation"]:
+        try:
+            from openfooty_agents.coordinator.activation import (
+                activation_discrepancies, describe, load_activation,
+            )
+
+            state = load_activation(
+                Path(__file__).resolve().parents[2] / "config" / "activation.json"
+            )
+            summary = describe(state, os.environ)
+            print(json.dumps({"ok": not summary["discrepancies"], **summary}, sort_keys=True))
+            return 0 if not summary["discrepancies"] else 1
+        except Exception as exc:  # noqa: BLE001 - emit only safe exception class
+            print(json.dumps({
+                "ok": False, "error": f"activation_check_failed_{type(exc).__name__}",
+            }, sort_keys=True))
             return 1
     if arguments == ["--check-queued"]:
         token = os.environ.get("GITHUB_TOKEN", "")

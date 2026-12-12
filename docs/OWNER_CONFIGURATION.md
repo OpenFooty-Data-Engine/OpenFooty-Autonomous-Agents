@@ -51,7 +51,15 @@ The bot is the PR author; `jacksonader003-ship-it` remains the independent revie
 Configure these in **Settings → Secrets and variables → Actions → Variables** only after reviewing the scope:
 
 - `OPENFOOTY_RUNTIME_POLICY_JSON`: JSON copied from the reviewed runtime policy, with only explicitly approved target repositories. `execution_targets` names the repositories that may run tasks; a policy that lists more than one repository must name them. Each target may set `allowed_paths` to the exact files it may change.
-- `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED`: keep unset or `false`; set to `true` only after the complete live acceptance evidence has been reviewed and the owner deliberately approves activation.
+- `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED` and `OPENFOOTY_PRODUCTION_DISPATCH_ENABLED`: the live owner switch. Both must be `true` for the coordinator cycle to run, and both must agree with the decision recorded in `config/activation.json`.
+
+## Recorded activation state
+
+`config/activation.json` is the reviewed record of what the owner decided; the repository variables are the live switch. The cycle's first step runs `python -m openfooty_agents.coordinator.production_cycle --check-activation`, which fails the run when a variable disagrees with the record, when a variable holds an unrecognised value, or when the record is malformed. A silent drift between documentation, variables and behaviour is therefore reported as a failed step instead of being inferred from whether a job happened to execute.
+
+To change activation, change the variables and `config/activation.json` in the same pull request, so the record and the switch are reviewed together. Values are booleans and variable names only; the record never holds credentials.
+
+Current record: production dispatch **enabled**, review repair **enabled**, recorded 2026-12-12 for the controlled sandbox pilot.
 - `GEMINI_ZERO_COST_CONFIRMED`, `CLOUDFLARE_ZERO_COST_CONFIRMED`, `NVIDIA_ZERO_COST_CONFIRMED`, `OPENROUTER_ZERO_COST_CONFIRMED`, `RUNCRATE_ZERO_COST_CONFIRMED`, `AI_SDK_ZERO_COST_CONFIRMED`, and `NVIDIA_FREE_DATA_POLICY_CONFIRMED`: set to `true` only after independently verifying that the exact account/model cannot incur paid charges and that the provider's free data policy is acceptable.
 - `OPENROUTER_FREE_MODELS`, `RUNCRATE_FREE_MODELS`, and `AI_SDK_FREE_MODELS`: comma-separated exact free model IDs. A gateway stays disabled while its list is empty or the selected model is not in it.
 - `GEMINI_FREE_MODELS`: exact Gemini models confirmed free for the account/project.
