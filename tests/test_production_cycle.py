@@ -1411,6 +1411,13 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(review.role, "evidence_review")
         self.assertEqual(review.status, TaskStatus.AWAITING_REVIEW)
 
+        repeated = _register_external_review_candidates(
+            store, API(), Path("config/merge_policy.json"),
+        )
+        repeated_sandbox = [item for item in repeated if item.get("repository") == sandbox]
+        self.assertEqual(repeated_sandbox[0]["status"], "already_registered")
+        self.assertEqual(len(store.snapshot.tasks), 2)
+
 
     def test_external_pr_intake_identifies_forbidden_base_branch_update(self):
         from types import SimpleNamespace
