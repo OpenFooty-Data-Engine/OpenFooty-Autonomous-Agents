@@ -269,6 +269,67 @@ class AuditorRepairLoopTests(unittest.TestCase):
         self.assertIn("Published PR tree", blocked.last_error)
         self.assertIn("operator reconciliation required", blocked.last_error)
 
+    def test_merged_pr_with_a_repair_advanced_head_completes_the_lineage(self):
+        original = waiting_task()
+        store = MemoryStore(LedgerSnapshot((original,)))
+        repaired_tree = "d" * 40
+        approved_head = "b" * 40
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(
+                    pr_state="closed", merged=True,
+                    pr_head_sha=approved_head,
+                    published_tree_sha=repaired_tree,
+                    check_runs=(CheckEvidence("unit-tests", approved_head, "completed", "success"),),
+                    independent_review=IndependentReview(
+                        "trusted-auditor", "auditor", approved_head, "approved",
+                    ),
+                    review_decision="approved",
+                    review_reviewed_sha=approved_head,
+                    review_findings=(),
+                )
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.completed_task_ids, ("task-original",))
+        self.assertFalse(result.blocked_task_ids)
+        self.assertFalse(result.pending_task_ids)
+        done = store.snapshot.tasks[0]
+        self.assertEqual(done.status, TaskStatus.COMPLETED)
+        from openfooty_agents.coordinator.review import decode_review_checkpoint
+        checkpoint = decode_review_checkpoint(done.checkpoint)
+        self.assertEqual(checkpoint.tested_tree_sha, repaired_tree)
+
+    def test_merged_pr_with_an_untrusted_advanced_head_is_still_blocked(self):
+        store = MemoryStore(LedgerSnapshot((waiting_task(),)))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(
+                    pr_state="closed", merged=True,
+                    published_tree_sha="d" * 40,
+                    review_decision="", review_reviewer_id="",
+                    review_reviewed_sha="", review_findings=(),
+                )
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.blocked_task_ids, ("task-original",))
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
+
+    def test_repair_is_moot_once_its_lineage_completed(self):
+        from openfooty_agents.coordinator.review import repair_is_moot
+
+        parent = replace(waiting_task(), status=TaskStatus.COMPLETED)
+        repair = replace(
+            waiting_task(), task_id="repair-child", role="engineering2",
+            status=TaskStatus.QUEUED, repair_of=parent.task_id,
+        )
+        self.assertTrue(repair_is_moot(repair, {parent.task_id: parent, repair.task_id: repair}))
+        pending_parent = replace(parent, status=TaskStatus.AWAITING_REVIEW)
+        self.assertFalse(repair_is_moot(
+            repair, {pending_parent.task_id: pending_parent, repair.task_id: repair},
+        ))
+
     def test_merged_pr_without_exact_head_auditor_evidence_is_blocked(self):
         store = MemoryStore(LedgerSnapshot((waiting_task(),)))
 
