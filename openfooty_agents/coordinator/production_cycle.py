@@ -1090,12 +1090,18 @@ def main(argv: list[str] | None = None) -> int:
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
                 allow_merge=not review_only,
             )
-            reconciliation_failed = any(
-                item.get("status") == "blocked"
-                or item.get("status") in {
-                    "registration_blocked", "repository_intake_blocked",
-                    "changes_requested_waiting_for_repair",
+            # A review-only run cannot execute repairs. Repair-side states are
+            # the repair lane's business; failing on them turned every pending
+            # repair anywhere into a red check on unrelated pull requests.
+            failing_states = {
+                "registration_blocked", "repository_intake_blocked",
+            }
+            if not review_only:
+                failing_states = failing_states | {
+                    "blocked", "changes_requested_waiting_for_repair",
                 }
+            reconciliation_failed = any(
+                item.get("status") in failing_states
                 or (
                     isinstance(item.get("review_intake"), dict)
                     and item["review_intake"].get("status") in {
