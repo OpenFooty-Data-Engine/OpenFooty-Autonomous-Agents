@@ -11,7 +11,6 @@ on:
           - gemini
           - nvidia
           - cloudflare
-          - modelscope
           - openrouter
           - runcrate
           - ai_sdk
@@ -48,10 +47,6 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL }}
       CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED }}
-      MODELSCOPE_API_KEY: ${{ secrets.MODELSCOPE_API_KEY }}
-      MODELSCOPE_MODEL: ${{ secrets.MODELSCOPE_MODEL }}
-      MODELSCOPE_FREE_MODELS: ${{ secrets.MODELSCOPE_FREE_MODELS }}
-      MODELSCOPE_ZERO_COST_CONFIRMED: ${{ secrets.MODELSCOPE_ZERO_COST_CONFIRMED }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       OPENROUTER_MODEL: ${{ secrets.OPENROUTER_MODEL }}
       OPENROUTER_FREE_MODELS: ${{ secrets.OPENROUTER_FREE_MODELS }}

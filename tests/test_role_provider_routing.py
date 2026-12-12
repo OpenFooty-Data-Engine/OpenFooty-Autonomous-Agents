@@ -42,8 +42,8 @@ class RoleProviderRoutingTests(unittest.TestCase):
             self.assertNotIn("groq", providers)
             # Verified routes come first; the free gateways trail as fallbacks.
             self.assertEqual(
-                providers[-5:],
-                ("nvidia", "modelscope", "openrouter", "runcrate", "ai_sdk"),
+                providers[-4:],
+                ("nvidia", "openrouter", "runcrate", "ai_sdk"),
             )
             for disabled in ("kimi", "deepseek", "zai"):
                 self.assertNotIn(disabled, providers)
@@ -57,7 +57,7 @@ class RoleProviderRoutingTests(unittest.TestCase):
             set(FREE_PROVIDER_FALLBACKS),
             {
                 "nvidia", "gemini", "cloudflare",
-                "modelscope", "openrouter", "runcrate", "ai_sdk",
+                "openrouter", "runcrate", "ai_sdk",
             },
         )
 

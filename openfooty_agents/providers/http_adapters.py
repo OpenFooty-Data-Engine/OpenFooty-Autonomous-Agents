@@ -88,7 +88,6 @@ ENV = {
     "kilo": ("", "KILO_FREE_MODEL"),
     # Free-tier gateways. Each selected model must also appear in the
     # provider's *_FREE_MODELS allowlist; see FREE_MODEL_ALLOWLIST_ENV.
-    "modelscope": ("MODELSCOPE_API_KEY", "MODELSCOPE_MODEL"),
     "openrouter": ("OPENROUTER_API_KEY", "OPENROUTER_MODEL"),
     "runcrate": ("RUNCRATE_API_KEY", "RUNCRATE_MODEL"),
     # The AI SDK is a client library, not a keyed vendor: it uses the caller's
@@ -102,7 +101,6 @@ ZERO_COST_CONFIRMATION_ENV = {
     "cloudflare": "CLOUDFLARE_ZERO_COST_CONFIRMED",
     "nvidia": "NVIDIA_ZERO_COST_CONFIRMED",
     "kilo": "KILO_FREE_ZERO_COST_CONFIRMED",
-    "modelscope": "MODELSCOPE_ZERO_COST_CONFIRMED",
     "openrouter": "OPENROUTER_ZERO_COST_CONFIRMED",
     "runcrate": "RUNCRATE_ZERO_COST_CONFIRMED",
     "ai_sdk": "AI_SDK_ZERO_COST_CONFIRMED",
@@ -110,7 +108,6 @@ ZERO_COST_CONFIRMATION_ENV = {
 # Providers that may only use an explicitly listed free model. The owner sets
 # the allowlist, so a paid model ID cannot be selected by accident.
 FREE_MODEL_ALLOWLIST_ENV = {
-    "modelscope": "MODELSCOPE_FREE_MODELS",
     "openrouter": "OPENROUTER_FREE_MODELS",
     "runcrate": "RUNCRATE_FREE_MODELS",
     "ai_sdk": "AI_SDK_FREE_MODELS",
@@ -129,7 +126,6 @@ DEFAULT_ENDPOINTS = {
     "kimi": "https://api.moonshot.ai/v1",
     "deepseek": "https://api.deepseek.com",
     "kilo": "https://ai-gateway.kilo.ai/api/v1",
-    "modelscope": "https://api-inference.modelscope.cn/v1",
     "openrouter": "https://openrouter.ai/api/v1",
     "runcrate": "https://api.runcrate.ai/v1",
 }

@@ -25,9 +25,6 @@ PROVIDER_REQUIREMENTS = {
     "kilo": ("KILO_FREE_ZERO_COST_CONFIRMED", "KILO_FREE_DATA_POLICY_CONFIRMED"),
     # Free-tier gateways. The model must come from the owner's explicit
     # *_FREE_MODELS allowlist, so a paid model ID is never selected.
-    "modelscope": (
-        "MODELSCOPE_API_KEY", "MODELSCOPE_FREE_MODELS", "MODELSCOPE_ZERO_COST_CONFIRMED",
-    ),
     "openrouter": (
         "OPENROUTER_API_KEY", "OPENROUTER_FREE_MODELS", "OPENROUTER_ZERO_COST_CONFIRMED",
     ),
@@ -39,13 +36,11 @@ PROVIDER_REQUIREMENTS = {
     ),
 }
 FREE_MODEL_ALLOWLIST_ENV = {
-    "modelscope": "MODELSCOPE_FREE_MODELS",
     "openrouter": "OPENROUTER_FREE_MODELS",
     "runcrate": "RUNCRATE_FREE_MODELS",
     "ai_sdk": "AI_SDK_FREE_MODELS",
 }
 FREE_MODEL_ENV = {
-    "modelscope": "MODELSCOPE_MODEL",
     "openrouter": "OPENROUTER_MODEL",
     "runcrate": "RUNCRATE_MODEL",
     "ai_sdk": "AI_SDK_MODEL",

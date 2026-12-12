@@ -35,9 +35,9 @@ class AgentRosterConfigTests(unittest.TestCase):
             self.assertIn(agent["primary"]["provider"], allowed)
             for fallback in agent["fallbacks"]:
                 self.assertIn(fallback["provider"], allowed)
-        for removed in ("groq", "mistral", "siliconflow", "requesty"):
+        for removed in ("groq", "mistral", "siliconflow", "requesty", "modelscope"):
             self.assertNotIn(removed, self.data["providers"])
-        for name in ("modelscope", "openrouter", "runcrate", "ai_sdk"):
+        for name in ("openrouter", "runcrate", "ai_sdk"):
             provider = self.data["providers"][name]
             self.assertTrue(provider["enabled"], name)
             self.assertTrue(provider["free_tier_candidate"], name)

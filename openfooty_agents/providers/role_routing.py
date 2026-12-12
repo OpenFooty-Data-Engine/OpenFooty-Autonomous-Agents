@@ -16,7 +16,7 @@ from openfooty_agents.contracts.role_contract import Role
 # zero-cost attestation and free-model allowlist are configured.
 FREE_PROVIDER_FALLBACKS: tuple[str, ...] = (
     "nvidia", "gemini", "cloudflare",
-    "modelscope", "openrouter", "runcrate", "ai_sdk",
+    "openrouter", "runcrate", "ai_sdk",
 )
 
 

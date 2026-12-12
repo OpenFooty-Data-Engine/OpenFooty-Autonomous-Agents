@@ -16,7 +16,7 @@ The coordinator now has a single-task dispatch function in
 ## Not yet production dispatch
 
 The executor is intentionally injected. This module does not yet call Gemini,
-Cloudflare Workers AI, NVIDIA, ModelScope, OpenRouter, Runcrate, the AI SDK
+Cloudflare Workers AI, NVIDIA, OpenRouter, Runcrate, the AI SDK
 Gateway, or Z.ai. Provider-specific HTTP adapters,
 credential/endpoint validation, quota-aware selection and a production workflow
 that supplies the executor remain required before autonomous model execution

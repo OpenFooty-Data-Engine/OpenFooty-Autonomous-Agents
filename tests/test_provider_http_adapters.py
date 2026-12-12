@@ -21,7 +21,7 @@ from openfooty_agents.providers.routing import FailureKind
 class ProviderAdapterTests(unittest.TestCase):
     def test_config_requires_key_model_and_cloudflare_account(self):
         with self.assertRaises(ProviderError):
-            load_provider_config("modelscope", {})
+            load_provider_config("runcrate", {})
         with self.assertRaises(ProviderError):
             load_provider_config("cloudflare", {
                 "CLOUDFLARE_API_TOKEN": "secret",
@@ -29,19 +29,18 @@ class ProviderAdapterTests(unittest.TestCase):
                 "CLOUDFLARE_ZERO_COST_CONFIRMED": "true",
             })
         with self.assertRaises(ProviderError):
-            load_provider_config("modelscope", {
-                "MODELSCOPE_API_KEY": "secret",
-                "MODELSCOPE_MODEL": "free-model",
-                "MODELSCOPE_ZERO_COST_CONFIRMED": "true",
+            load_provider_config("runcrate", {
+                "RUNCRATE_API_KEY": "secret",
+                "RUNCRATE_MODEL": "free-model",
+                "RUNCRATE_ZERO_COST_CONFIRMED": "true",
             })
-
 
     def test_provider_requires_explicit_zero_cost_confirmation(self):
         with self.assertRaises(ProviderError):
-            load_provider_config("modelscope", {
-                "MODELSCOPE_API_KEY": "secret",
-                "MODELSCOPE_MODEL": "model",
-                "MODELSCOPE_FREE_MODELS": "model",
+            load_provider_config("runcrate", {
+                "RUNCRATE_API_KEY": "secret",
+                "RUNCRATE_MODEL": "model",
+                "RUNCRATE_FREE_MODELS": "model",
             })
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(ProviderError):
@@ -448,21 +447,21 @@ class ProviderAdapterTests(unittest.TestCase):
             })
 
     def test_free_gateways_require_an_allowlisted_model_and_pin_the_endpoint(self):
-        modelscope = load_provider_config("modelscope", {
-            "MODELSCOPE_API_KEY": "secret",
-            "MODELSCOPE_ZERO_COST_CONFIRMED": "true",
-            "MODELSCOPE_FREE_MODELS": "Qwen/Qwen3.5-35B-A3B, MiniMax/MiniMax-M3",
-            "MODELSCOPE_BASE_URL": "https://paid.example/v1",
+        runcrate = load_provider_config("runcrate", {
+            "RUNCRATE_API_KEY": "secret",
+            "RUNCRATE_ZERO_COST_CONFIRMED": "true",
+            "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash, openai/gpt-oss-120b",
+            "RUNCRATE_BASE_URL": "https://paid.example/v1",
         })
-        self.assertEqual(modelscope.model, "Qwen/Qwen3.5-35B-A3B")
-        self.assertEqual(modelscope.base_url, "https://api-inference.modelscope.cn/v1")
+        self.assertEqual(runcrate.model, "zai-org/GLM-5.3-Flash")
+        self.assertEqual(runcrate.base_url, "https://api.runcrate.ai/v1")
 
         with self.assertRaises(ProviderError):
-            load_provider_config("modelscope", {
-                "MODELSCOPE_API_KEY": "secret",
-                "MODELSCOPE_ZERO_COST_CONFIRMED": "true",
-                "MODELSCOPE_FREE_MODELS": "Qwen/Qwen3.5-35B-A3B",
-                "MODELSCOPE_MODEL": "Qwen/Qwen3-Max-Paid",
+            load_provider_config("runcrate", {
+                "RUNCRATE_API_KEY": "secret",
+                "RUNCRATE_ZERO_COST_CONFIRMED": "true",
+                "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash",
+                "RUNCRATE_MODEL": "zai-org/GLM-5.3-Paid",
             })
 
         with self.assertRaises(ProviderError):
@@ -479,14 +478,6 @@ class ProviderAdapterTests(unittest.TestCase):
         })
         self.assertEqual(openrouter.model, "openai/gpt-oss-20b:free")
         self.assertEqual(openrouter.base_url, "https://openrouter.ai/api/v1")
-
-        runcrate = load_provider_config("runcrate", {
-            "RUNCRATE_API_KEY": "secret",
-            "RUNCRATE_ZERO_COST_CONFIRMED": "true",
-            "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash",
-        })
-        self.assertEqual(runcrate.model, "zai-org/GLM-5.3-Flash")
-        self.assertEqual(runcrate.base_url, DEFAULT_ENDPOINTS["runcrate"])
 
         ai_sdk = load_provider_config("ai_sdk", {
             "AI_SDK_BASE_URL": "http://127.0.0.1:4000/v1",
@@ -513,23 +504,23 @@ class ProviderAdapterTests(unittest.TestCase):
 
     def test_free_gateway_call_boundary_rejects_a_paid_endpoint_override(self):
         with patch.dict(os.environ, {
-            "MODELSCOPE_API_KEY": "secret",
-            "MODELSCOPE_ZERO_COST_CONFIRMED": "true",
-            "MODELSCOPE_FREE_MODELS": "Qwen/Qwen3.5-35B-A3B",
+            "RUNCRATE_API_KEY": "secret",
+            "RUNCRATE_ZERO_COST_CONFIRMED": "true",
+            "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash",
         }, clear=True):
             with self.assertRaises(ProviderError):
-                generate("modelscope", "prompt", config=ProviderConfig(
-                    "modelscope", "secret", "Qwen/Qwen3.5-35B-A3B",
+                generate("runcrate", "prompt", config=ProviderConfig(
+                    "runcrate", "secret", "zai-org/GLM-5.3-Flash",
                     base_url="https://paid.example/v1", zero_cost_confirmed=True,
                 ))
             with patch("openfooty_agents.providers.http_adapters._post", return_value={
                 "choices": [{"message": {"content": "Hello"}}]
             }) as post:
-                result = generate("modelscope", "Say hello")
+                result = generate("runcrate", "Say hello")
         self.assertEqual(result.text, "Hello")
         self.assertEqual(
             post.call_args.args[0],
-            "https://api-inference.modelscope.cn/v1/chat/completions",
+            "https://api.runcrate.ai/v1/chat/completions",
         )
 
     def test_reasoning_content_fills_empty_content(self):
