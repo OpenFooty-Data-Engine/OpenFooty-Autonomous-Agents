@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 import unittest
 
@@ -15,7 +16,7 @@ from openfooty_agents.coordinator.production_cycle import (
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
     _append_external_review_candidate, _safe_reconciliation_exception_reason,
     _is_transient_auditor_failure, _safe_auditor_provider_failure_code,
-    _safe_runtime_configuration_reason,
+    _safe_runtime_configuration_reason, _record_checkout_failure,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.providers.routing import FailureKind
@@ -2420,6 +2421,55 @@ class ReconciliationCooldownFailureTests(unittest.TestCase):
         self.assertEqual(result[0]["reason"], "reconciliation_intake_RuntimeError")
         self.assertEqual(result[0]["cooldown_state"], "skipped_no_state_store")
 
+
+class CheckoutFailureRecordingTests(unittest.TestCase):
+    def setUp(self):
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+        self.TaskStatus = TaskStatus
+
+    def _store(self, task):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot((task,))
+                self.saves = 0
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha=f"v{self.saves}")
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.saves += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha=f"v{self.saves}")
+        return Store()
+
+    def _task(self):
+        from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+        return Task(
+            task_id="repair-gone", repository=sorted(ALLOWED_REPOSITORIES)[0],
+            title="Repair PR #6", priority=1,
+            work_items=(WorkItem(item_id="w1", title="Repair the finding", paths=("src/app.py",), acceptance_criteria=("Finding resolved",)),),
+            acceptance_criteria=("Finding resolved",), max_attempts=2,
+            status=TaskStatus.QUEUED, role="engineering2",
+            repair_of="parent", repair_pull_request=6,
+            repair_branch="agent/issue-547-dead", repair_head_sha="a" * 40,
+            repair_pr_base_sha="b" * 40,
+        )
+
+    def test_checkout_failure_consumes_an_attempt(self):
+        store = self._store(self._task())
+        _record_checkout_failure(store, store.snapshot.tasks[0])
+        recorded = store.snapshot.tasks[0]
+        self.assertEqual(recorded.attempts, 1)
+        self.assertIn("checkout failed", recorded.last_error)
+
+    def test_checkout_failure_stops_after_max_attempts(self):
+        task = replace(self._task(), attempts=1)
+        store = self._store(task)
+        _record_checkout_failure(store, store.snapshot.tasks[0])
+        recorded = store.snapshot.tasks[0]
+        self.assertIsNot(recorded.status, self.TaskStatus.QUEUED)
+        self.assertEqual(recorded.attempts, 2)
 
 class SafePatchAgentValueErrorTests(unittest.TestCase):
     def test_known_role_provider_configuration_error_has_specific_safe_category(self):

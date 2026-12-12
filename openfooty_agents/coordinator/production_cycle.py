@@ -38,7 +38,9 @@ from openfooty_agents.coordinator.runtime_policy import (
     load_runtime_policy,
 )
 from openfooty_agents.coordinator.ledger import mutate_snapshot, recover_expired_claims
-from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, select_ready_tasks
+from openfooty_agents.coordinator.scheduler import (
+    Task, TaskStatus, WorkItem, apply_failure, select_ready_tasks,
+)
 from openfooty_agents.coordinator.review import repair_is_moot
 from openfooty_agents.coordinator.worker import ExecutionOutcome
 from openfooty_agents.execution.isolated_worker import run_isolated_patch
@@ -118,6 +120,31 @@ def _summarize_coordinator_outcome(snapshot, cycles: list[dict[str, Any]], attem
         return "completed"
     return "idle"
 
+
+
+def _record_checkout_failure(store, task: Task) -> None:
+    """Consume one bounded attempt when a task's checkout ref no longer exists."""
+    from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+    def record(snapshot):
+        current = next(
+            (item for item in snapshot.tasks if item.task_id == task.task_id), None,
+        )
+        if current is None or current.status is not TaskStatus.QUEUED:
+            return snapshot, False
+        failed = apply_failure(
+            current, FailureKind.TRANSIENT,
+            "Target repository checkout failed; operator diagnosis may be required",
+        )
+        return LedgerSnapshot(
+            tuple(
+                failed if item.task_id == task.task_id else item
+                for item in snapshot.tasks
+            ),
+            snapshot.claims,
+        ), True
+
+    mutate_snapshot(store, record, max_attempts=8)
 
 
 def _append_external_review_candidate(snapshot, task: Task) -> tuple[Any, bool]:
@@ -1315,7 +1342,13 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.TemporaryDirectory(prefix="openfooty-agent-recon-") as temp:
                 checkout = Path(temp) / "checkout"
                 scan_ref = task.repair_branch if task.repair_pull_request is not None else "main"
-                scanned_sha = _git_checkout(task.repository, read_token, checkout, ref=scan_ref)
+                try:
+                    scanned_sha = _git_checkout(task.repository, read_token, checkout, ref=scan_ref)
+                except RepositoryCheckoutError:
+                    # A repair whose branch was deleted (its PR merged) must burn a
+                    # bounded attempt instead of aborting every repair run.
+                    _record_checkout_failure(store, task)
+                    return None
                 report = scan_repository(checkout)
                 # A repair that already landed moves the branch head. The
                 # executor's own guard turns that mismatch into a bounded
