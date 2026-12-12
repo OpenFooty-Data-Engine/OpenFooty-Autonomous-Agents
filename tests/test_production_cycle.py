@@ -2505,3 +2505,24 @@ class SafePatchAgentValueErrorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DispatchBoundPolicyTests(unittest.TestCase):
+    """The per-cycle dispatch bound is owner policy, never task or model text."""
+
+    def test_bound_defaults_to_one_when_absent(self):
+        parsed = load_runtime_policy(json.dumps(policy()))
+        self.assertEqual(parsed["max_dispatch_per_cycle"], 1)
+
+    def test_bound_accepts_a_bounded_raise(self):
+        payload = policy()
+        payload["max_dispatch_per_cycle"] = 3
+        parsed = load_runtime_policy(json.dumps(payload))
+        self.assertEqual(parsed["max_dispatch_per_cycle"], 3)
+
+    def test_bound_rejects_values_outside_the_allowlist(self):
+        for bound in (0, 4, True, "2", None):
+            payload = policy()
+            payload["max_dispatch_per_cycle"] = bound
+            with self.assertRaises(RuntimeConfigurationError):
+                load_runtime_policy(json.dumps(payload))

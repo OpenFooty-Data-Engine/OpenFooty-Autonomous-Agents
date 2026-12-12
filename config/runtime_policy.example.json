@@ -31,5 +31,6 @@
         "tests/test_agent_sandbox.py"
       ]
     }
-  }
+  },
+  "max_dispatch_per_cycle": 1
 }

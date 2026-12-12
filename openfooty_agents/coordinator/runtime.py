@@ -140,6 +140,9 @@ class RuntimeCycleResult:
     review: ReviewReconcileResult
     reconnaissance: ReconnaissanceResult
     dispatch: DispatchResult
+    # One (scan, dispatch) pair per task attempted this cycle. The two fields
+    # above mirror the first pair so single-task callers are unaffected.
+    rounds: tuple[tuple[ReconnaissanceResult, DispatchResult], ...] = ()
 
 
 def run_cycle(
@@ -156,8 +159,9 @@ def run_cycle(
     repair_only: bool = False,
     review_repositories: tuple[str, ...] | None = None,
     execution_repositories: tuple[str, ...] | None = None,
+    max_tasks_per_cycle: int = 1,
 ) -> RuntimeCycleResult:
-    """Reconcile review, scan a ready task, then dispatch at most one task.
+    """Reconcile review, then scan and dispatch up to a bounded number of tasks.
 
     Review reconciliation is intentionally first. A published PR is never sent
     back through patch generation while it awaits checks or trusted review. The
@@ -166,25 +170,42 @@ def run_cycle(
     Ledger mutations use bounded CAS retries and revalidate the task remains queued
     before attaching scan evidence. Duplicate read-only scans are harmless; only
     one exact snapshot is persisted.
+
+    Tasks are still executed one at a time. A higher bound only means this cycle
+    repeats scan-then-dispatch, so the next task is chosen after the previous one
+    settled and the existing path-lock, lease and CAS rules see real state.
     """
+    if (
+        isinstance(max_tasks_per_cycle, bool)
+        or not isinstance(max_tasks_per_cycle, int)
+        or not 1 <= max_tasks_per_cycle <= 3
+    ):
+        raise ValueError("max_tasks_per_cycle must be an integer between 1 and 3")
     review_result = reconcile_review_once(store, evidence_reader, repositories=review_repositories)
-    reconnaissance_result = scan_next_ready_task_once(
-        store, reconnaissance, repair_only=repair_only,
-        execution_repositories=execution_repositories,
-    )
-    dispatch_result = dispatch_once(
-        store,
-        executor,
-        owner=owner,
-        now=now,
-        lease_seconds=lease_seconds,
-        clock=clock,
-        heartbeat_interval_seconds=heartbeat_interval_seconds,
-        repair_only=repair_only,
-        execution_repositories=execution_repositories,
-    )
+    rounds: list[tuple[ReconnaissanceResult, DispatchResult]] = []
+    for _ in range(max_tasks_per_cycle):
+        reconnaissance_result = scan_next_ready_task_once(
+            store, reconnaissance, repair_only=repair_only,
+            execution_repositories=execution_repositories,
+        )
+        dispatch_result = dispatch_once(
+            store,
+            executor,
+            owner=owner,
+            now=now,
+            lease_seconds=lease_seconds,
+            clock=clock,
+            heartbeat_interval_seconds=heartbeat_interval_seconds,
+            repair_only=repair_only,
+            execution_repositories=execution_repositories,
+        )
+        rounds.append((reconnaissance_result, dispatch_result))
+        if dispatch_result.task_id is None or dispatch_result.status in {"lease_lost", "ledger_conflict"}:
+            break
+    first_reconnaissance, first_dispatch = rounds[0]
     return RuntimeCycleResult(
         review=review_result,
-        reconnaissance=reconnaissance_result,
-        dispatch=dispatch_result,
+        reconnaissance=first_reconnaissance,
+        dispatch=first_dispatch,
+        rounds=tuple(rounds),
     )
