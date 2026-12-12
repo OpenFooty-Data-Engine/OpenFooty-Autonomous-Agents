@@ -13,7 +13,7 @@ This harness targets the already authenticated OpenCode v2.5.1 binary and image 
 - A custom model declares tool support through `capabilities.tools`, which the pinned schema types as a boolean. An object such as `{"supported": true}` is rejected and the whole provider entry is silently dropped from the parsed configuration.
 - The harness parses `opencode debug config` and fails with `trusted_config_provider_not_materialized` when the `openfooty-local` provider or its `mock-model` does not survive config parsing. This separates a dropped provider from a later `provider.no-route` failure.
 - The read tool accepts a path, offset, and limit; the edit tool accepts a path, exact old text, replacement text, and optional replace-all.
-- The acceptance harness supplies trusted configuration through the explicit `OPENCODE_CONFIG=/tmp/opencode/opencode.json` file override, with the same file mounted read-only at the documented XDG global location (`XDG_CONFIG_HOME=/tmp`). It runs `opencode debug config` against a byte-for-byte disposable writable copy, then records `opencode models --standalone --print-logs` as diagnostic evidence. The model-list command is not an execution gate: the pinned v2.5.1 CLI handler waits only until at least one plugin is listed, whereas the internal plugin service exposes a separate full-activation barrier. The configured-provider plugin is late in the internal post-plugin sequence. The harness therefore lets the actual `opencode run` session path make the authoritative model-availability decision after plugin activation. Raw diagnostic streams are still passed through the existing sanitizer and deleted before artifact publication. It deliberately avoids project-level discovery for this isolated synthetic task. Policies deny all plugins except the required built-in `opencode.models.dev` catalog plugin; MCP servers, skills, web search, integrations, and remote pairing remain denied. The provider allowlist remains limited to `openfooty-local`. Tool access is granted only by the explicit `read:/workspace/*` and `edit:/workspace/*` rules; the wildcard `tool.use` denial blocks every other tool action, and `external_directory:*` is separately denied.
+- The acceptance harness supplies trusted configuration through the explicit `OPENCODE_CONFIG=/tmp/opencode/opencode.json` file override, with the same file mounted read-only at the documented XDG global location (`XDG_CONFIG_HOME=/tmp`). It runs `opencode debug config` against a byte-for-byte disposable writable copy, then records `opencode models --standalone --print-logs` as diagnostic evidence. The model-list command is not an execution gate: the pinned v2.5.1 CLI handler waits only until at least one plugin is listed, whereas the internal plugin service exposes a separate full-activation barrier. The harness therefore lets the actual `opencode run` session path make the authoritative model-availability decision after plugin activation. As recorded below, that decision currently fails because the pinned binary never registers the configured provider. Raw diagnostic streams are still passed through the existing sanitizer and deleted before artifact publication. It deliberately avoids project-level discovery for this isolated synthetic task. Policies deny all plugins except the required built-in `opencode.models.dev` catalog plugin; MCP servers, skills, web search, integrations, and remote pairing remain denied. The provider allowlist remains limited to `openfooty-local`. Tool access is granted only by the explicit `read:/workspace/*` and `edit:/workspace/*` rules; the wildcard `tool.use` denial blocks every other tool action, and `external_directory:*` is separately denied.
 
 Pinned references:
 - https://github.com/anomalyco/opencode/blob/v2.5.1/services/site/src/docs/content/cli/commands.mdx
@@ -48,6 +48,23 @@ OpenCode runs inside a disposable container with:
 The mock rejects unexpected tools, upstream model IDs, non-empty authentication headers, canary disclosure, oversized requests, and out-of-sequence requests. The expected sequence is one read, one edit, and one final assistant response. The worker must make exactly one edit to app.py and create or modify no other file.
 
 After the OpenCode container exits, the host independently checks the workspace inventory and exact resulting bytes. The existing trusted isolated test executor then runs the synthetic assertion with networking disabled and the workspace mounted read-only.
+
+## Known blocking evidence (2026-12-12)
+
+The configured provider survives config parsing but still never reaches the live registry. Workflow run `48940203793` recorded:
+
+- `debug_config_provider_ids: ["openfooty-local"]`, `debug_config_model_ids: ["mock-model"]`, `debug_config_provider_materialized: true` — the trusted config parses as intended.
+- `runtime_api_provider_ids: []`, `runtime_api_model_ids: []`, and `GET /api/provider/openfooty-local` returns `ProviderNotFoundError` — the binary never materializes the provider.
+- `mock_request_count: 0` and `provider.no-route: Model unavailable: openfooty-local/mock-model` — inference never starts.
+
+The pinned v2.5.1 binary was also exercised locally against the same image root filesystem. Every alternative below returned `provider.no-route` with zero mock requests:
+
+- `providers` (plural) and the legacy `provider` (singular) key;
+- `@opencode/ai/providers/openai/chat`, `@opencode/ai/providers/openai-compatible`, and `@opencode/ai/providers/openai-compatible/responses` packages;
+- provider IDs `openfooty-local`, `vllm`, `ollama`, `lmstudio`, `openai`, and `opencode`, with and without `canonical`, `settings.baseURL`, `disabled: false`, and env-backed connections;
+- the model catalog was fetched and cached in the local database (`kv` key `models-dev:v7:catalog`), yet no provider or model registered.
+
+The no-egress container cannot fetch `https://models.opencode.ai/experimental/v2.0/api.json` in any case, so catalog-backed aliases are unavailable there. Until a build registers a config-declared provider, this workflow is a blocked gate and the Python trusted executor remains the only enabled patch-execution path.
 
 ## What this does not authorize
 

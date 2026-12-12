@@ -425,7 +425,11 @@ print("OPENFOOTY_RUNTIME_REGISTRY=" + json.dumps(result, sort_keys=True))
 
         report["opencode_exit_code"] = opencode_exit
         if opencode_exit != 0 and "error" not in report:
-            report["error"] = "opencode_nonzero_exit"
+            report["error"] = (
+                "opencode_provider_not_registered"
+                if not report.get("runtime_api_provider_ids")
+                else "opencode_nonzero_exit"
+            )
 
 
     except Exception as exc:
