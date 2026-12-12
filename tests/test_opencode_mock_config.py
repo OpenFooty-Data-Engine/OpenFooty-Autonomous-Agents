@@ -22,7 +22,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
         model = provider["models"]["mock-model"]
 
         self.assertEqual(model["name"], "OpenFooty deterministic mock model")
-        self.assertEqual(model["capabilities"]["tools"], {"supported": True})
+        self.assertIs(model["capabilities"]["tools"], True)
         self.assertEqual(model["capabilities"]["input"], ["text"])
         self.assertEqual(model["capabilities"]["output"], ["text"])
         self.assertEqual(model["cost"], {"input": 0, "output": 0})
@@ -39,7 +39,7 @@ class OpenCodeMockProviderConfigTests(unittest.TestCase):
         model = config["providers"]["openfooty-local"]["models"]["mock-model"]
 
         self.assertEqual(config["providers"]["openfooty-local"]["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
-        self.assertTrue(model["capabilities"]["tools"]["supported"])
+        self.assertTrue(model["capabilities"]["tools"])
         self.assertEqual(model["capabilities"]["input"], ["text"])
         self.assertEqual(model["capabilities"]["output"], ["text"])
         self.assertEqual(

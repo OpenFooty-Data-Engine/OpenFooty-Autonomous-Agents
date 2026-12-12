@@ -22,9 +22,7 @@
         "mock-model": {
           "name": "OpenFooty deterministic mock model",
           "capabilities": {
-            "tools": {
-              "supported": true
-            },
+            "tools": true,
             "input": [
               "text"
             ],

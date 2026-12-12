@@ -95,7 +95,7 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(provider["settings"]["baseURL"], "http://127.0.0.1:8765/v1")
         model = provider["models"]["mock-model"]
         self.assertEqual(model["name"], "OpenFooty deterministic mock model")
-        self.assertEqual(model["capabilities"]["tools"], {"supported": True})
+        self.assertIs(model["capabilities"]["tools"], True)
         self.assertNotIn("apiKey", model.get("settings", {}))
         policies = {(item["action"], item["resource"], item["effect"]) for item in config["policies"]}
         self.assertIn(("provider.use", "*", "deny"), policies)
@@ -113,6 +113,19 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertEqual(plugin_allows, {"opencode.models.dev"})
         for action in ("mcp.use", "skill.use", "websearch.use", "integration.connect", "integration.use"):
             self.assertIn((action, "*", "deny"), policies)
+
+    def test_debug_config_parser_reports_materialized_providers(self):
+        from scripts.opencode_mock_acceptance import parse_debug_config_providers
+        materialized = json.dumps([
+            {"type": "document", "info": {"providers": {"openfooty-local": {"models": {"mock-model": {}}}}}},
+        ]).encode()
+        self.assertEqual(parse_debug_config_providers(materialized), (["openfooty-local"], ["mock-model"]))
+        dropped = json.dumps([
+            {"type": "document", "info": {"providers": {}}},
+            {"type": "directory"},
+        ]).encode()
+        self.assertEqual(parse_debug_config_providers(dropped), ([], []))
+        self.assertEqual(parse_debug_config_providers(b"not json"), ([], []))
 
     def test_host_side_diagnostics_redact_both_streams_and_delete_raw_files(self):
         from scripts.opencode_mock_diagnostics import sanitize_report
@@ -181,6 +194,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('report["debug_config_exit_code"]', harness)
         self.assertIn('report["debug_config_mentions_opencode"]', harness)
         self.assertIn('report["debug_config_mentions_trusted_file"]', harness)
+        self.assertIn('report["debug_config_provider_materialized"]', harness)
+        self.assertIn('parse_debug_config_providers(debug_config.stdout)', harness)
+        self.assertIn('trusted_config_provider_not_materialized', harness)
         self.assertIn('debug_config_output = debug_config.stdout + b"\\n" + debug_config.stderr', harness)
         self.assertIn('stdout_path.open("ab")', harness)
         self.assertIn('stderr_path.open("ab")', harness)
@@ -207,6 +223,9 @@ class OpenCodeMockAcceptanceTests(unittest.TestCase):
         self.assertIn('report["debug_config_exit_code"]', harness)
         self.assertIn('report["debug_config_mentions_opencode"]', harness)
         self.assertIn('report["debug_config_mentions_trusted_file"]', harness)
+        self.assertIn('report["debug_config_provider_materialized"]', harness)
+        self.assertIn('parse_debug_config_providers(debug_config.stdout)', harness)
+        self.assertIn('trusted_config_provider_not_materialized', harness)
         self.assertIn('stdout_path.open("ab")', harness)
         self.assertIn('stderr_path.open("ab")', harness)
         self.assertIn('dst=/tmp/opencode,readonly', harness)
