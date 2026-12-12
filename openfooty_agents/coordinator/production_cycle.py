@@ -1306,13 +1306,11 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.TemporaryDirectory(prefix="openfooty-agent-recon-") as temp:
                 checkout = Path(temp) / "checkout"
                 scan_ref = task.repair_branch if task.repair_pull_request is not None else "main"
-                scanned_sha = _git_checkout(
-                    task.repository, read_token, checkout, ref=scan_ref,
-                )
-                if task.repair_pull_request is not None and scanned_sha != task.repair_head_sha:
-                    raise RepositoryCheckoutError(
-                        "Reviewed PR branch moved before repair reconnaissance completed",
-                    )
+                _git_checkout(task.repository, read_token, checkout, ref=scan_ref)
+                # A repair that already landed moves the branch head. Scanning
+                # the current head lets the executor turn the mismatch into a
+                # bounded transient outcome; raising here failed the whole
+                # repair cycle and wedged the queue.
                 report = scan_repository(checkout)
                 reconnaissance_reports[task.task_id] = report
                 return report
