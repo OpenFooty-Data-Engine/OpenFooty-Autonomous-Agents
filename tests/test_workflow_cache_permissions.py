@@ -36,3 +36,29 @@ class WorkflowCachePermissionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExecutorLayerCacheTests(unittest.TestCase):
+    """Executor image layers are cached locally, never through the gha exporter."""
+
+    def setUp(self):
+        self.text = (WORKFLOWS / "coordinator-cycle.yml").read_text()
+
+    def test_the_build_reads_and_writes_a_local_layer_cache(self):
+        self.assertIn("cache-from: type=local,src=state/executor-build-cache-${{ matrix.worker_id }}", self.text)
+        self.assertIn("cache-to: type=local,dest=state/executor-build-cache-${{ matrix.worker_id }},mode=max", self.text)
+
+    def test_the_layer_cache_is_carried_by_actions_cache(self):
+        self.assertIn("uses: actions/cache/restore@", self.text)
+        self.assertIn("uses: actions/cache/save@", self.text)
+        path = "path: state/executor-build-cache-${{ matrix.worker_id }}"
+        self.assertEqual(self.text.count(path), 2, "the same directory must be restored and saved")
+
+    def test_the_layer_cache_is_only_saved_when_it_was_missing(self):
+        self.assertIn("steps.executor-cache.outputs.cache-hit != 'true'", self.text)
+
+    def test_the_layer_cache_key_tracks_the_dockerfile(self):
+        self.assertIn(
+            "key: executor-build-cache-${{ matrix.worker_id }}-${{ hashFiles('.github/isolated-worker.Dockerfile') }}",
+            self.text,
+        )
