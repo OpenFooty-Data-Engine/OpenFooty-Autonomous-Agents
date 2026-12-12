@@ -80,6 +80,10 @@ def scan_next_ready_task_once(
         return ReconnaissanceResult()
     task = ready[0]
     report = scanner(task)
+    if report is None:
+        # The scanner could not produce evidence for this task (a deleted repair
+        # branch, for example) and has already recorded the task-level failure.
+        return ReconnaissanceResult()
     if not isinstance(report, Mapping):
         raise ValueError("Reconnaissance scanner must return a structured scan report")
     if report.get("schema_version") != 1 or not isinstance(report.get("inventory"), list):

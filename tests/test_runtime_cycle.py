@@ -208,6 +208,14 @@ class RuntimeCycleTests(unittest.TestCase):
 
 
 
+    def test_scanner_without_evidence_leaves_the_cycle_without_dispatch(self):
+        unscanned = replace(task("task-new", 1), reconnaissance_sha="", reconnaissance_base_sha="")
+        store = MemoryStore(LedgerSnapshot((unscanned,)))
+        result = scan_next_ready_task_once(store, lambda selected: None)
+        self.assertFalse(result.updated)
+        self.assertIsNone(result.task_id)
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.QUEUED)
+
     def test_unscanned_task_is_scanned_and_persisted_before_claim(self):
         unscanned = replace(task("task-new", 1), reconnaissance_sha="", reconnaissance_base_sha="")
         store = MemoryStore(LedgerSnapshot((unscanned,)))
