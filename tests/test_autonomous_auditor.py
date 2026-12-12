@@ -1,5 +1,7 @@
 import json
 import base64
+import threading
+import time
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -495,3 +497,136 @@ class TolerantReviewParsingTests(unittest.TestCase):
         })
         with self.assertRaises(ValueError):
             _parse_review(raw)
+
+
+class ParallelReviewBatchTests(unittest.TestCase):
+    """Diff batches and high-risk lanes may overlap; results stay ordered."""
+
+    @staticmethod
+    def _batches(count):
+        return [[{"filename": f"src/f{index}.py", "patch": "@@ -1 +1 @@\n-old\n+new"}]
+                for index in range(count)]
+
+    def _run(self, *, files, providers, bound, high_risk=False, review_for=None):
+        read_api = FakeAPI(login="merge-actor", files=files)
+        reviewer_api = FakeAPI()
+        clean = {"decision": "approve", "summary": "No defects", "findings": []}
+        state = {"now": 0, "peak": 0}
+        guard = threading.Lock()
+
+        def slow_review(prompt, provider):
+            with guard:
+                state["now"] += 1
+                state["peak"] = max(state["peak"], state["now"])
+            time.sleep(0.03)
+            with guard:
+                state["now"] -= 1
+            return review_for(prompt, provider) if review_for else ("review-model", clean)
+
+        with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+                   return_value=providers), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._model_review",
+                   side_effect=slow_review) as model, \
+             patch("openfooty_agents.coordinator.autonomous_auditor._prompt",
+                   side_effect=lambda pr, batch, head, ctx, review_scope:
+                       f"prompt-{review_scope['batch']}"):
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                max_parallel_reviews=bound,
+            )
+        return result, model, state, reviewer_api
+
+    def test_low_risk_batches_overlap_within_the_bound(self):
+        files = [{"filename": f"src/f{index}.py", "patch": "@@ -1 +1 @@\n-old\n+new"}
+                 for index in range(3)]
+        with patch("openfooty_agents.coordinator.autonomous_auditor._partition_review_files",
+                   return_value=self._batches(3)):
+            result, model, state, _ = self._run(
+                files=files, providers=("gemini",), bound=2,
+            )
+        self.assertEqual(model.call_count, 3)
+        self.assertEqual(state["peak"], 2)
+        self.assertEqual(result["status"], "submitted")
+
+    def test_findings_are_aggregated_in_batch_order(self):
+        files = [{"filename": f"src/f{index}.py", "patch": "@@ -1 +1 @@\n-old\n+new"}
+                 for index in range(3)]
+
+        def review_for(prompt, provider):
+            # Later batches answer first, so ordering must not come from timing.
+            time.sleep(0.03 * (3 - int(prompt.rsplit("-", 1)[1])))
+            return "review-model", {
+                "decision": "request_changes", "summary": "issues",
+                "findings": [{"severity": "low", "path": prompt, "line": 1, "detail": prompt}],
+            }
+
+        with patch("openfooty_agents.coordinator.autonomous_auditor._partition_review_files",
+                   return_value=self._batches(3)):
+            result, model, _, reviewer_api = self._run(
+                files=files, providers=("gemini",), bound=3, review_for=review_for,
+            )
+        self.assertEqual(model.call_count, 3)
+        self.assertEqual(result["finding_count"], 3)
+        self.assertEqual(result["decision"], "changes_requested")
+        body = reviewer_api.calls[0][2]["body"]
+        positions = [body.index(f"- [low] prompt-{index}:1") for index in (1, 2, 3)]
+        self.assertEqual(positions, sorted(positions), "findings must keep batch order")
+
+    def test_high_risk_lanes_overlap_within_the_bound(self):
+        files = [{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}]
+        result, model, state, _ = self._run(
+            files=files, providers=("cloudflare", "gemini"), bound=2,
+        )
+        self.assertEqual(model.call_count, 2)
+        self.assertEqual(state["peak"], 2)
+        self.assertEqual(result["providers"], ["cloudflare", "gemini"])
+
+    def test_high_risk_lanes_stay_serial_at_bound_one(self):
+        files = [{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}]
+        result, model, state, _ = self._run(
+            files=files, providers=("cloudflare", "gemini"), bound=1,
+        )
+        self.assertEqual(model.call_count, 2)
+        self.assertEqual(state["peak"], 1)
+        self.assertEqual(result["providers"], ["cloudflare", "gemini"])
+
+    def test_parallel_review_bound_is_validated(self):
+        read_api = FakeAPI(login="merge-actor")
+        reviewer_api = FakeAPI()
+        for bound in (0, 4, True, "2"):
+            with self.assertRaises(ValueError):
+                audit_and_submit_review(
+                    read_api, reviewer_api, "owner/repo", 7, policy(),
+                    expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                    max_parallel_reviews=bound,
+                )
+
+    def test_a_failing_batch_still_blocks_the_whole_review(self):
+        files = [{"filename": f"src/f{index}.py", "patch": "@@ -1 +1 @@\n-old\n+new"}
+                 for index in range(2)]
+        read_api = FakeAPI(login="merge-actor", files=files)
+        reviewer_api = FakeAPI()
+
+        def review(prompt, provider):
+            if prompt == "prompt-2":
+                raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
+            return "review-model", {"decision": "approve", "summary": "ok", "findings": []}
+
+        with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+                   return_value=("gemini",)), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._model_review",
+                   side_effect=review), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._partition_review_files",
+                   return_value=self._batches(2)), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._prompt",
+                   side_effect=lambda pr, batch, head, ctx, review_scope:
+                       f"prompt-{review_scope['batch']}"):
+            with self.assertRaises(ValueError) as raised:
+                audit_and_submit_review(
+                    read_api, reviewer_api, "owner/repo", 7, policy(),
+                    expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                    max_parallel_reviews=2,
+                )
+        self.assertTrue(str(raised.exception).startswith("auditor_model_unavailable_"))
+        self.assertEqual(reviewer_api.calls, [], "a partial review must never be submitted")

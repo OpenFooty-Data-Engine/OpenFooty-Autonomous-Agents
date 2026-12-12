@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import ast
 import base64
-from collections import deque
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 import json
@@ -25,6 +23,7 @@ import time
 from typing import Any, Mapping
 
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
+from openfooty_agents.coordinator.concurrency import map_bounded as _map_bounded
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS,
     RepositoryAccessProfile, safe_relative, resolve_scoped_path,
@@ -726,34 +725,18 @@ def _safe_runtime_configuration_reason(exc: RuntimeConfigurationError) -> str:
     return "unclassified_runtime_configuration_error"
 
 
-def _parallel_audit_bound() -> int:
-    """Read the owner's audit bound, defaulting to one when no policy is supplied."""
+def _policy_bound(key: str) -> int:
+    """Read an owner concurrency bound, defaulting to one without a policy."""
     raw = os.environ.get("OPENFOOTY_RUNTIME_POLICY_JSON", "").strip()
     if not raw:
         return 1
-    return load_runtime_policy(raw)["max_parallel_audits"]
-
-
-def _map_bounded(function, items, bound: int):
-    """Yield results in input order while keeping at most ``bound`` calls in flight."""
-    if bound <= 1:
-        for item in items:
-            yield function(item)
-        return
-    with ThreadPoolExecutor(max_workers=bound) as pool:
-        pending = deque()
-        for item in items:
-            pending.append(pool.submit(function, item))
-            if len(pending) >= bound:
-                yield pending.popleft().result()
-        while pending:
-            yield pending.popleft().result()
+    return load_runtime_policy(raw)[key]
 
 
 def _reconcile_review_candidate(
     task, *, allow_merge: bool, api, review_api, auditor_api,
     expected_auditor: str, publisher_logins: tuple[str, ...],
-    policy_path, ledger_token: str | None,
+    policy_path, ledger_token: str | None, max_parallel_reviews: int = 1,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Reconcile one awaiting-review task; return its decisions and a stop flag."""
     decisions: list[dict[str, Any]] = []
@@ -868,6 +851,7 @@ def _reconcile_review_candidate(
                 policy, expected_auditor_login=expected_auditor,
                 executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
                 publisher_logins=publisher_logins,
+                max_parallel_reviews=max_parallel_reviews,
             )
         else:
             audit_result = {"status": "auditor_credential_unavailable"}
@@ -988,6 +972,7 @@ def _run_guarded_merge_reconciliation(
     allow_merge: bool = True,
     governor: GitHubRequestGovernor | None = None,
     max_parallel_audits: int = 1,
+    max_parallel_reviews: int = 1,
 ) -> list[dict[str, Any]]:
     """Audit exact PR heads; merge only when explicitly enabled by the caller."""
     if (
@@ -996,6 +981,12 @@ def _run_guarded_merge_reconciliation(
         or not 1 <= max_parallel_audits <= 3
     ):
         raise ValueError("max_parallel_audits must be an integer between 1 and 3")
+    if (
+        isinstance(max_parallel_reviews, bool)
+        or not isinstance(max_parallel_reviews, int)
+        or not 1 <= max_parallel_reviews <= 3
+    ):
+        raise ValueError("max_parallel_reviews must be an integer between 1 and 3")
     if allow_merge and not target_token.strip():
         return [{"status": "skipped", "reason": "target_merge_credential_missing"}]
     if not review_token.strip() and publisher_api is None:
@@ -1103,7 +1094,7 @@ def _run_guarded_merge_reconciliation(
             task, allow_merge=allow_merge, api=api, review_api=review_api,
             auditor_api=auditor_api, expected_auditor=expected_auditor,
             publisher_logins=publisher_logins, policy_path=policy_path,
-            ledger_token=ledger_token,
+            ledger_token=ledger_token, max_parallel_reviews=max_parallel_reviews,
         )
 
     # Each independent review is a separate model call against a separate
@@ -1177,7 +1168,8 @@ def main(argv: list[str] | None = None) -> int:
                 secondary_review_token=secondary_publisher_token, publisher_api=publisher_api,
                 policy_path=Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
                 allow_merge=not review_only,
-                max_parallel_audits=_parallel_audit_bound(),
+                max_parallel_audits=_policy_bound("max_parallel_audits"),
+                max_parallel_reviews=_policy_bound("max_parallel_reviews"),
             )
             # A review-only run cannot execute repairs. Repair-side states are
             # the repair lane's business; failing on them turned every pending

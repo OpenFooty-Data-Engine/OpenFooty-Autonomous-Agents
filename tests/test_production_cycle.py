@@ -2738,3 +2738,14 @@ class AuditBoundPolicyTests(unittest.TestCase):
             payload["max_parallel_audits"] = bound
             with self.assertRaises(RuntimeConfigurationError):
                 load_runtime_policy(json.dumps(payload))
+
+    def test_review_bound_defaults_to_one_and_rejects_values_outside_the_allowlist(self):
+        self.assertEqual(load_runtime_policy(json.dumps(policy()))["max_parallel_reviews"], 1)
+        accepted = policy()
+        accepted["max_parallel_reviews"] = 3
+        self.assertEqual(load_runtime_policy(json.dumps(accepted))["max_parallel_reviews"], 3)
+        for bound in (0, 4, True, "2", None):
+            payload = policy()
+            payload["max_parallel_reviews"] = bound
+            with self.assertRaises(RuntimeConfigurationError):
+                load_runtime_policy(json.dumps(payload))
