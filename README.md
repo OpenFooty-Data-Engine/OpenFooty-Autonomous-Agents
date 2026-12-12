@@ -53,12 +53,14 @@ All agent changes must use small, reviewable pull requests. Agents may propose c
 ## Initial structure
 
 - `openfooty_agents/contracts/`: shared role and handoff policy.
-- `openfooty_agents/coordinator/`: task scheduling, reconnaissance gate and recovery.
+- `openfooty_agents/coordinator/`: task scheduling, reconnaissance gate, recovery, and health monitoring.
 - `openfooty_agents/recon/`: bounded read-only repository scanner.
-- `openfooty_agents/providers/`: model/provider adapters and routing.
+- `openfooty_agents/providers/`: model/provider adapters, routing, cooldowns, and cost reporting.
+- `openfooty_agents/policies/`: repository access and merge policy.
+- `openfooty_agents/execution/`: bounded patch execution and verification.
 - `openfooty_agents/integrations/`: thin clients for the two project repositories.
-- `openfooty_agents/monitoring/`: health, quota and progress reporting.
-- `workflows/`: reusable GitHub Actions workflows.
+- `openfooty_agents/recovery/`: lease and crash-recovery helpers.
+- `.github/workflows/`: GitHub Actions workflows.
 - `tests/`: isolated tests for shared agent infrastructure.
 - `docs/migration/`: source inventory, migration map and cutover checklist.
 
