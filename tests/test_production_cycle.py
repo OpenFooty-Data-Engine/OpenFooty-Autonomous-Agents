@@ -7,7 +7,7 @@ import unittest
 from openfooty_agents.coordinator.github_merge_runtime import PublisherGitHubAPI
 from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
-    require_sandbox_only_policy, _build_reconnaissance_context, _summarize_task_outcome,
+    execution_targets, _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
     _validate_sandbox_acceptance_patch,
     select_sandbox_settled_tasks, select_merge_reconciliation_candidates, load_review_queue_with_retry,
@@ -223,24 +223,46 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         )
         self.assertFalse(sandbox["owner_signoff_required"])
         self.assertEqual(sandbox["owner_logins"], [])
+        self.assertEqual(
+            parsed["execution_targets"],
+            ["OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"],
+        )
+        self.assertEqual(sandbox["allowed_paths"], ["tests/test_agent_sandbox.py"])
 
-    def test_production_execution_policy_is_hard_restricted_to_sandbox(self):
+    def test_execution_targets_are_owner_controlled_and_bounded(self):
         raw = Path("config/runtime_policy.json").read_text(encoding="utf-8")
-        parsed = require_sandbox_only_policy(load_runtime_policy(raw))
         sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
-        self.assertEqual(set(parsed["repositories"]), {sandbox})
+        self.assertEqual(execution_targets(load_runtime_policy(raw)), (sandbox,))
 
         expanded = json.loads(raw)
         expanded["repositories"][REPOSITORY] = policy()["repositories"][REPOSITORY]
+        expanded["execution_targets"] = [REPOSITORY]
+        self.assertEqual(
+            execution_targets(load_runtime_policy(json.dumps(expanded))), (REPOSITORY,),
+        )
+
+        missing = json.loads(raw)
+        missing["execution_targets"] = ["OpenFooty-Data-Engine/not-configured"]
         with self.assertRaises(RuntimeConfigurationError):
-            require_sandbox_only_policy(load_runtime_policy(json.dumps(expanded)))
+            load_runtime_policy(json.dumps(missing))
+
+        multi = json.loads(raw)
+        multi["repositories"][REPOSITORY] = policy()["repositories"][REPOSITORY]
+        multi.pop("execution_targets")
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(multi))
 
         control_plane = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
-        expanded = json.loads(raw)
-        expanded["repositories"][control_plane] = policy()["repositories"][REPOSITORY]
+        review_only = json.loads(raw)
+        review_only["repositories"][control_plane] = policy()["repositories"][REPOSITORY]
+        review_only["execution_targets"] = [control_plane]
         with self.assertRaises(RuntimeConfigurationError):
-            require_sandbox_only_policy(load_runtime_policy(json.dumps(expanded)))
+            load_runtime_policy(json.dumps(review_only))
 
+        bad_paths = policy()
+        bad_paths["repositories"][REPOSITORY]["allowed_paths"] = ["../escape.py"]
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(bad_paths))
 
     def test_rejects_unapproved_repository_and_missing_auditor(self):
         invalid_repo = policy()

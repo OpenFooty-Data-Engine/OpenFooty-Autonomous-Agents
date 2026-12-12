@@ -20,12 +20,12 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
-from typing import Any
+from typing import Any, Mapping
 
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.policies.access_policy import (
-    APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
-    resolve_scoped_path,
+    APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS,
+    RepositoryAccessProfile, safe_relative, resolve_scoped_path,
 )
 from openfooty_agents.coordinator.github_checks import is_control_plane_reconciliation_check
 from openfooty_agents.coordinator.review import (
@@ -34,7 +34,8 @@ from openfooty_agents.coordinator.review import (
 )
 from openfooty_agents.coordinator.runtime import run_cycle
 from openfooty_agents.coordinator.runtime_policy import (
-    RuntimeConfigurationError, load_runtime_policy, require_sandbox_only_policy,
+    RuntimeConfigurationError, _load_operator_policy, execution_targets,
+    load_runtime_policy,
 )
 from openfooty_agents.coordinator.ledger import mutate_snapshot, recover_expired_claims
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, select_ready_tasks
@@ -1086,11 +1087,11 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"ok": False, "error": "ledger_read_and_runtime_policy_required"}))
             return 2
         try:
-            policy = require_sandbox_only_policy(load_runtime_policy(policy_raw))
+            policy = load_runtime_policy(policy_raw)
             store = GitHubContentsLedgerStore(token=ledger_token)
             evidence_reader = GitHubCompletionEvidenceReader(read_token)
             result = reconcile_review_once(
-                store, evidence_reader, repositories=(SANDBOX_PROFILE.repository,),
+                store, evidence_reader, repositories=execution_targets(policy),
             )
             print(json.dumps({
                 "ok": True, "mode": "sandbox_review_reconciliation_only",
@@ -1106,6 +1107,7 @@ def main(argv: list[str] | None = None) -> int:
     if arguments == ["--check-queued"]:
         token = os.environ.get("GITHUB_TOKEN", "")
         try:
+            targets = set(execution_targets(_load_operator_policy()))
             store = GitHubContentsLedgerStore(token=token)
             version = store.load()
             snapshot = recover_expired_claims(
@@ -1115,12 +1117,12 @@ def main(argv: list[str] | None = None) -> int:
                 task.task_id for task in snapshot.tasks
                 if task.status is TaskStatus.COMPLETED
             }
-            sandbox_tasks = tuple(
+            executable_tasks = tuple(
                 task for task in snapshot.tasks
-                if task.repository == SANDBOX_PROFILE.repository
+                if task.repository in targets
             )
             ready = select_ready_tasks(
-                sandbox_tasks, completed_ids=completed, max_concurrent=1,
+                executable_tasks, completed_ids=completed, max_concurrent=1,
             )
             needs_executor = bool(ready)
             count = len(ready)
@@ -1141,6 +1143,7 @@ def main(argv: list[str] | None = None) -> int:
     if arguments == ["--check-repairs-queued"]:
         token = os.environ.get("GITHUB_TOKEN", "")
         try:
+            targets = set(execution_targets(_load_operator_policy()))
             store = GitHubContentsLedgerStore(token=token)
             version = store.load()
             snapshot = recover_expired_claims(version.snapshot, datetime.now(timezone.utc))
@@ -1151,7 +1154,7 @@ def main(argv: list[str] | None = None) -> int:
             repair_tasks = tuple(
                 task for task in snapshot.tasks
                 if task.repair_of is not None
-                and task.repository == SANDBOX_PROFILE.repository
+                and task.repository in targets
             )
             ready = select_ready_tasks(
                 repair_tasks, completed_ids=completed, max_concurrent=1,
@@ -1209,7 +1212,7 @@ def main(argv: list[str] | None = None) -> int:
         # The publisher identity must be known before audit exclusions are
         # computed. Never let a merge token stand in for the executor identity.
         _configure_publisher_identity(publisher_token, secondary_publisher_token)
-        runtime_policy = require_sandbox_only_policy(load_runtime_policy(policy_raw))
+        runtime_policy = load_runtime_policy(policy_raw)
         store = GitHubContentsLedgerStore(token=github_token)
         evidence_reader = GitHubCompletionEvidenceReader(read_token)
         reconnaissance_reports: dict[str, Any] = {}
@@ -1233,7 +1236,7 @@ def main(argv: list[str] | None = None) -> int:
                 lease_seconds=1800, heartbeat_interval_seconds=300,
                 repair_only=review_repairs_only,
                 review_repositories=tuple(sorted(runtime_policy["repositories"])),
-                execution_repositories=(SANDBOX_PROFILE.repository,),
+                execution_repositories=execution_targets(runtime_policy),
             )
             # Repair-only cycles must not intake, audit, or merge unrelated PRs.
             # Normal merge reconciliation remains in the standard coordinator cycle.

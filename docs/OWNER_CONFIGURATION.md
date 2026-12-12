@@ -50,7 +50,7 @@ The bot is the PR author; `jacksonader003-ship-it` remains the independent revie
 
 Configure these in **Settings → Secrets and variables → Actions → Variables** only after reviewing the scope:
 
-- `OPENFOOTY_RUNTIME_POLICY_JSON`: JSON copied from the reviewed runtime policy, with only explicitly approved target repositories.
+- `OPENFOOTY_RUNTIME_POLICY_JSON`: JSON copied from the reviewed runtime policy, with only explicitly approved target repositories. `execution_targets` names the repositories that may run tasks; a policy that lists more than one repository must name them. Each target may set `allowed_paths` to the exact files it may change.
 - `OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED`: keep unset or `false`; set to `true` only after the complete live acceptance evidence has been reviewed and the owner deliberately approves activation.
 - `GEMINI_ZERO_COST_CONFIRMED`, `CLOUDFLARE_ZERO_COST_CONFIRMED`, `NVIDIA_ZERO_COST_CONFIRMED`, `OPENROUTER_ZERO_COST_CONFIRMED`, `RUNCRATE_ZERO_COST_CONFIRMED`, `AI_SDK_ZERO_COST_CONFIRMED`, and `NVIDIA_FREE_DATA_POLICY_CONFIRMED`: set to `true` only after independently verifying that the exact account/model cannot incur paid charges and that the provider's free data policy is acceptable.
 - `OPENROUTER_FREE_MODELS`, `RUNCRATE_FREE_MODELS`, and `AI_SDK_FREE_MODELS`: comma-separated exact free model IDs. A gateway stays disabled while its list is empty or the selected model is not in it.
@@ -58,7 +58,7 @@ Configure these in **Settings → Secrets and variables → Actions → Variable
 - `CLOUDFLARE_MODEL`: exact tested Cloudflare model.
 - `NVIDIA_MODEL`: exact NVIDIA model to smoke-test; keep unset until endpoint access is confirmed.
 
-The runtime policy example sets `auditor_logins` and `owner_logins` to `jacksonader003-ship-it`, and requires owner sign-off for every target task. It lists only `OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox`, which is the sole approved target for the controlled pilot. The runtime rejects other targets. The sandbox repository must be created before live acceptance; do not add either paused football repository.
+The runtime policy example sets `auditor_logins` to `CyGhJa002` and lists only `OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox`. `execution_targets` selects the sandbox, and `allowed_paths` restricts it to `tests/test_agent_sandbox.py`. To add a second project, add its reviewed repository block and name it in `execution_targets`; the dispatcher, queue precheck, and review reconciliation all follow that list. A multi-repository policy that omits `execution_targets` is rejected, and review-only repositories can never be execution targets. Adding a target also requires widening `TARGET_REPOSITORY_READ_TOKEN` and `TARGET_REPOSITORY_PUBLISHER_TOKEN` to that repository; the runtime cannot use access the credentials do not have.
 
 ## Provider status at the time of this guide
 

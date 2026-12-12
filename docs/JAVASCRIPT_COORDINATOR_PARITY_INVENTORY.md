@@ -15,7 +15,7 @@
 
 | Responsibility | Current Python implementation | Required JavaScript/Worker equivalent | Parity evidence required |
 |---|---|---|---|
-| Runtime configuration | `production_cycle.load_runtime_policy`, `require_sandbox_only_policy` | Strict JSON schema validator with exactly one repository key | Reject missing/unknown keys, empty identities, extra repositories, malformed checks/commands, invalid timeout and owner-signoff settings |
+| Runtime configuration | `production_cycle.load_runtime_policy`, `execution_targets` | Strict JSON schema validator with exactly one repository key | Reject missing/unknown keys, empty identities, extra repositories, malformed checks/commands, invalid timeout and owner-signoff settings |
 | Role/action policy | `contracts/role_contract.py` | Immutable server-owned action table; never model-selected | Auditor cannot dispatch or publish; engineering cannot approve or merge; repository remains sandbox-only |
 | Task schema and scheduling | `coordinator/scheduler.py` | Pure deterministic task validator and selector | Preserve status transitions, priority ordering, dependency checks, path conflicts, retry budget and task splitting |
 | Durable task ledger | `coordinator/ledger.py`, `integrations/github_ledger.py` | GitHub Contents adapter with blob-SHA CAS; Workflow state only stores orchestration cursor | Concurrent writers, 409 conflict, retry budget, schema validation, lost response, stale version, and idempotent re-read |
