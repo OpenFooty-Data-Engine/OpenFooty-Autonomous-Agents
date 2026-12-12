@@ -246,6 +246,12 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         with self.assertRaises(RuntimeConfigurationError):
             load_runtime_policy(json.dumps(missing))
 
+        unapproved = json.loads(raw)
+        unapproved["repositories"]["attacker/example"] = policy()["repositories"][REPOSITORY]
+        unapproved["execution_targets"] = ["attacker/example"]
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(unapproved))
+
         multi = json.loads(raw)
         multi["repositories"][REPOSITORY] = policy()["repositories"][REPOSITORY]
         multi.pop("execution_targets")

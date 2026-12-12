@@ -113,6 +113,8 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
         raise RuntimeConfigurationError("Execution targets must be a unique non-empty list")
     if set(targets) - set(repositories):
         raise RuntimeConfigurationError("Execution targets need a reviewed repository policy")
+    if set(targets) - ALLOWED_REPOSITORIES:
+        raise RuntimeConfigurationError("Execution targets must be approved repositories")
     if set(targets) & REVIEW_ONLY_REPOSITORIES:
         raise RuntimeConfigurationError("Review-only repositories cannot be execution targets")
     payload["execution_targets"] = list(targets)
