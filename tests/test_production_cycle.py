@@ -2024,6 +2024,56 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(store.snapshot.tasks, ())
 
 
+    def test_external_pr_review_intake_updates_branch_whose_head_predates_the_base_tip(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+
+        head, base = "d" * 40, "c" * 40
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot(())
+                self.saves = 0
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.saves += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha="new-ledger-blob")
+
+        class API:
+            def __init__(self):
+                self.requests = []
+            def pages(self, path):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=open&per_page=100"):
+                    return [{"number": 155}]
+                return []
+            def get(self, path):
+                if path.endswith("/pulls/155"):
+                    return {
+                        "state": "open", "draft": False, "merged": False,
+                        "mergeable": True, "mergeable_state": "behind",
+                        "base": {"ref": "main", "sha": base},
+                        "head": {"sha": head, "repo": {"full_name": "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"}},
+                    }
+                if path.endswith("/branches/main"):
+                    return {"commit": {"sha": base}}
+                raise AssertionError(f"Unexpected API path: {path}")
+            def request(self, method, url, payload):
+                self.requests.append((method, url, payload))
+                return ({}, {})
+
+        store, api = Store(), API()
+        result = _register_external_review_candidates(store, api, Path("config/merge_policy.json"))
+        self.assertEqual(result[0]["status"], "base_update_requested")
+        self.assertEqual(api.requests[0][0], "PUT")
+        self.assertTrue(api.requests[0][1].endswith("/pulls/155/update-branch"))
+        self.assertEqual(api.requests[0][2], {"expected_head_sha": head})
+        self.assertEqual(store.saves, 0)
+        self.assertEqual(store.snapshot.tasks, ())
+
     def test_sandbox_acceptance_contract_rejects_generic_noop_assertion_and_accepts_json_round_trip(self):
         from types import SimpleNamespace
 
