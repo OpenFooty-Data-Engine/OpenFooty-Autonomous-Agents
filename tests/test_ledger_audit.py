@@ -86,3 +86,21 @@ class AuditTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NewFailureCauseTests(unittest.TestCase):
+    """A failure with no category hides the reason it happened."""
+
+    def test_closed_repair_target_is_classified(self):
+        from openfooty_agents.coordinator.ledger_audit import CLOSED_REPAIR, classify
+        self.assertEqual(
+            classify("Reviewed pull request is closed; a repair cannot be published"),
+            CLOSED_REPAIR,
+        )
+
+    def test_weakened_test_coverage_is_classified(self):
+        from openfooty_agents.coordinator.ledger_audit import WEAKENED_TESTS, classify
+        self.assertEqual(
+            classify("Patch weakens test coverage (tautological_assertion)"),
+            WEAKENED_TESTS,
+        )

@@ -17,6 +17,8 @@ ABANDONED_PR = "abandoned_pull_request"
 MODEL_CONTRACT = "model_output_contract"
 ISOLATED_TESTS = "isolated_test_failure"
 SANDBOX_ACCEPTANCE = "sandbox_acceptance_mismatch"
+CLOSED_REPAIR = "closed_repair_target"
+WEAKENED_TESTS = "weakened_test_coverage"
 INFRASTRUCTURE = "infrastructure_or_transient"
 UNCLASSIFIED = "unclassified"
 
@@ -24,6 +26,8 @@ UNCLASSIFIED = "unclassified"
 # swallowed by a broader one.
 _RULES: tuple[tuple[str, str], ...] = (
     ("Published pull request was closed without merge", ABANDONED_PR),
+    ("Reviewed pull request is closed; a repair cannot be published", CLOSED_REPAIR),
+    ("Patch weakens test coverage", WEAKENED_TESTS),
     ("Model proposal rejected by patch contract", MODEL_CONTRACT),
     ("Model proposal did not satisfy the strict patch contract", MODEL_CONTRACT),
     ("No configured provider returned a proposal", MODEL_CONTRACT),
