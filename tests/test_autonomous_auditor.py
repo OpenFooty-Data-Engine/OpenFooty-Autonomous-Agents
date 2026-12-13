@@ -145,6 +145,28 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
         self.assertEqual(reviewer_api.calls[0][2]["commit_id"], HEAD)
 
+    def test_submitted_review_states_what_was_checked(self):
+        # An approval with no body tells a human nothing about the evidence.
+        read_api = FakeAPI(login="merge-actor")
+        reviewer_api = FakeAPI()
+        review = {"decision": "approve", "summary": "No defects found", "findings": []}
+        with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+                   return_value=("cloudflare",)), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._model_review",
+                   return_value=("review-model", review)):
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                publisher_logins=("Cyber-Ghorst",),
+            )
+        body = reviewer_api.calls[0][2]["body"]
+        self.assertTrue(body.strip(), "the review body must not be empty")
+        self.assertIn(HEAD, body)
+        self.assertIn("Model passes:", body)
+        self.assertIn("cloudflare/review-model=approve", body)
+        self.assertEqual(result["body_bytes"], len(body.encode("utf-8")))
+        self.assertGreater(result["body_bytes"], 0)
+
 
     def test_model_receives_complete_current_file_context(self):
         read_api = FakeAPI(login="merge-actor")
