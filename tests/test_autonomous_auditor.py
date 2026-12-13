@@ -225,6 +225,65 @@ class AutonomousAuditorTests(unittest.TestCase):
 
     HIGH_RISK_FILES = [{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\\n-old\\n+new"}]
 
+    def test_high_risk_lane_fails_over_to_ready_third_provider_without_reusing_other_lane(self):
+        from openfooty_agents.coordinator.autonomous_auditor import _required_lane
+
+        clean = {"decision": "approve", "summary": "No defects", "findings": []}
+        transient = ProviderError("gemini", FailureKind.TRANSIENT, 503)
+        readiness = [
+            {"provider": "cloudflare", "configured": True},
+            {"provider": "gemini", "configured": True},
+            {"provider": "nvidia", "configured": True},
+            {"provider": "openrouter", "configured": False},
+        ]
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.qualification_pairs",
+            return_value=readiness,
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini", "nvidia", "openrouter"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[transient, ("nvidia-free-model", clean)],
+        ) as review:
+            provider, model, result = _required_lane(
+                "review exact diff", "gemini",
+                excluded_providers=("cloudflare",),
+            )
+
+        self.assertEqual((provider, model), ("nvidia", "nvidia-free-model"))
+        self.assertEqual(result["decision"], "approve")
+        self.assertEqual(
+            [call.args[1] for call in review.call_args_list],
+            ["gemini", "nvidia"],
+        )
+
+    def test_high_risk_lane_does_not_fail_over_to_other_mandatory_lane(self):
+        from openfooty_agents.coordinator.autonomous_auditor import _required_lane
+
+        transient = ProviderError("gemini", FailureKind.TRANSIENT, 503)
+        readiness = [
+            {"provider": "cloudflare", "configured": True},
+            {"provider": "gemini", "configured": True},
+        ]
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.qualification_pairs",
+            return_value=readiness,
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=transient,
+        ) as review:
+            with self.assertRaisesRegex(ValueError, "auditor_provider_unavailable"):
+                _required_lane(
+                    "review exact diff", "gemini",
+                    excluded_providers=("cloudflare",),
+                )
+        self.assertEqual(review.call_count, 1)
+        self.assertEqual(review.call_args.args[1], "gemini")
+
     def _degraded_review(self, reviewer_api, read_api):
         clean = {"decision": "approve", "summary": "No defects", "findings": []}
         with patch(
