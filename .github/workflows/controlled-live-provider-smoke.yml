@@ -25,6 +25,7 @@ on:
         type: string
       mode:
         description: Ping, reviewer schema, or a bounded engineering/correction patch check
+          (engineering and correction apply the patch to a synthetic fixture and run its tests)
         required: false
         type: choice
         default: ping
@@ -207,6 +208,68 @@ jobs:
               ProviderError, generate, load_provider_config,
           )
 
+          def score_patch(patch):
+              """Apply the patch to a synthetic fixture and run its trusted tests.
+
+              A diff that parses but does not apply, or applies without fixing the
+              planted defect, is not a working engineering output. The fixture is
+              built fresh in a temporary directory; nothing touches the repository.
+              """
+              import pathlib
+              import subprocess
+              import tempfile
+
+              fixture_tests = (
+                  "import unittest\n"
+                  "from sample.ratio import ratio\n\n"
+                  "class RatioTests(unittest.TestCase):\n"
+                  "    def test_divides(self):\n"
+                  "        self.assertEqual(ratio(6, 3), 2)\n\n"
+                  "    def test_zero_count_returns_none(self):\n"
+                  "        self.assertIsNone(ratio(1, 0))\n"
+              )
+              with tempfile.TemporaryDirectory() as tmp:
+                  root = pathlib.Path(tmp)
+                  (root / "sample").mkdir()
+                  (root / "tests").mkdir()
+                  (root / TARGET).write_text(CURRENT, encoding="utf-8")
+                  (root / "sample" / "__init__.py").write_text("", encoding="utf-8")
+                  (root / "tests" / "test_ratio.py").write_text(fixture_tests, encoding="utf-8")
+                  git = ["git", "-C", tmp]
+                  subprocess.run(git + ["init", "-q"], check=True, capture_output=True)
+                  subprocess.run(git + ["add", "-A"], check=True, capture_output=True)
+                  subprocess.run(
+                      git + ["-c", "user.email=smoke@invalid", "-c", "user.name=smoke",
+                             "commit", "-qm", "fixture"],
+                      check=True, capture_output=True,
+                  )
+                  before = subprocess.run(
+                      ["python", "-m", "unittest", "discover", "-s", "tests", "-q"],
+                      cwd=tmp, capture_output=True,
+                  )
+                  (root / "proposal.diff").write_text(patch, encoding="utf-8")
+                  applies = (
+                      subprocess.run(git + ["apply", "--check", "proposal.diff"],
+                                     capture_output=True).returncode == 0
+                      and subprocess.run(git + ["apply", "proposal.diff"],
+                                         capture_output=True).returncode == 0
+                  )
+                  after = None
+                  if applies:
+                      after = subprocess.run(
+                          ["python", "-m", "unittest", "discover", "-s", "tests", "-q"],
+                          cwd=tmp, capture_output=True,
+                      )
+              return {
+                  "fixture_fails_before_patch": before.returncode != 0,
+                  "patch_applies": applies,
+                  "tests_pass_after_patch": bool(after is not None and after.returncode == 0),
+                  "qualified": bool(
+                      before.returncode != 0 and applies
+                      and after is not None and after.returncode == 0
+                  ),
+              }
+
           PATCH_SCHEMA = {
               "type": "OBJECT",
               "properties": {
@@ -284,13 +347,20 @@ jobs:
                   "provider_error_body_logged": False, "credentials_logged": False,
               }, sort_keys=True))
               raise
+          scored = score_patch(proposal.patch)
           print(json.dumps({
-              "status": "success", "mode": os.environ["LIVE_MODE"],
+              "status": "success" if scored["qualified"] else "unqualified",
+              "mode": os.environ["LIVE_MODE"],
               "provider": response.provider, "model": response.model,
               "patch_bytes": len(proposal.patch.encode("utf-8")),
               "tests_proposed": len(proposal.tests),
               "targets_the_fixture": TARGET in proposal.patch,
+              **scored,
               "response_content_logged": False, "fallback_used": False,
               "repository_write_performed": False,
           }, sort_keys=True))
+          # A model whose patch does not apply or does not fix the planted defect
+          # is not qualified for engineering, whatever the reply looked like.
+          if not scored["qualified"]:
+              raise SystemExit(1)
           PY

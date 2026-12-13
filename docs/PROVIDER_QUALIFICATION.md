@@ -40,6 +40,19 @@ response. These runs send the real schema and validate with the production parse
 | `@cf/zai-org/glm-4.7-flash` | engineering patch | 3/3 | runs 49086507635, 49086541028, 49086558989 |
 | `@cf/google/gemma-4-26b-a4b-it` | correction patch | 2/3 | runs 49085365920, 49085395648, 49085334955 |
 
+Those engineering and correction rows count parsed proposals, not working patches.
+The smoke step now builds the fixture in a temporary directory, proves the trusted
+test fails before the patch, applies the diff, and runs the test again. A model
+counts as qualified only when all three hold: the fixture failed beforehand, the
+patch applied, and the test passed afterwards. A reply that parses but does not
+apply is now reported as `unqualified` and fails the job, so the pass rate means
+finished patches rather than well-formed text.
+
+The fixture is deliberately small: one planted defect in `sample/ratio.py`, two
+trusted tests, `git apply` for applicability. That is enough to separate "wrote a
+working diff" from "wrote something that looks like one". It does not measure
+multi-round behaviour; the offline lifecycle test covers that flow.
+
 ### The prompt was the bottleneck, not the model
 
 The first pass sent a short prompt and every Cloudflare model failed: Gemma 1/3 on
