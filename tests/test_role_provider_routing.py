@@ -34,6 +34,7 @@ class RoleProviderRoutingTests(unittest.TestCase):
             Role.E2E_READINESS: ("gemini", "cloudflare"),
             Role.DATA_VALIDATION: ("cloudflare", "gemini"),
             Role.RESEARCH_DOCS: ("gemini", "cloudflare"),
+            Role.DATA_COMPLETION: ("gemini", "cloudflare"),
         }
         for role, first_choices in expected.items():
             providers = providers_for_role(role)

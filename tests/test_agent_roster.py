@@ -14,8 +14,8 @@ class AgentRosterConfigTests(unittest.TestCase):
 
     def test_every_role_has_primary_and_fallback(self):
         agents = self.data["agents"]
-        self.assertEqual(len(agents), 9)
-        self.assertEqual(len({agent["id"] for agent in agents}), 9)
+        self.assertEqual(len(agents), 10)
+        self.assertEqual(len({agent["id"] for agent in agents}), 10)
         for agent in agents:
             self.assertTrue(agent["primary"]["provider"])
             self.assertTrue(agent["primary"]["model_family"])
@@ -82,6 +82,15 @@ class AgentRosterConfigTests(unittest.TestCase):
         self.assertIn("@cf/zai-org/glm-4.7-flash", model_ids)
         self.assertIn("@cf/google/gemma-4-26b-a4b-it", model_ids)
         self.assertEqual(cloudflare["free_allowance"]["neurons_per_day"], 10000)
+
+    def test_data_completion_investigates_with_gemini_and_cannot_write_canonical_data(self):
+        agents = {agent["id"]: agent for agent in self.data["agents"]}
+        agent = agents["data_completion"]
+        self.assertEqual(agent["primary"]["provider"], "gemini")
+        self.assertEqual(agent["primary"]["model_id"], "gemini-3.8-flash")
+        self.assertEqual(agent["risk_class"], "data_completion")
+        self.assertIn("no_canonical_write_or_promotion", agent["write_access"])
+        self.assertNotIn("propose_patch", " ".join(agent["responsibilities"]))
 
     def test_gemini_roles_do_not_advertise_nvidia_model_families(self):
         agents = {agent["id"]: agent for agent in self.data["agents"]}

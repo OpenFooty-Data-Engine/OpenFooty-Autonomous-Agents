@@ -11,6 +11,9 @@ pricing-page free-tier label is not proof of account entitlement.
 - Complex reasoning: strongest eligible reasoning-capable model first.
 - Research: strong text model first.
 - Classification: lightweight Flash-Lite first.
+- Completion investigation: grounded Flash models first (`gemini-3.8-flash`),
+  then `gemini-3.6-flash`, then Gemma. Gemma is excluded when grounding is
+  required because it does not support the Google Search tool.
 - Live audio: Gemini Live models only. Live model IDs must never be sent to
   the standard `generateContent` endpoint.
 
@@ -51,6 +54,13 @@ Production Live review calls use the shared GitHub-backed Gemini quota ledger.
 Transient failures receive short per-model cooldowns; a 429 without a usable
 retry-after is conservatively cooled until the Pacific daily reset. Previously
 persisted cooldowns are not bypassed by the fallback.
+
+For AI data completion, Live is an operator-only, on-demand comparison route
+(`python -m openfooty_agents.execution.completion_live_cli item.json`). The
+scheduled batch always uses `completion_investigation` with `generateContent`
+and Google Search grounding. Live is never added to the roster's scheduled
+route or dispatched by the coordinator. See
+[`COMPLETION_SPECIALIST.md`](COMPLETION_SPECIALIST.md).
 
 
 ## Quota handling

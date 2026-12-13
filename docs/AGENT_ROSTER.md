@@ -16,6 +16,7 @@ upgrades are prohibited.
 | End-to-End Readiness | NVIDIA NIM (Nemotron family) | Google Gemini Flash | Trace fixture collection through prediction, storage, final result and learning |
 | Data Collection and Validation | Cloudflare Workers AI (Gemma 4 26B or GLM-4.7 Flash) | Google Gemini Flash, NVIDIA Nemotron | Validate payloads, provenance, duplicates, missingness and entity mapping |
 | Research and Documentation | Google Gemini Flash | Cloudflare Workers AI (GLM-4.7 Flash or Gemma 4 26B), NVIDIA Nemotron | Research technical options and produce sourced notes |
+| Data Completion Investigation | Google Gemini 3.8 Flash (`gemini-3.8-flash`) | Cloudflare Workers AI Gemma 4 26B (`@cf/google/gemma-4-26b-a4b-it`), Google Gemini 3.6 Flash | Find incomplete football records, investigate cited public evidence, and emit validated completion candidates without writing canonical data |
 
 ## Cloudflare Workers AI free models
 
@@ -31,6 +32,7 @@ than the seat was given.
 |---|---|---|
 | Coordinator, engineering, engineering2, testing recovery | `gemini-3.8-flash` | `@cf/zai-org/glm-4.7-flash` (coding and tool use) |
 | Evidence review, auditor, e2e readiness, data validation, research and docs | `gemini-3.8-flash` | `@cf/google/gemma-4-26b-a4b-it` (reasoning and review) |
+| Data completion investigation | `gemini-3.8-flash` | `@cf/google/gemma-4-26b-a4b-it` (reasoning and review) |
 
 The runtime resolves each model in this order: `secrets.<NAME>_MODEL`, then
 `vars.<NAME>_MODEL`, then the documented default. The auditor lane reads
@@ -68,18 +70,20 @@ required.
   weights without owner approval.
 - Data validation preserves provider independence and never imputes missing
   observations.
+- Data completion investigation writes evidence-linked candidates only. It
+  cannot write canonical data, publish a patch, approve, or merge.
 
 ## Enforced runtime role map
 
-All seven roster seats plus the separate auditor identity now map to explicit `Role`
+All roster seats plus the separate auditor identity map to explicit `Role`
 values in `openfooty_agents.contracts.role_contract`. The capability matrix is
 fail-closed: the coordinator can dispatch but cannot publish, approve, or
 merge; engineering can propose and publish scoped changes but cannot approve
 or merge; evidence review prepares decision packets without approval authority;
 only the auditor role can approve, and no agent role can merge or change the
-control plane. Testing/recovery, E2E readiness, data validation, and
-research/documentation each have explicit bounded capabilities and provider
-preference orders.
+control plane. Testing/recovery, E2E readiness, data validation, data
+completion, and research/documentation each have explicit bounded capabilities
+and provider preference orders.
 
 These capability checks are policy primitives. They do not yet provision
 separate operating-system identities, GitHub credentials, or isolated

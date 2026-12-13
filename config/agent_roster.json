@@ -262,6 +262,35 @@
       ],
       "risk_class": "research",
       "write_access": "documentation_paths_only_unless_reassigned"
+    },
+    {
+      "id": "data_completion",
+      "name": "Data Completion Investigation",
+      "responsibilities": [
+        "read the field-level completion queue",
+        "investigate publicly accessible evidence with Google Search grounding",
+        "return one strict JSON evidence envelope per queue item",
+        "write validation reports and decision packets only"
+      ],
+      "primary": {
+        "provider": "gemini",
+        "model_family": "Gemini Flash",
+        "model_id": "gemini-3.8-flash"
+      },
+      "fallbacks": [
+        {
+          "provider": "cloudflare",
+          "model_family": "Gemma 4 (Workers AI free)",
+          "model_id": "@cf/google/gemma-4-26b-a4b-it"
+        },
+        {
+          "provider": "gemini",
+          "model_family": "Gemini Flash",
+          "model_id": "gemini-3.6-flash"
+        }
+      ],
+      "risk_class": "data_completion",
+      "write_access": "no_canonical_write_or_promotion_evidence_and_validation_reports_only"
     }
   ],
   "providers": {

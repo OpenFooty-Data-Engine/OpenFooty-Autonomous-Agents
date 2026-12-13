@@ -17,7 +17,9 @@ import tempfile
 import time
 from typing import Any
 
-from openfooty_agents.contracts.role_contract import REVIEW_ONLY_REPOSITORIES, is_allowed_repository
+from openfooty_agents.contracts.role_contract import (
+    REVIEW_ONLY_REPOSITORIES, Role, is_allowed_repository,
+)
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
     resolve_scoped_path,
@@ -369,6 +371,14 @@ class ProductionExecutor:
 
     def __call__(self, task) -> ExecutionOutcome:
         try:
+            if str(getattr(task, "role", "")) == Role.DATA_COMPLETION.value:
+                # This executor only produces patch PRs. Completion candidates
+                # are written by the scheduled investigation workflow, which
+                # holds no publisher token and never mutates canonical data.
+                return ExecutionOutcome(
+                    False, FailureKind.PERMISSION,
+                    "Data-completion tasks run in the scheduled investigation workflow",
+                )
             if not self.publisher_token.strip():
                 return ExecutionOutcome(
                     False, FailureKind.CONFIGURATION,

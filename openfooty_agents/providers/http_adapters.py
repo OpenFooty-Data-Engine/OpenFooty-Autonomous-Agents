@@ -366,11 +366,14 @@ def generate(
     max_tokens: int = 2048,
     response_mime_type: str | None = None,
     response_schema: dict | None = None,
+    grounding: bool = False,
 ) -> ModelResponse:
     """Generate one response; no hidden retries and no fallback around refusals."""
     name = provider.strip().lower()
     if name in DISABLED_PROVIDERS:
         raise ProviderError(name, FailureKind.CONFIGURATION)
+    if grounding and name != "gemini":
+        raise ValueError("Grounding requires the Gemini generateContent route")
     selected = config or load_provider_config(name)
     confirmation_name = ZERO_COST_CONFIRMATION_ENV.get(name)
     data_policy_name = DATA_POLICY_CONFIRMATION_ENV.get(name)
@@ -414,6 +417,8 @@ def generate(
         response_mime_type != "application/json" or not isinstance(response_schema, dict)
     ):
         raise ValueError("A JSON response schema requires application/json response mode")
+    if name == "gemini" and "-live" in selected.model:
+        raise ProviderError(name, FailureKind.CONFIGURATION)
     if isinstance(timeout_seconds, bool) or timeout_seconds < 1 or isinstance(max_tokens, bool) or max_tokens < 1:
         raise ValueError("Timeout and token limit must be positive integers")
 
@@ -425,6 +430,11 @@ def generate(
         if response_schema is not None:
             generation_config["responseSchema"] = response_schema
         payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": generation_config}
+        if grounding:
+            # Gemini generateContent Google Search grounding. Omitted entirely
+            # when the caller did not opt in, so a plain request never silently
+            # acquires a tool block.
+            payload["tools"] = [{"google_search": {}}]
         headers = {"x-goog-api-key": selected.api_key}
     elif name == "cloudflare":
         url = (
@@ -551,6 +561,7 @@ def generate_with_fallback(
     response_schema: dict | None = None,
     cooldown_ledger=None,
     model_overrides: Mapping[str, str] | None = None,
+    grounding: bool = False,
 ) -> ModelResponse:
     """Try configured providers with bounded, Retry-After-aware backoff.
 
@@ -566,6 +577,12 @@ def generate_with_fallback(
     ))
     if not ordered:
         raise ProviderError("none", FailureKind.CONFIGURATION)
+    if grounding:
+        # Grounding is a Gemini generateContent tool. Never fall through to a
+        # provider that would silently drop the tool and return ungrounded text.
+        ordered = tuple(name for name in ordered if name == "gemini")
+        if not ordered:
+            raise ValueError("Grounding requires the Gemini generateContent route")
     if cooldown_ledger is not None:
         available = tuple(
             name for name in ordered
@@ -594,6 +611,7 @@ def generate_with_fallback(
                     response_mime_type=response_mime_type,
                     response_schema=response_schema,
                     preferred_model=(model_overrides or {}).get("gemini"),
+                    grounding=grounding,
                 )
             else:
                 pinned = (model_overrides or {}).get(current)
@@ -611,6 +629,7 @@ def generate_with_fallback(
                     response_schema=(
                         response_schema if current in ("gemini", "cloudflare", "openrouter") else None
                     ),
+                    grounding=grounding,
                 )
             _record_usage(current, "success")
             if cooldown_ledger is not None:

@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from threading import Event, Lock, Thread
 from typing import Callable
 
+from openfooty_agents.contracts.role_contract import Role
 from openfooty_agents.recovery.repair_planner import RepairRequest, enqueue_repair_task
 from openfooty_agents.coordinator.completion import (
     CompletionEvidence,
@@ -45,6 +46,8 @@ class ExecutionOutcome:
     repair_request: RepairRequest | None = None
     awaiting_review: bool = False
     checkpoint: str = ""
+    artifact_kind: str = ""
+    artifact_sha256: str = ""
 
 
 @dataclass(frozen=True)
@@ -56,6 +59,20 @@ class DispatchResult:
 
 
 Executor = Callable[[Task], ExecutionOutcome]
+
+
+def _valid_completion_artifact(outcome: ExecutionOutcome) -> bool:
+    """A data-completion task completes on a content-addressed artifact, not a PR."""
+    if outcome.completion is not None:
+        return False
+    if outcome.artifact_kind != "completion_candidates":
+        return False
+    digest = outcome.artifact_sha256
+    return (
+        isinstance(digest, str)
+        and len(digest) == 64
+        and all(character in "0123456789abcdef" for character in digest)
+    )
 
 
 # Only fixed, coordinator-authored diagnostics may be persisted. Arbitrary
@@ -92,6 +109,11 @@ _SAFE_EXECUTOR_DIAGNOSTICS = frozenset({
     "Target repository checkout failed; operator diagnosis may be required",
     "PR publication failed; no task completion was recorded",
     "Reviewed pull request is closed; a repair cannot be published",
+    "Data-completion tasks run in the scheduled investigation workflow",
+    "Completion artifact failed verification",
+    "Completion queue artifact path is not configured",
+    "Completion investigation produced no content-addressed candidate artifact",
+    "Only the data_completion role may run completion investigation",
 })
 
 
@@ -336,6 +358,12 @@ def dispatch_once(
                     raise ValueError("Review-wait outcome cannot also claim success")
             except ValueError:
                 outcome = ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, "Review checkpoint failed validation")
+        elif outcome.success and str(getattr(claimed_task, "role", "")) == Role.DATA_COMPLETION.value:
+            if not _valid_completion_artifact(outcome):
+                outcome = ExecutionOutcome(
+                    False, FailureKind.INVALID_OUTPUT,
+                    "Completion artifact failed verification",
+                )
         elif outcome.success and completion_evidence_errors(outcome.completion):
             outcome = ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, "Completion evidence failed verification")
     except Exception as exc:  # noqa: BLE001 - convert safely; never persist exception text

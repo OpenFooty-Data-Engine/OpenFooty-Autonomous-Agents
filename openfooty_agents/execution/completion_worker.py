@@ -1,0 +1,428 @@
+"""Bounded, read-only completion investigation worker.
+
+The worker reads a field-level queue, asks a grounded model for one evidence
+envelope per item, re-validates the envelope locally, and writes candidates plus
+a run report as artifacts. It performs no git operation and holds no publisher
+credential; the deterministic engine workflow owns any data write.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterable, Mapping
+from urllib.parse import urlparse
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from openfooty_agents.providers.http_adapters import ProviderError
+from openfooty_agents.providers.investigation_budget import (
+    BudgetExhausted,
+    InvestigationBudget,
+    estimate_tokens,
+)
+
+WORKER_VERSION = "completion-worker-v1"
+
+_OFFSET = re.compile(
+    r"(?:UTC|GMT)\s*[+-]\s*\d{1,2}(?::?\d{2})?|[+-]\d{1,2}:?\d{2}\b",
+    re.IGNORECASE,
+)
+_DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ASCII_INTEGER = re.compile(r"^[0-9]+$")
+_RESULT_STATUSES = frozenset({
+    "completed", "final", "postponed", "cancelled", "abandoned",
+    "scheduled", "live", "unknown",
+})
+_FIXTURE_STATUSES = frozenset({
+    "scheduled", "live", "completed", "postponed", "cancelled", "abandoned", "unknown",
+})
+_SCORE_FIELDS = frozenset({
+    "home_score", "away_score", "half_time_home_score", "half_time_away_score",
+})
+
+DEFAULT_ALLOWED_HOSTS = frozenset({
+    "www.premierleague.com", "www.bundesliga.com", "www.laliga.com",
+    "www.legaseriea.it", "www.ligue1.fr", "www.uefa.com", "www.dfb.de",
+    "datencenter.dfb.de", "www.eredivisie.nl", "www.ligaportugal.pt",
+    "www.espn.com", "www.openligadb.de", "api.openligadb.de",
+    "www.football-data.co.uk", "raw.githubusercontent.com", "github.com",
+    "www.statsbomb.com",
+})
+DEFAULT_AGGREGATOR_HOSTS = frozenset({
+    "open-matchday", "strikerapi", "sportstatsapi", "sportsapipro",
+    "flashscore", "sofascore", "livescore", "sporting-events.org",
+    "fixturedownload.com",
+})
+
+Investigator = Callable[[str], Any]
+
+
+def _canonical_sha256(payload: Any) -> str:
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _host_matches(host: str, allowlist: Iterable[str]) -> bool:
+    labels = host.split(".")
+    return any(
+        host == allowed or host.endswith("." + allowed) or allowed in labels
+        for allowed in allowlist
+    )
+
+
+def is_allowlisted_host(url: str, allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_HOSTS) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return bool(host) and _host_matches(host, allowed_hosts)
+
+
+def is_aggregator_host(url: str, aggregator_hosts: Iterable[str] = DEFAULT_AGGREGATOR_HOSTS) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return bool(host) and _host_matches(host, aggregator_hosts)
+
+
+def build_investigation_prompt(item: Mapping[str, Any]) -> str:
+    """Build one deterministic, read-only investigation prompt."""
+    return (
+        "You are a football data-completion investigator. Use public web search to "
+        "find evidence for exactly one field. Never guess and never use an aggregator "
+        "mirror as independent evidence.\n\n"
+        f"dataset: {item.get('dataset')}\n"
+        f"entity_key: {item.get('entity_key')}\n"
+        f"field_name: {item.get('field_name')}\n"
+        f"current_state: {item.get('state')}\n"
+        f"current_value: {item.get('current_value') or ''}\n"
+        f"observed_values: {json.dumps(item.get('observed_values') or [], sort_keys=True)}\n\n"
+        "Return exactly one JSON object with these keys:\n"
+        "- proposed_value: string (the value you found)\n"
+        "- source_url: HTTPS URL on an official league/club or approved public source\n"
+        "- retrieved_at_utc: ISO-8601 timestamp with Z or an offset\n"
+        "- quoted_evidence: the verbatim sentence/table row from the source that "
+        "supports proposed_value (for a timezone, include the UTC offset)\n"
+        "- confidence: number between 0 and 1\n"
+        "- adjudication: optional object with sources (list of at least two HTTPS "
+        "URLs) and reason, required when observed_values disagree\n\n"
+        "If you cannot find a source, return {\"proposed_value\": \"\", "
+        "\"source_url\": \"\", \"retrieved_at_utc\": \"\", \"quoted_evidence\": \"\", "
+        "\"confidence\": 0}. Do not explain outside JSON."
+    )
+
+
+def parse_json_object(text: str) -> dict[str, Any]:
+    """Parse a model response that must be one JSON object; tolerate a code fence."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("empty model response")
+    candidate = text.strip()
+    if candidate.startswith("```"):
+        lines = candidate.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        candidate = "\n".join(lines).strip()
+    try:
+        payload = json.loads(candidate)
+    except json.JSONDecodeError:
+        start = candidate.find("{")
+        end = candidate.rfind("}")
+        if start < 0 or end <= start:
+            raise ValueError("model response is not a JSON object") from None
+        payload = json.loads(candidate[start:end + 1])
+    if not isinstance(payload, dict):
+        raise ValueError("model response is not a JSON object")
+    return payload
+
+
+def _utc(value: object) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        raise ValueError("missing retrieved_at_utc")
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError("invalid retrieved_at_utc") from None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("timezone-naive retrieved_at_utc")
+    return parsed.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _reject_record(
+    item: Mapping[str, Any],
+    reason: str,
+    *,
+    model_id: str,
+    prompt_sha256: str,
+    response_sha256: str,
+) -> dict[str, Any]:
+    return {
+        "dataset": item.get("dataset"),
+        "entity_key": item.get("entity_key"),
+        "field_name": item.get("field_name"),
+        "current_state": item.get("state"),
+        "current_value": item.get("current_value") or "",
+        "proposed_value": "",
+        "source_url": "",
+        "retrieved_at_utc": "",
+        "quoted_evidence": "",
+        "confidence": 0,
+        "model_id": model_id,
+        "prompt_sha256": prompt_sha256,
+        "response_sha256": response_sha256,
+        "validator_outcome": "REJECT",
+        "validator_reason": reason,
+    }
+
+
+def validate_candidate(
+    item: Mapping[str, Any],
+    envelope: Mapping[str, Any],
+    *,
+    model_id: str,
+    prompt_sha256: str,
+    response_sha256: str,
+    allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_HOSTS,
+    aggregator_hosts: Iterable[str] = DEFAULT_AGGREGATOR_HOSTS,
+) -> dict[str, Any]:
+    """Return an envelope with validator_outcome/validator_reason filled in."""
+    base = {
+        "dataset": item.get("dataset"),
+        "entity_key": item.get("entity_key"),
+        "field_name": item.get("field_name"),
+        "current_state": item.get("state"),
+        "current_value": item.get("current_value") or "",
+        "model_id": model_id,
+        "prompt_sha256": prompt_sha256,
+        "response_sha256": response_sha256,
+    }
+    hard = str(item.get("abstain_reason") or "").strip()
+    if hard:
+        return {
+            **base, "proposed_value": "", "source_url": "", "retrieved_at_utc": "",
+            "quoted_evidence": "", "confidence": 0, "abstain_reason": hard,
+            "validator_outcome": "ABSTAIN", "validator_reason": hard,
+        }
+
+    try:
+        value = str(envelope.get("proposed_value") or "").strip()
+        source_url = str(envelope.get("source_url") or "").strip()
+        quote = str(envelope.get("quoted_evidence") or "").strip()
+        confidence = envelope.get("confidence")
+        if not value:
+            raise ValueError("MISSING_PROPOSED_VALUE")
+        if not source_url:
+            raise ValueError("MISSING_SOURCE_URL")
+        parsed = urlparse(source_url)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise ValueError("SOURCE_URL_MUST_BE_HTTPS")
+        if is_aggregator_host(source_url, aggregator_hosts):
+            raise ValueError("AGGREGATOR_MIRROR_IS_NOT_INDEPENDENT")
+        if not is_allowlisted_host(source_url, allowed_hosts):
+            raise ValueError("SOURCE_HOST_NOT_ALLOWLISTED")
+        if not quote:
+            raise ValueError("MISSING_QUOTED_EVIDENCE")
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+            raise ValueError("INVALID_CONFIDENCE")
+        retrieved = _utc(envelope.get("retrieved_at_utc"))
+    except ValueError as exc:
+        return {
+            **base, "proposed_value": str(envelope.get("proposed_value") or ""),
+            "source_url": str(envelope.get("source_url") or ""),
+            "retrieved_at_utc": str(envelope.get("retrieved_at_utc") or ""),
+            "quoted_evidence": str(envelope.get("quoted_evidence") or ""),
+            "confidence": envelope.get("confidence"),
+            "validator_outcome": "REJECT", "validator_reason": str(exc),
+        }
+
+    reasons: list[str] = []
+    field_name = str(item.get("field_name") or "")
+    if field_name == "kickoff_timezone":
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            reasons.append("INVALID_IANA_TIMEZONE")
+        if not _OFFSET.search(quote):
+            reasons.append("TIMEZONE_SOURCE_HAS_NO_UTC_OFFSET")
+    elif field_name in _SCORE_FIELDS:
+        if not _ASCII_INTEGER.fullmatch(value) or int(value) > 99:
+            reasons.append("SCORE_OUT_OF_RANGE")
+    elif field_name == "result_status":
+        if value.casefold() not in _RESULT_STATUSES:
+            reasons.append("UNKNOWN_RESULT_STATUS")
+    elif field_name == "status":
+        if value.casefold() not in _FIXTURE_STATUSES:
+            reasons.append("UNKNOWN_FIXTURE_STATUS")
+    elif field_name == "venue" and len(value) > 200:
+        reasons.append("VALUE_TOO_LONG")
+    elif field_name == "round" and len(value) > 100:
+        reasons.append("VALUE_TOO_LONG")
+    elif field_name in {"kickoff_time_local", "kickoff_time_utc", "kickoff_utc"}:
+        if _DATE_ONLY.fullmatch(value):
+            reasons.append("KICKOFF_TIME_FROM_DATE_ONLY_SOURCE")
+
+    if field_name != "kickoff_timezone" and value.casefold() not in quote.casefold():
+        reasons.append("QUOTE_DOES_NOT_CONTAIN_VALUE")
+
+    if str(item.get("state") or "") == "CONFLICTING":
+        adjudication = envelope.get("adjudication")
+        if not isinstance(adjudication, Mapping):
+            reasons.append("CONTRADICTION_REQUIRES_ADJUDICATION")
+        else:
+            sources = adjudication.get("sources")
+            reason = adjudication.get("reason")
+            if not isinstance(sources, list) or len(sources) < 2:
+                reasons.append("ADJUDICATION_REQUIRES_TWO_SOURCES")
+            elif any(not isinstance(url, str) or urlparse(url).scheme != "https" for url in sources):
+                reasons.append("ADJUDICATION_SOURCES_MUST_BE_HTTPS")
+            elif not any(is_allowlisted_host(url, allowed_hosts) for url in sources):
+                reasons.append("ADJUDICATION_REQUIRES_AN_OFFICIAL_SOURCE")
+            if not isinstance(reason, str) or not reason.strip():
+                reasons.append("ADJUDICATION_REQUIRES_A_REASON")
+
+    return {
+        **base,
+        "proposed_value": value,
+        "source_url": source_url,
+        "retrieved_at_utc": retrieved,
+        "quoted_evidence": quote,
+        "evidence_sha256": hashlib.sha256(quote.encode("utf-8")).hexdigest(),
+        "confidence": float(confidence),
+        "adjudication": envelope.get("adjudication"),
+        "validator_outcome": "REJECT" if reasons else "ACCEPT",
+        "validator_reason": ";".join(dict.fromkeys(reasons)),
+    }
+
+
+def run_completion_worker(
+    items: Iterable[Mapping[str, Any]],
+    investigate: Investigator,
+    *,
+    budget: InvestigationBudget | None = None,
+    model_id: str = "gemini-3.8-flash",
+    allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_HOSTS,
+    aggregator_hosts: Iterable[str] = DEFAULT_AGGREGATOR_HOSTS,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    """Investigate queued items within a bounded budget and emit candidates."""
+    active_budget = budget or InvestigationBudget()
+    queue_items = [item for item in items if isinstance(item, Mapping)]
+    candidates: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    for item in queue_items:
+        if str(item.get("abstain_reason") or "").strip():
+            prompt = build_investigation_prompt(item)
+            candidates.append(validate_candidate(
+                item, {}, model_id=model_id,
+                prompt_sha256=_canonical_sha256(prompt),
+                response_sha256=_canonical_sha256(""),
+                allowed_hosts=allowed_hosts, aggregator_hosts=aggregator_hosts,
+            ))
+            continue
+        prompt = build_investigation_prompt(item)
+        try:
+            active_budget.consume(estimate_tokens(prompt))
+        except BudgetExhausted as exc:
+            candidates.append(validate_candidate(
+                {**item, "abstain_reason": f"ABSTAINED_{exc.reason.upper()}"},
+                {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
+                response_sha256=_canonical_sha256(""), allowed_hosts=allowed_hosts,
+                aggregator_hosts=aggregator_hosts,
+            ))
+            continue
+
+        response_text = ""
+        response_model = model_id
+        try:
+            response = investigate(prompt)
+            response_text = response.text if hasattr(response, "text") else str(response)
+            response_model = str(getattr(response, "model", "") or model_id)
+            envelope = parse_json_object(response_text)
+        except ProviderError as exc:
+            errors.append({
+                "entity_key": str(item.get("entity_key") or ""),
+                "field_name": str(item.get("field_name") or ""),
+                "error": f"provider_{exc.kind.value}",
+            })
+            candidates.append(validate_candidate(
+                {**item, "abstain_reason": "ABSTAINED_NO_MODEL"},
+                {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
+                response_sha256=_canonical_sha256(response_text), allowed_hosts=allowed_hosts,
+                aggregator_hosts=aggregator_hosts,
+            ))
+            continue
+        except (ValueError, json.JSONDecodeError):
+            errors.append({
+                "entity_key": str(item.get("entity_key") or ""),
+                "field_name": str(item.get("field_name") or ""),
+                "error": "MALFORMED_JSON",
+            })
+            candidates.append(_reject_record(
+                item, "MALFORMED_JSON", model_id=model_id,
+                prompt_sha256=_canonical_sha256(prompt),
+                response_sha256=_canonical_sha256(response_text),
+            ))
+            continue
+        except Exception as exc:
+            errors.append({
+                "entity_key": str(item.get("entity_key") or ""),
+                "field_name": str(item.get("field_name") or ""),
+                "error": type(exc).__name__,
+            })
+            candidates.append(validate_candidate(
+                {**item, "abstain_reason": "ABSTAINED_INVESTIGATION_ERROR"},
+                {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
+                response_sha256=_canonical_sha256(response_text), allowed_hosts=allowed_hosts,
+                aggregator_hosts=aggregator_hosts,
+            ))
+            continue
+
+        candidates.append(validate_candidate(
+            item, envelope, model_id=response_model,
+            prompt_sha256=_canonical_sha256(prompt),
+            response_sha256=_canonical_sha256(response_text),
+            allowed_hosts=allowed_hosts, aggregator_hosts=aggregator_hosts,
+        ))
+
+    counts = {"ACCEPT": 0, "REJECT": 0, "ABSTAIN": 0}
+    for candidate in candidates:
+        counts[candidate["validator_outcome"]] += 1
+    return {
+        "worker_version": WORKER_VERSION,
+        "generated_at_utc": (generated_at_utc or datetime.now(timezone.utc).isoformat()).replace("+00:00", "Z"),
+        "budget": active_budget.snapshot(),
+        "summary": {
+            "queue_items": len(queue_items),
+            "processed": len(candidates),
+            "accepted": counts["ACCEPT"],
+            "rejected": counts["REJECT"],
+            "abstained": counts["ABSTAIN"],
+            "errors": len(errors),
+        },
+        "candidates": candidates,
+        "errors": errors,
+    }
+
+
+def write_worker_artifacts(result: Mapping[str, Any], output_dir: str | Path) -> tuple[Path, Path]:
+    """Write completion_candidates.json and completion_worker_report.json."""
+    directory = Path(output_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    candidates_path = directory / "completion_candidates.json"
+    report_path = directory / "completion_worker_report.json"
+    candidates_payload = {
+        "worker_version": result.get("worker_version"),
+        "candidates": list(result.get("candidates") or []),
+    }
+    candidates_path.write_text(
+        json.dumps(candidates_payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    report = {key: value for key, value in result.items() if key != "candidates"}
+    report_path.write_text(
+        json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return candidates_path, report_path
