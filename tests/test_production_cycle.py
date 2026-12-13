@@ -1154,6 +1154,84 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(json.loads(output.getvalue())["ok"])
 
+    def test_review_only_cli_fails_when_an_approval_states_nothing(self):
+        import contextlib
+        from io import StringIO
+        from unittest.mock import patch
+        import os
+
+        output = StringIO()
+        with (
+            patch.dict(os.environ, {
+                "GITHUB_TOKEN": "central-ledger-token",
+                "TARGET_REPOSITORY_PUBLISHER_TOKEN": "dedicated-publisher-token",
+                "OPENFOOTY_AUDITOR_TOKEN": "independent-auditor-token",
+            }, clear=True),
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore"),
+            patch(
+                "openfooty_agents.coordinator.production_cycle._order_open_pull_request_reviews",
+                return_value=[{
+                    "repository": REPOSITORY, "pull_request": 611,
+                    "status": "empty_body_approval", "decision": "approved",
+                    "body_bytes": 240,
+                }],
+            ),
+            patch(
+                "openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation",
+                return_value=[],
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            api.return_value.get.return_value = {"login": "publisher-login"}
+            code = main(["--review-open-prs-only"])
+
+        payload = json.loads(output.getvalue())
+        self.assertEqual(code, 1)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["review_order_counts"], {"empty_body_approval": 1})
+        self.assertEqual(payload["review_order_failures"], ["empty_body_approval"])
+
+    def test_review_only_cli_succeeds_and_counts_ordered_reviews(self):
+        import contextlib
+        from io import StringIO
+        from unittest.mock import patch
+        import os
+
+        output = StringIO()
+        with (
+            patch.dict(os.environ, {
+                "GITHUB_TOKEN": "central-ledger-token",
+                "TARGET_REPOSITORY_PUBLISHER_TOKEN": "dedicated-publisher-token",
+                "OPENFOOTY_AUDITOR_TOKEN": "independent-auditor-token",
+            }, clear=True),
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI") as api,
+            patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore"),
+            patch(
+                "openfooty_agents.coordinator.production_cycle._order_open_pull_request_reviews",
+                return_value=[
+                    {"repository": REPOSITORY, "pull_request": 611, "status": "review_ordered"},
+                    {"repository": REPOSITORY, "pull_request": 612, "status": "already_reviewed"},
+                    {"repository": REPOSITORY, "pull_request": 613, "status": "draft_not_reviewable"},
+                ],
+            ),
+            patch(
+                "openfooty_agents.coordinator.production_cycle._run_guarded_merge_reconciliation",
+                return_value=[],
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            api.return_value.get.return_value = {"login": "publisher-login"}
+            code = main(["--review-open-prs-only"])
+
+        payload = json.loads(output.getvalue())
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["review_order_counts"], {
+            "review_ordered": 1, "already_reviewed": 1, "draft_not_reviewable": 1,
+        })
+        self.assertEqual(payload["review_order_failures"], [])
+
     def test_merge_only_cli_fails_when_changes_requested_need_repair(self):
         import contextlib
         from io import StringIO
