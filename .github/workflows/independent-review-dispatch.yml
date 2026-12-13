@@ -134,4 +134,20 @@ jobs:
           # Workers AI model while engineering keeps the coding model.
           CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_AUDITOR_MODEL || vars.CLOUDFLARE_AUDITOR_MODEL || secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
           CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
+          # Additional auditor fallbacks are opt-in: list only providers whose
+          # free entitlement, data policy and live review smoke test were verified.
+          OPENFOOTY_AUDITOR_FALLBACK_PROVIDERS: ${{ vars.OPENFOOTY_AUDITOR_FALLBACK_PROVIDERS }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
+          NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED || vars.NVIDIA_ZERO_COST_CONFIRMED }}
+          NVIDIA_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.NVIDIA_FREE_DATA_POLICY_CONFIRMED || vars.NVIDIA_FREE_DATA_POLICY_CONFIRMED }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENROUTER_FREE_MODELS: ${{ vars.OPENROUTER_FREE_MODELS }}
+          OPENROUTER_ZERO_COST_CONFIRMED: ${{ secrets.OPENROUTER_ZERO_COST_CONFIRMED || vars.OPENROUTER_ZERO_COST_CONFIRMED }}
+          RUNCRATE_API_KEY: ${{ secrets.RUNCRATE_API_KEY }}
+          RUNCRATE_FREE_MODELS: ${{ vars.RUNCRATE_FREE_MODELS }}
+          RUNCRATE_ZERO_COST_CONFIRMED: ${{ secrets.RUNCRATE_ZERO_COST_CONFIRMED || vars.RUNCRATE_ZERO_COST_CONFIRMED }}
+          AI_SDK_BASE_URL: ${{ vars.AI_SDK_BASE_URL }}
+          AI_SDK_FREE_MODELS: ${{ vars.AI_SDK_FREE_MODELS }}
+          AI_SDK_ZERO_COST_CONFIRMED: ${{ secrets.AI_SDK_ZERO_COST_CONFIRMED || vars.AI_SDK_ZERO_COST_CONFIRMED }}
         run: python -m openfooty_agents.coordinator.production_cycle --review-open-prs-only
