@@ -14,7 +14,7 @@ from openfooty_agents.coordinator.production_cycle import (
     ProductionExecutor, RuntimeConfigurationError, load_runtime_policy,
     execution_targets, _build_reconnaissance_context, _summarize_task_outcome,
     _isolated_execution_diagnostic, _patch_repair_feedback,
-    _validate_sandbox_acceptance_patch,
+    _validate_acceptance_contract,
     select_sandbox_settled_tasks, select_merge_reconciliation_candidates, load_review_queue_with_retry,
     _run_guarded_merge_reconciliation, _register_external_review_candidates,
     _summarize_coordinator_outcome, _configure_publisher_identity, main,
@@ -23,6 +23,9 @@ from openfooty_agents.coordinator.production_cycle import (
     _safe_runtime_configuration_reason, _record_checkout_failure,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
+from openfooty_agents.coordinator.acceptance import (
+    load_acceptance_contracts, select_acceptance_contract,
+)
 from openfooty_agents.providers.routing import FailureKind
 
 
@@ -2450,8 +2453,18 @@ if __name__ == "__main__":
             '        decoded = json.loads(encoded)\n'
             '        self.assertEqual(decoded, data)\n',
         )
-        self.assertFalse(_validate_sandbox_acceptance_patch(task, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": invalid}))
-        self.assertTrue(_validate_sandbox_acceptance_patch(task, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": valid}))
+        policy = json.loads(Path("config/runtime_policy.json").read_text())
+        contract = select_acceptance_contract(
+            load_acceptance_contracts(policy["repositories"][task.repository]),
+            task.work_items,
+        )
+        self.assertIsNotNone(contract)
+        self.assertFalse(_validate_acceptance_contract(
+            contract, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": invalid},
+        )[0])
+        self.assertTrue(_validate_acceptance_contract(
+            contract, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": valid},
+        )[0])
 
     def test_closed_unmerged_review_pr_requeues_only_the_scoped_repository_task(self):
         from dataclasses import replace

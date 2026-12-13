@@ -27,6 +27,12 @@ Model IDs resolve as `secrets.<NAME>_MODEL`, then `vars.<NAME>_MODEL`, then a do
 - Read `review_orders` and `review_order_counts` in the dispatch output before assuming a pull request was reviewed. `review_not_ordered` (including a provider cooldown) and `empty_body_approval` fail the run on purpose; `draft_not_reviewable`, `waiting_for_allowed_base_branch`, `not_open` and `already_reviewed` do not.
 - Check a review's body through the REST field `body`, not through `gh pr view --json reviews`, which reports `commitId: null` for reviews whose `commit_id` is in fact set. An approval whose body is empty states nothing: read the diff yourself rather than treating the checkmark as evidence. `stored_body_empty` in the dispatch output separates a body the API dropped from one that was never built.
 
+## Acceptance contracts
+
+- Semantic acceptance checks are declared in `config/runtime_policy.json` under the repository's `acceptance_contracts`, keyed by work item id. There is no hardcoded per-item validator any more; a work item with no contract gets no semantic check, so do not read "no contract" as "checked".
+- A contract is checked before publishing: paths outside `target_paths`, a missing required test, a test whose assertions are all literals, a missing fragment, a rewritten preserved test, or a missing import all fail the attempt and feed generated repair text back to the model.
+- A malformed contract fails policy loading, and a contract targeting a path outside `allowed_paths` is rejected.
+
 ## Measuring the loop
 
 `controlled-live-provider-smoke.yml` mode `round_trip` drives engineering → review → correction → tests → re-review against a fixture with a planted defect. `qualified` requires four things, not an average: the patch applied, the trusted tests passed, the reviewer rejected a deliberately broken diff, and the final review was clean. A run that applies a patch and approves a broken diff has measured nothing. The apply and test stages use the production `prepare_patch_in_checkout` and `run_trusted_tests_on_prepared_checkout`, so a failure means execution would fail too.
