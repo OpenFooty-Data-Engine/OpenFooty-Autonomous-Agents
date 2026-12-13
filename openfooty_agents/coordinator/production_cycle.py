@@ -1289,13 +1289,19 @@ def main(argv: list[str] | None = None) -> int:
             # but they cannot be dispatched or included in repair execution.
             repositories = tuple(sorted(set(policy["repositories"]) | REVIEW_ONLY_REPOSITORIES))
             store = GitHubContentsLedgerStore(token=ledger_token)
-            review_api = GitHubAPI(read_token)
+            # Intake and reconciliation read the same pull requests, so they
+            # share one governor: the second read is a cache hit and every read
+            # counts against the same cycle budget.
+            governor = GitHubRequestGovernor()
+            review_api = GitHubAPI(read_token, governor=governor, identity_label="merge")
             policy_path = Path(__file__).resolve().parents[2] / "config" / "merge_policy.json"
             intake = _register_external_review_candidates(
                 store, review_api, policy_path,
                 include_merged=True, allow_branch_update=False,
             )
-            evidence_reader = GitHubCompletionEvidenceReader(read_token)
+            evidence_reader = GitHubCompletionEvidenceReader(
+                read_token, governor=governor, identity_label="merge",
+            )
             result = reconcile_review_once(store, evidence_reader, repositories=repositories)
             print(json.dumps({
                 "ok": True, "mode": "auditor_review_reconciliation_only",
@@ -1307,6 +1313,7 @@ def main(argv: list[str] | None = None) -> int:
                 "repair_tasks_queued": list(result.repair_task_ids),
                 "provider_calls_made": False,
                 "task_execution_started": False,
+                "github_request_governor": governor.snapshot(),
             }, sort_keys=True))
             return 0
         except Exception as exc:  # noqa: BLE001 - emit only safe exception class
@@ -1328,7 +1335,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             policy = load_runtime_policy(policy_raw)
             store = GitHubContentsLedgerStore(token=ledger_token)
-            evidence_reader = GitHubCompletionEvidenceReader(read_token)
+            governor = GitHubRequestGovernor()
+            evidence_reader = GitHubCompletionEvidenceReader(
+                read_token, governor=governor, identity_label="merge",
+            )
             result = reconcile_review_once(
                 store, evidence_reader, repositories=execution_targets(policy),
             )

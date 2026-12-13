@@ -18,6 +18,7 @@ from openfooty_agents.policies.access_policy import (
 )
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
+_DIGEST = re.compile(r"^[0-9a-f]{64}$")
 _LOGIN = re.compile(r"^[A-Za-z0-9-]{1,39}$")
 _PROFILES = {
     APP_PROFILE.repository: APP_PROFILE,
@@ -41,6 +42,10 @@ class ReviewCheckpoint:
     # Head the last full evidence read observed. Only used to skip a full read
     # while that head's required checks are provably still incomplete.
     observed_head_sha: str = ""
+    # Fingerprint of the head, state, and check conclusions seen at that read.
+    # An identical fingerprint proves the full read would return the same
+    # verdict, so the five-call read is skipped instead of repeated.
+    observed_digest: str = ""
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,8 @@ def validate_review_checkpoint(checkpoint: ReviewCheckpoint) -> None:
             raise ValueError(f"Review checkpoint {label} must be non-empty strings")
         if len(values) != len(set(values)):
             raise ValueError(f"Review checkpoint {label} must be unique")
+    if checkpoint.observed_digest and not _DIGEST.fullmatch(checkpoint.observed_digest):
+        raise ValueError("Review checkpoint digest must be a hex fingerprint")
     if not checkpoint.required_checks or not checkpoint.auditor_logins:
         raise ValueError("Review checkpoint requires checks and at least one trusted auditor")
     if any(not _LOGIN.fullmatch(login) for login in checkpoint.auditor_logins + checkpoint.owner_logins):
@@ -100,6 +107,8 @@ def encode_review_checkpoint(checkpoint: ReviewCheckpoint) -> str:
     }
     if checkpoint.observed_head_sha:
         payload["observed_head_sha"] = checkpoint.observed_head_sha
+    if checkpoint.observed_digest:
+        payload["observed_digest"] = checkpoint.observed_digest
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     if len(raw) > 1000:
         raise ValueError("Review checkpoint exceeds the ledger size limit")
@@ -119,6 +128,7 @@ def decode_review_checkpoint(raw: str) -> ReviewCheckpoint:
             owner_signoff_required=payload.get("owner_signoff_required", False),
             owner_logins=tuple(payload.get("owner_logins", ())),
             observed_head_sha=payload.get("observed_head_sha", ""),
+            observed_digest=payload.get("observed_digest", ""),
         )
         validate_review_checkpoint(checkpoint)
         if len(raw) > 1000:
@@ -148,13 +158,50 @@ def _checks_still_incomplete(evidence_reader, checkpoint: ReviewCheckpoint) -> b
         return False
 
 
-def _record_observed_head(task, checkpoint: ReviewCheckpoint, evidence):
+def _settlement_unchanged(evidence_reader, checkpoint: ReviewCheckpoint) -> bool:
+    """True only when a full read would provably return the same verdict.
+
+    The fingerprint covers the head, the pull-request state, and every check
+    conclusion, so a new review, a merge, or a rerun all change it. Any doubt
+    (missing digest, unreadable probe) answers False and the full read runs.
+    """
+    if not checkpoint.observed_digest:
+        return False
+    probe = getattr(evidence_reader, "verdict_digest", None)
+    if not callable(probe):
+        return False
+    try:
+        digest = probe(
+            repository=checkpoint.repository, pull_request=checkpoint.pull_request,
+        )
+    except Exception:  # noqa: BLE001 - an unreadable probe must fall back to the full read
+        return False
+    return isinstance(digest, str) and digest == checkpoint.observed_digest
+
+
+def _verdict_digest_or_empty(evidence_reader, checkpoint: ReviewCheckpoint) -> str:
+    probe = getattr(evidence_reader, "verdict_digest", None)
+    if not callable(probe):
+        return ""
+    try:
+        digest = probe(
+            repository=checkpoint.repository, pull_request=checkpoint.pull_request,
+        )
+    except Exception:  # noqa: BLE001 - no fingerprint means the next cycle reads fully
+        return ""
+    return digest if isinstance(digest, str) else ""
+
+
+def _record_observed_head(task, checkpoint: ReviewCheckpoint, evidence, digest: str = ""):
     head = getattr(evidence, "pr_head_sha", "")
-    if not isinstance(head, str) or not _SHA.fullmatch(head) or head == checkpoint.observed_head_sha:
+    new_head = head if isinstance(head, str) and _SHA.fullmatch(head) else checkpoint.observed_head_sha
+    if new_head == checkpoint.observed_head_sha and digest == checkpoint.observed_digest:
         return task
     return replace(
         task,
-        checkpoint=encode_review_checkpoint(replace(checkpoint, observed_head_sha=head)),
+        checkpoint=encode_review_checkpoint(replace(
+            checkpoint, observed_head_sha=new_head, observed_digest=digest,
+        )),
     )
 
 
@@ -573,6 +620,11 @@ def reconcile_review_once(
             if _checks_still_incomplete(evidence_reader, checkpoint):
                 pending.append(task.task_id)
                 continue
+            # Nothing about this pull request has moved since the last full
+            # read, so repeating the five-call read would only confirm it.
+            if _settlement_unchanged(evidence_reader, checkpoint):
+                pending.append(task.task_id)
+                continue
             try:
                 evidence = evidence_reader.read(
                     repository=checkpoint.repository, pull_request=checkpoint.pull_request,
@@ -673,7 +725,10 @@ def reconcile_review_once(
                     blocked.append(task.task_id)
                     changed = True
                 else:
-                    updated = _record_observed_head(task, checkpoint, evidence)
+                    updated = _record_observed_head(
+                        task, checkpoint, evidence,
+                        _verdict_digest_or_empty(evidence_reader, checkpoint),
+                    )
                     if updated is not task:
                         tasks[task.task_id] = updated
                         changed = True
@@ -715,7 +770,10 @@ def reconcile_review_once(
                     blocked.append(task.task_id)
                     changed = True
                 else:
-                    updated = _record_observed_head(task, checkpoint, evidence)
+                    updated = _record_observed_head(
+                        task, checkpoint, evidence,
+                        _verdict_digest_or_empty(evidence_reader, checkpoint),
+                    )
                     if updated is not task:
                         tasks[task.task_id] = updated
                         changed = True
