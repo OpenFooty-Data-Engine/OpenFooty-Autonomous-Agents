@@ -6,7 +6,8 @@
     "CyGhJa002"
   ],
   "execution_targets": [
-    "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+    "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
+    "OpenFooty-Data-Engine/OpenFooty-Data-Engine"
   ],
   "repositories": {
     "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox": {
@@ -56,6 +57,29 @@
           ]
         }
       }
+    },
+    "OpenFooty-Data-Engine/OpenFooty-Data-Engine": {
+      "required_checks": [
+        "test"
+      ],
+      "trusted_test_commands": [
+        [
+          "python",
+          "-m",
+          "pytest",
+          "-q"
+        ],
+        [
+          "python",
+          "-m",
+          "ruff",
+          "check",
+          "."
+        ]
+      ],
+      "command_timeout_seconds": 600,
+      "owner_signoff_required": false,
+      "owner_logins": []
     }
   },
   "max_dispatch_per_cycle": 2,
