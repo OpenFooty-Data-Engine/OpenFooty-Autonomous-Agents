@@ -251,9 +251,26 @@ jobs:
               }, sort_keys=True))
               raise
           except (PatchProposalError, ValueError) as exc:
+              # Report the shape of the reply, never its content: this separates
+              # "the model cannot do it" from "the provider ignored the schema".
+              shape = {}
+              try:
+                  payload = json.loads(response.text)
+                  if isinstance(payload, dict):
+                      for field in ("summary", "patch", "tests"):
+                          value = payload.get(field)
+                          shape[field] = (
+                              f"list[{len(value)}]" if isinstance(value, list)
+                              else type(value).__name__
+                          )
+                  else:
+                      shape["payload"] = type(payload).__name__
+              except (json.JSONDecodeError, UnboundLocalError):
+                  shape["payload"] = "not_json"
               print(json.dumps({
                   "status": "failure", "mode": os.environ["LIVE_MODE"], "provider": provider,
                   "failure_kind": "unusable_patch_proposal", "detail": str(exc)[:160],
+                  "response_shape": shape,
                   "provider_error_body_logged": False, "credentials_logged": False,
               }, sort_keys=True))
               raise
