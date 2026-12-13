@@ -50,10 +50,7 @@ from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStor
 from openfooty_agents.integrations.github_pr_publisher import (
     GitHubPullRequestPublisher, PublishError,
 )
-from openfooty_agents.providers.code_patch_agent import (
-    SANDBOX_ACCEPTANCE_REPAIR_FEEDBACK,
-    generate_code_patch_proposal_for_role,
-)
+from openfooty_agents.providers.code_patch_agent import generate_code_patch_proposal_for_role
 from openfooty_agents.providers.code_patch import PatchProposalError
 from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.coordinator.github_merge_runtime import API, GitHubAPI, PublisherGitHubAPI, execute_gate, load_policy as load_merge_policy
@@ -68,7 +65,7 @@ from openfooty_agents.coordinator.executor import (
     _build_reconnaissance_context, _git_checkout, _remote_head_sha,
     _isolated_execution_diagnostic, _is_transient_auditor_failure,
     _patch_repair_feedback, _safe_patch_agent_value_error,
-    _validate_sandbox_acceptance_patch, _MAX_PATCH_PROPOSAL_ATTEMPTS,
+    _MAX_PATCH_PROPOSAL_ATTEMPTS, _validate_acceptance_contract,
     _PATCH_AGENT_VALUE_ERROR_CATEGORIES, load_review_queue_with_retry,
     select_merge_reconciliation_candidates, select_sandbox_settled_tasks,
 )

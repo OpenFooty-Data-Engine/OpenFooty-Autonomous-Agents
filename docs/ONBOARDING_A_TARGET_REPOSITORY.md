@@ -35,6 +35,42 @@ built-in profile for that repository; setting it is recommended for any new
 target. The generic blocked parts, blocked filenames, and sensitive-name rules
 apply to every repository.
 
+### Declaring an acceptance contract
+
+`trusted_test_commands` prove the suite runs. They do not prove the requested
+test was written: a patch can append `def test_x(self): self.assertTrue(True)`
+and pass. An `acceptance_contracts` block closes that gap for a work item,
+deterministically and without a model:
+
+```json
+"acceptance_contracts": {
+  "example-item-id": {
+    "target_paths": ["tests/test_example.py"],
+    "require_added_tests": ["test_new_behaviour"],
+    "preserve_tests": ["test_existing_behaviour"],
+    "require_fragments": {
+      "test_new_behaviour": ["self.assertEqual(result, expected)"]
+    },
+    "require_module_imports": ["json"]
+  }
+}
+```
+
+The contract is checked after the patch applies and before anything is
+published. A patch fails when it changes a path outside `target_paths`, does not
+add a required test, adds a test whose assertions are all literals
+(`assertTrue(True)`), omits a required fragment, rewrites a preserved test, or
+misses a required import. The repair feedback shown to the model is generated
+from the contract, so the two cannot drift.
+
+A malformed contract stops the policy from loading, and a contract that targets
+a path outside `allowed_paths` is rejected.
+
+A work item with no contract gets no semantic check. That is deliberate: the
+contract covers what can be stated mechanically, and pretending to grade prose
+would be worse than saying nothing. Declare one wherever the acceptance
+criteria name a file, a test, or an expression.
+
 ## 3. Widen the credentials
 
 `TARGET_REPOSITORY_READ_TOKEN` and `TARGET_REPOSITORY_PUBLISHER_TOKEN` must

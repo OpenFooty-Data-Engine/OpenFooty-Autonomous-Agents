@@ -29,7 +29,33 @@
       "owner_logins": [],
       "allowed_paths": [
         "tests/test_agent_sandbox.py"
-      ]
+      ],
+      "acceptance_contracts": {
+        "sandbox-acceptance-tests-retry-18": {
+          "target_paths": [
+            "tests/test_agent_sandbox.py"
+          ],
+          "require_added_tests": [
+            "test_json_round_trip_preserves_nested_data"
+          ],
+          "preserve_tests": [
+            "test_sandbox_is_ready_for_controlled_agent_work"
+          ],
+          "require_fragments": {
+            "test_json_round_trip_preserves_nested_data": [
+              "\"match\"",
+              "\"goals\"",
+              "\"metadata\"",
+              "json.dumps(data, sort_keys=True)",
+              "json.loads(encoded)",
+              "self.assertEqual(decoded, data)"
+            ]
+          },
+          "require_module_imports": [
+            "json"
+          ]
+        }
+      }
     }
   },
   "max_dispatch_per_cycle": 2,

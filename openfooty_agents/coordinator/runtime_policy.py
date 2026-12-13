@@ -7,6 +7,9 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Mapping
 
+from openfooty_agents.coordinator.acceptance import (
+    AcceptanceContractError, load_acceptance_contracts,
+)
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, RepositoryAccessProfile,
@@ -58,6 +61,7 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
         if not isinstance(policy, dict) or set(policy) - {
             "required_checks", "trusted_test_commands", "command_timeout_seconds",
             "owner_signoff_required", "owner_logins", "allowed_paths",
+            "acceptance_contracts",
         } or not {"required_checks", "trusted_test_commands", "command_timeout_seconds"}.issubset(policy):
             raise RuntimeConfigurationError(f"Execution policy is invalid for {repository}")
         checks = policy["required_checks"]
@@ -95,6 +99,21 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
             or len(allowed_paths) != len(set(allowed_paths))
         ):
             raise RuntimeConfigurationError(f"Allowed paths are invalid for {repository}")
+        if "acceptance_contracts" in policy:
+            # A declared contract is policy, so a malformed one stops the run
+            # instead of silently dropping the check it was meant to enforce.
+            try:
+                contracts = load_acceptance_contracts(policy)
+            except AcceptanceContractError as exc:
+                raise RuntimeConfigurationError(
+                    f"Acceptance contract is invalid for {repository}: {exc}",
+                ) from None
+            for contract in contracts.values():
+                outside = sorted(set(contract.target_paths) - set(allowed_paths or ()))
+                if outside:
+                    raise RuntimeConfigurationError(
+                        f"Acceptance contract for {repository} targets a path outside allowed_paths: {outside}",
+                    )
 
     if "execution_targets" in payload:
         targets = payload["execution_targets"]
