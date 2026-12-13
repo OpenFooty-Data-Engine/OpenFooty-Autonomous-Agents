@@ -90,6 +90,14 @@ ENGINE_PROFILE = RepositoryAccessProfile(
     }),
 )
 
+ACTIONS_PROFILE = RepositoryAccessProfile(
+    key="actions",
+    repository="OpenFooty-Data-Engine/OpenFooty-Agent-Actions",
+    owner_signoff_paths=frozenset(),
+    allowed_cloud_agent_paths=frozenset(),
+    allowed_paths=frozenset({"tests/test_actions.py"}),
+)
+
 
 def is_workflow_target(path: str) -> bool:
     return (

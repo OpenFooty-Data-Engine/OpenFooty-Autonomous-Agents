@@ -19,7 +19,7 @@ import time
 
 from openfooty_agents.providers.routing import FailureKind
 
-from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+from openfooty_agents.contracts.role_contract import is_allowed_repository
 from openfooty_agents.execution.sandbox import ExecutionResult
 
 _API_ROOT = "https://api.github.com"
@@ -227,7 +227,7 @@ class GitHubPullRequestPublisher:
         reviewed head, preventing stale repair workers from overwriting newer
         work. This method never creates, closes, approves or merges a PR.
         """
-        if repository not in ALLOWED_REPOSITORIES:
+        if not is_allowed_repository(repository):
             raise ValueError("Repository is outside the approved project scope")
         if (
             isinstance(pull_request, bool) or not isinstance(pull_request, int)
@@ -370,7 +370,7 @@ class GitHubPullRequestPublisher:
         body: str,
     ) -> PublishedPullRequest:
         """Publish only the exact tested tree as a reviewable PR; never merge."""
-        if repository not in ALLOWED_REPOSITORIES:
+        if not is_allowed_repository(repository):
             raise ValueError("Repository is outside the approved project scope")
         if base_branch != "main" or not _SHA.fullmatch(base_sha or ""):
             raise ValueError("Publisher requires the exact main branch commit SHA")

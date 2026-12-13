@@ -6,14 +6,18 @@ body:
     attributes:
       value: |
         Submit one task or a small group of independent work items.
-        Tasks are queued only; this form targets the isolated sandbox, not either paused football repository.
+        Tasks are queued only. This form lists repositories with an
+        owner-reviewed execution policy. The control-plane repository is
+        review-only and cannot execute tasks.
         Do not include API keys, passwords, tokens, or private data.
   - type: dropdown
     id: repository
     attributes:
       label: Target repository
       options:
+        - OpenFooty-Data-Engine/OpenFooty-Data-Engine
         - OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox
+        - OpenFooty-Data-Engine/OpenFooty-Agent-Actions
     validations:
       required: true
   - type: dropdown

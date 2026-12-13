@@ -18,7 +18,7 @@ import time
 from typing import Any
 
 from openfooty_agents.contracts.role_contract import (
-    ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES, Role,
+    REVIEW_ONLY_REPOSITORIES, Role, is_allowed_repository,
 )
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
@@ -153,7 +153,7 @@ def load_review_queue_with_retry(store, eligible_open_prs, *, max_attempts: int 
     return snapshot, candidates
 
 def _validated_checkout_request(repository: str, token: str, ref: str) -> tuple[str, str]:
-    if repository not in ALLOWED_REPOSITORIES:
+    if not is_allowed_repository(repository):
         raise RepositoryCheckoutError("Target repository is outside the approved allowlist")
     if not token.strip():
         raise RepositoryCheckoutError("A read-only target repository token is required")

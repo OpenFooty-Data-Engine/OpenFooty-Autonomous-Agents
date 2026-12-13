@@ -241,7 +241,17 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(parsed["auditor_logins"], ["trusted-auditor"])
         self.assertIn(REPOSITORY, parsed["repositories"])
 
-    def test_runtime_policy_example_covers_both_approved_targets(self):
+    def test_accepts_any_organization_repository_with_reviewed_policy(self):
+        raw = policy()
+        repository = "OpenFooty-Data-Engine/new-repository"
+        raw["repositories"][repository] = dict(raw["repositories"][REPOSITORY])
+        raw["repositories"][repository]["allowed_paths"] = ["tests/test_new.py"]
+        raw["execution_targets"] = [repository]
+        parsed = load_runtime_policy(json.dumps(raw))
+        self.assertIn(repository, parsed["repositories"])
+        self.assertEqual(parsed["execution_targets"], [repository])
+
+    def test_runtime_policy_example_covers_approved_targets(self):
         example = json.loads(
             Path("config/runtime_policy.example.json").read_text(encoding="utf-8")
         )
@@ -253,9 +263,13 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(parsed["auditor_logins"], ["CyGhJa002"])
         sandbox_name = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
         engine_name = "OpenFooty-Data-Engine/OpenFooty-Data-Engine"
-        self.assertEqual(set(parsed["repositories"]), {sandbox_name, engine_name})
+        actions_name = "OpenFooty-Data-Engine/OpenFooty-Agent-Actions"
+        self.assertEqual(
+            set(parsed["repositories"]), {sandbox_name, engine_name, actions_name},
+        )
         sandbox = parsed["repositories"][sandbox_name]
         engine = parsed["repositories"][engine_name]
+        actions = parsed["repositories"][actions_name]
         self.assertEqual(engine["required_checks"], ["test"])
         self.assertEqual(
             engine["trusted_test_commands"],
@@ -276,15 +290,21 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             [
                 "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
                 "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
+                "OpenFooty-Data-Engine/OpenFooty-Agent-Actions",
             ],
         )
         self.assertEqual(sandbox["allowed_paths"], ["tests/test_agent_sandbox.py"])
+        self.assertEqual(actions["required_checks"], ["test"])
+        self.assertEqual(actions["allowed_paths"], ["tests/test_actions.py"])
 
     def test_execution_targets_are_owner_controlled_and_bounded(self):
         raw = Path("config/runtime_policy.json").read_text(encoding="utf-8")
         sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
         engine = "OpenFooty-Data-Engine/OpenFooty-Data-Engine"
-        self.assertEqual(execution_targets(load_runtime_policy(raw)), (sandbox, engine))
+        actions = "OpenFooty-Data-Engine/OpenFooty-Agent-Actions"
+        self.assertEqual(
+            execution_targets(load_runtime_policy(raw)), (sandbox, engine, actions),
+        )
 
         expanded = json.loads(raw)
         expanded["repositories"][REPOSITORY] = policy()["repositories"][REPOSITORY]
@@ -346,6 +366,11 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         invalid["repositories"][control_plane] = invalid["repositories"][REPOSITORY]
         with self.assertRaises(RuntimeConfigurationError):
             load_runtime_policy(json.dumps(invalid))
+
+        case_variant = policy()
+        case_variant["repositories"][control_plane.lower()] = case_variant["repositories"][REPOSITORY]
+        with self.assertRaises(RuntimeConfigurationError):
+            load_runtime_policy(json.dumps(case_variant))
 
     def test_rejects_empty_required_checks_or_test_commands(self):
         for field in ("required_checks", "trusted_test_commands"):
@@ -1399,9 +1424,12 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         from openfooty_agents.coordinator.review import decode_review_checkpoint
 
         sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+        actions = "OpenFooty-Data-Engine/OpenFooty-Agent-Actions"
         head, base, tree = "a" * 40, "b" * 40, "c" * 40
         config = json.loads(Path("config/merge_policy.json").read_text(encoding="utf-8"))
         self.assertIn(sandbox, config["review_intake_repositories"])
+        self.assertIn(actions, config["allowed_repositories"])
+        self.assertEqual(config["required_checks_by_repository"][actions], ["test"])
 
         class Store:
             def __init__(self):

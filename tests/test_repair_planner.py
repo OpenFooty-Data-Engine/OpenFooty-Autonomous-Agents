@@ -3,6 +3,7 @@ from dataclasses import replace
 
 from openfooty_agents.coordinator.ledger import LedgerSnapshot
 from openfooty_agents.coordinator.scheduler import TaskStatus
+from openfooty_agents.coordinator.review import _build_repair_task
 from openfooty_agents.recovery.repair_planner import (
     RepairRequest, enqueue_repair_task,
 )
@@ -82,6 +83,21 @@ class RepairPlannerTests(unittest.TestCase):
         plan = enqueue_repair_task(snapshot, "task-1", self.request())
         self.assertFalse(plan.created)
         self.assertIn("Recursive", plan.reason)
+
+
+    def test_review_only_control_plane_cannot_enter_repair_dispatch(self):
+        task = Task(
+            task_id="control-plane-repair",
+            repository="OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
+            title="Attempt control-plane repair",
+            priority=1,
+            work_items=(WorkItem(
+                "item", "Change control plane", ("module.py",), ("Tests pass",),
+            ),),
+            acceptance_criteria=("Rejected",),
+        )
+        with self.assertRaisesRegex(ValueError, "Review-only"):
+            _build_repair_task(task, None, None, {})
 
 
 if __name__ == "__main__":

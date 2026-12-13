@@ -46,6 +46,20 @@ class SafeMergeGateTests(unittest.TestCase):
         self.assertTrue(decision.dry_run)
         self.assertFalse(decision.should_merge)
 
+    def test_organization_wildcard_allowlists_new_repositories(self):
+        org_policy = policy(allowed_repositories=("OpenFooty-Data-Engine/*",))
+        org_evidence = evidence(
+            repository="OpenFooty-Data-Engine/new-repository",
+            checkpoint_repository="OpenFooty-Data-Engine/new-repository",
+        )
+        self.assertTrue(evaluate_merge(org_evidence, org_policy).eligible)
+
+        external = evidence(
+            repository="external/new-repository",
+            checkpoint_repository="external/new-repository",
+        )
+        self.assertFalse(evaluate_merge(external, org_policy).eligible)
+
     def test_missing_task_executor_or_external_checkpoint_is_rejected(self):
         self.assertFalse(evaluate_merge(evidence(task_executor_login=""), policy()).eligible)
         self.assertFalse(evaluate_merge(evidence(checkpoint_repository=""), policy()).eligible)

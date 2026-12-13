@@ -22,7 +22,7 @@ import tempfile
 import time
 from typing import Any, Mapping
 
-from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
+from openfooty_agents.contracts.role_contract import REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.coordinator.concurrency import map_bounded as _map_bounded
 from openfooty_agents.policies.access_policy import (
     APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS,

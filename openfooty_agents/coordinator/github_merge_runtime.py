@@ -15,7 +15,7 @@ from urllib.parse import quote
 from openfooty_agents.coordinator.github_checks import latest_gating_checks
 from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
-    evaluate_merge, serialize_merge_audit,
+    evaluate_merge, repository_matches_allowlist, serialize_merge_audit,
 )
 from openfooty_agents.coordinator.review import REVIEW_ROLE, decode_review_checkpoint
 from openfooty_agents.coordinator.scheduler import TaskStatus
@@ -226,9 +226,17 @@ class PublisherGitHubAPI(GitHubAPI):
 
 def load_policy(path: str, repository: str) -> MergePolicy:
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
-    if repository not in raw.get("allowed_repositories", []):
+    allowed = tuple(raw.get("allowed_repositories", []))
+    if not repository_matches_allowlist(repository, allowed):
         raise ValueError(f"Repository is not allowlisted: {repository}")
-    required = raw.get("required_checks_by_repository", {}).get(repository, [])
+    checks_by_repository = raw.get("required_checks_by_repository", {})
+    required = checks_by_repository.get(repository)
+    if required is None:
+        owner = repository.partition("/")[0]
+        for pattern in (f"{owner}/*", "*"):
+            if pattern in checks_by_repository:
+                required = checks_by_repository[pattern]
+                break
     if not required: raise ValueError(f"No required checks configured for {repository}")
     if raw.get("enabled") is True or raw.get("dry_run") is False:
         for key in ("auditor_logins", "owner_logins"):
@@ -237,7 +245,7 @@ def load_policy(path: str, repository: str) -> MergePolicy:
     return MergePolicy(
         version=str(raw["version"]), enabled=raw.get("enabled") is True,
         dry_run=raw.get("dry_run") is not False,
-        allowed_repositories=tuple(raw.get("allowed_repositories", [])),
+        allowed_repositories=allowed,
         allowed_base_branches=tuple(raw.get("allowed_base_branches", [])),
         required_checks=tuple(required), auditor_logins=tuple(raw.get("auditor_logins", [])),
         owner_logins=tuple(raw.get("owner_logins", [])),
