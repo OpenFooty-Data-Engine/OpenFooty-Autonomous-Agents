@@ -22,13 +22,6 @@ concurrency:
   group: openfooty-agent-completion
   cancel-in-progress: false
 
-env:
-  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-  GEMINI_ZERO_COST_CONFIRMED: "true"
-  GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
-  COMPLETION_MAX_REQUESTS: "20"
-  COMPLETION_MAX_TOKENS: "20000"
-
 jobs:
   investigate:
     runs-on: ubuntu-latest
@@ -83,6 +76,11 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
           QUEUE_PATH: ${{ steps.queue.outputs.path }}
           COMPLETION_MAX_ITEMS: ${{ github.event.inputs.max_items || '20' }}
+          COMPLETION_MAX_REQUESTS: "20"
+          COMPLETION_MAX_TOKENS: "20000"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_ZERO_COST_CONFIRMED: "true"
+          GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
         run: |
           python - <<'PY'
           import json, os

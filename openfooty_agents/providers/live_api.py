@@ -124,6 +124,12 @@ async def generate_live_text(
         ) as session:
             await session.send_realtime_input(text=prompt)
             result = await receive_turn(session)
+            refusal_terms = (
+                "i can't assist", "i cannot assist", "i can't help", "i cannot help",
+                "i'm unable to", "i am unable to", "blocked the response", "safety",
+            )
+            if not result or any(term in result.casefold() for term in refusal_terms):
+                raise LiveOutputError("model refused or returned no content")
             if validate is not None:
                 try:
                     validate(result)

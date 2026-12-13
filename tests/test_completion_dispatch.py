@@ -121,6 +121,26 @@ class CompletionDispatchTests(unittest.TestCase):
         self.assertEqual(outcome.artifact_kind, "completion_candidates")
         self.assertEqual(len(outcome.artifact_sha256), 64)
 
+    def test_executor_honours_the_configured_output_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            default_dir = Path(directory) / "default"
+            configured_dir = Path(directory) / "configured"
+            queue_path = Path(directory) / "queue.json"
+            queue_path.write_text(json.dumps({"items": [_item()]}), encoding="utf-8")
+            executor = CompletionInvestigationExecutor(
+                output_dir=default_dir,
+                investigate=lambda prompt: json.dumps(_envelope()),
+            )
+            task = type("Task", (), {"role": "data_completion"})()
+            with patch.dict(os.environ, {
+                "OPENFOOTY_COMPLETION_QUEUE": str(queue_path),
+                "OPENFOOTY_COMPLETION_OUTPUT": str(configured_dir),
+            }):
+                outcome = executor(task)
+            self.assertTrue(outcome.success)
+            self.assertTrue((configured_dir / "completion_candidates.json").exists())
+            self.assertFalse((default_dir / "completion_candidates.json").exists())
+
     def test_executor_rejects_other_roles(self):
         executor = CompletionInvestigationExecutor(
             output_dir="unused", investigate=lambda prompt: "{}",

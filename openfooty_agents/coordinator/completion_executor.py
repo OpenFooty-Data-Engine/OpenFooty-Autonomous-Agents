@@ -52,7 +52,13 @@ class CompletionInvestigationExecutor:
             self._investigate = build_grounded_investigator()
         return self._investigate
 
-    def run(self, task, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    def run(
+        self,
+        task,
+        items: Iterable[Mapping[str, Any]],
+        *,
+        output_dir: str | Path | None = None,
+    ) -> dict[str, Any]:
         if str(getattr(task, "role", "")) != Role.DATA_COMPLETION.value:
             raise CompletionInvestigationError(
                 "Only the data_completion role may run completion investigation"
@@ -64,19 +70,26 @@ class CompletionInvestigationExecutor:
             model_id=self.model_id,
             allowed_hosts=self.allowed_hosts,
         )
-        candidates_path, report_path = write_worker_artifacts(result, self.output_dir)
+        target = Path(output_dir) if output_dir is not None else self.output_dir
+        candidates_path, report_path = write_worker_artifacts(result, target)
         return {
             "result": result,
             "candidates_path": str(candidates_path),
             "report_path": str(report_path),
         }
 
-    def run_from_queue_file(self, task, queue_path: str | Path) -> dict[str, Any]:
+    def run_from_queue_file(
+        self,
+        task,
+        queue_path: str | Path,
+        *,
+        output_dir: str | Path | None = None,
+    ) -> dict[str, Any]:
         payload = json.loads(Path(queue_path).read_text(encoding="utf-8"))
         items = payload.get("items") if isinstance(payload, Mapping) else payload
         if not isinstance(items, list):
             raise CompletionInvestigationError("Queue file must contain a list of items")
-        return self.run(task, items)
+        return self.run(task, items, output_dir=output_dir)
 
     def __call__(self, task) -> ExecutionOutcome:
         """Ledger executor entry point: complete on an artifact, never a PR."""
@@ -91,9 +104,11 @@ class CompletionInvestigationExecutor:
                 False, FailureKind.CONFIGURATION,
                 "Completion queue artifact path is not configured",
             )
-        output_dir = os.environ.get("OPENFOOTY_COMPLETION_OUTPUT", str(self.output_dir))
+        output_dir = os.environ.get("OPENFOOTY_COMPLETION_OUTPUT", "").strip()
         try:
-            artifacts = self.run_from_queue_file(task, queue_path)
+            artifacts = self.run_from_queue_file(
+                task, queue_path, output_dir=output_dir or self.output_dir
+            )
             digest = hashlib.sha256(
                 Path(artifacts["candidates_path"]).read_bytes()
             ).hexdigest()

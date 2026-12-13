@@ -31,6 +31,7 @@ _OFFSET = re.compile(
     re.IGNORECASE,
 )
 _DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ASCII_INTEGER = re.compile(r"^[0-9]+$")
 _RESULT_STATUSES = frozenset({
     "completed", "final", "postponed", "cancelled", "abandoned",
     "scheduled", "live", "unknown",
@@ -246,7 +247,7 @@ def validate_candidate(
         if not _OFFSET.search(quote):
             reasons.append("TIMEZONE_SOURCE_HAS_NO_UTC_OFFSET")
     elif field_name in _SCORE_FIELDS:
-        if not value.isdigit() or int(value) > 99:
+        if not _ASCII_INTEGER.fullmatch(value) or int(value) > 99:
             reasons.append("SCORE_OUT_OF_RANGE")
     elif field_name == "result_status":
         if value.casefold() not in _RESULT_STATUSES:
@@ -311,6 +312,15 @@ def run_completion_worker(
     candidates: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
     for item in queue_items:
+        if str(item.get("abstain_reason") or "").strip():
+            prompt = build_investigation_prompt(item)
+            candidates.append(validate_candidate(
+                item, {}, model_id=model_id,
+                prompt_sha256=_canonical_sha256(prompt),
+                response_sha256=_canonical_sha256(""),
+                allowed_hosts=allowed_hosts, aggregator_hosts=aggregator_hosts,
+            ))
+            continue
         prompt = build_investigation_prompt(item)
         try:
             active_budget.consume(estimate_tokens(prompt))
@@ -324,9 +334,11 @@ def run_completion_worker(
             continue
 
         response_text = ""
+        response_model = model_id
         try:
             response = investigate(prompt)
             response_text = response.text if hasattr(response, "text") else str(response)
+            response_model = str(getattr(response, "model", "") or model_id)
             envelope = parse_json_object(response_text)
         except ProviderError as exc:
             errors.append({
@@ -368,7 +380,7 @@ def run_completion_worker(
             continue
 
         candidates.append(validate_candidate(
-            item, envelope, model_id=model_id,
+            item, envelope, model_id=response_model,
             prompt_sha256=_canonical_sha256(prompt),
             response_sha256=_canonical_sha256(response_text),
             allowed_hosts=allowed_hosts, aggregator_hosts=aggregator_hosts,

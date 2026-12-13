@@ -87,6 +87,28 @@ class CompletionWorkerTests(unittest.TestCase):
             "TIMEZONE_NOT_INFERABLE_FROM_LOCAL_TIME",
         )
 
+    def test_hard_abstention_does_not_call_the_model_or_spend_budget(self):
+        calls = []
+        result = run_completion_worker(
+            [_item(abstain_reason="TIMEZONE_NOT_INFERABLE_FROM_LOCAL_TIME")],
+            lambda prompt: calls.append(prompt) or json.dumps(_envelope()),
+            budget=InvestigationBudget(max_requests=1, max_tokens=100000),
+        )
+        self.assertEqual(calls, [])
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "ABSTAIN")
+        self.assertEqual(result["budget"]["requests"], 0)
+        self.assertEqual(result["budget"]["tokens"], 0)
+
+    def test_candidate_records_the_model_that_answered(self):
+        class Response:
+            model = "gemini-3.6-flash"
+            text = json.dumps(_envelope())
+
+        result = run_completion_worker(
+            [_item()], lambda prompt: Response(), model_id="gemini-3.8-flash",
+        )
+        self.assertEqual(result["candidates"][0]["model_id"], "gemini-3.6-flash")
+
     def test_budget_exhaustion_abstains_without_calling_the_model(self):
         calls = []
         result = run_completion_worker(

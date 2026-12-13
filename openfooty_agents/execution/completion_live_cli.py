@@ -19,6 +19,7 @@ from openfooty_agents.execution.completion_worker import (
     parse_json_object,
     validate_candidate,
 )
+from openfooty_agents.providers.gemini_model_router import QuotaLedger
 from openfooty_agents.providers.live_api import generate_live_text
 
 
@@ -35,6 +36,7 @@ def investigate_item(
     *,
     model: str | None = None,
     environ: Mapping[str, str] | None = None,
+    ledger=None,
 ) -> dict[str, Any]:
     """Run one grounded Live turn and return a locally validated candidate."""
     prompt = build_investigation_prompt(item)
@@ -42,6 +44,7 @@ def investigate_item(
         prompt,
         model=model,
         environ=environ,
+        ledger=ledger or QuotaLedger("completion-run/live_quota_ledger.json"),
         grounding=True,
         validate=_validate_json,
     ))

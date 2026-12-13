@@ -146,6 +146,11 @@ class LiveCompletionTests(unittest.TestCase):
             _run(["I cannot help with that"], validate=validate)
         self.assertEqual(raised.exception.kind, FailureKind.INVALID_OUTPUT)
 
+    def test_refusal_text_is_rejected_without_a_retry(self):
+        with self.assertRaises(ProviderError) as raised:
+            _run(["I cannot assist with that request"], validate=lambda text: None)
+        self.assertEqual(raised.exception.kind, FailureKind.INVALID_OUTPUT)
+
     def test_timeout_fails_closed_and_cools_down(self):
         ledger = _Ledger()
         with self.assertRaises(ProviderError) as raised:
