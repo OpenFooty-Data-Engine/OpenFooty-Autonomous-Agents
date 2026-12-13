@@ -541,6 +541,16 @@ def _qualified_auditor_fallbacks(excluded: tuple[str, ...]) -> tuple[str, ...]:
     without its zero-cost confirmation is never considered as a fallback.
     The caller still verifies provider diversity before submitting a review.
     """
+    # This owner-maintained allowlist is populated only after a provider's
+    # account, free entitlement, data policy and live review smoke test have
+    # been verified. General provider readiness alone is not qualification.
+    allowed = {
+        item.strip().lower()
+        for item in os.environ.get("OPENFOOTY_AUDITOR_FALLBACK_PROVIDERS", "").split(",")
+        if item.strip()
+    }
+    if not allowed:
+        return ()
     try:
         ready = {
             item.get("provider")
@@ -553,7 +563,9 @@ def _qualified_auditor_fallbacks(excluded: tuple[str, ...]) -> tuple[str, ...]:
     blocked = {name.casefold() for name in excluded}
     return tuple(
         provider for provider in ordered
-        if provider in ready and provider.casefold() not in blocked
+        if provider in ready
+        and provider in allowed
+        and provider.casefold() not in blocked
     )
 
 
