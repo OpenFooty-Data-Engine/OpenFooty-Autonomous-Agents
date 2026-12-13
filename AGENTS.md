@@ -23,6 +23,13 @@ Model IDs resolve as `secrets.<NAME>_MODEL`, then `vars.<NAME>_MODEL`, then a do
 - Let the gate merge. An admin merge of a head the gate would refuse leaves a permanently failed record, because the settled evidence is read back against the checkpoint.
 - The auditor cannot see code outside its excerpt. If a finding misreads control flow, suspect the excerpt before rewriting the code.
 - `pull_request_review` runs of `merge-reconciliation.yml` end in `startup_failure` by design (the workflow declares no such trigger); `tests/` pins that.
+- Review is ordered from the open pull-request list, not from the ledger and not from check status: `--review-open-prs-only` reviews a head whose checks are queued, failing, or whose base moved. The merge gate keeps its own green-check and base-bound-run requirement, so reviewing early cannot land anything early.
+- Read `review_orders` and `review_order_counts` in the dispatch output before assuming a pull request was reviewed. `review_not_ordered` (including a provider cooldown) and `empty_body_approval` fail the run on purpose; `draft_not_reviewable`, `waiting_for_allowed_base_branch`, `not_open` and `already_reviewed` do not.
+- Check a review's body through the REST field `body`, not through `gh pr view --json reviews`, which reports `commitId: null` for reviews whose `commit_id` is in fact set. An approval whose body is empty states nothing: read the diff yourself rather than treating the checkmark as evidence. `stored_body_empty` in the dispatch output separates a body the API dropped from one that was never built.
+
+## Measuring the loop
+
+`controlled-live-provider-smoke.yml` mode `round_trip` drives engineering → review → correction → tests → re-review against a fixture with a planted defect. `qualified` requires four things, not an average: the patch applied, the trusted tests passed, the reviewer rejected a deliberately broken diff, and the final review was clean. A run that applies a patch and approves a broken diff has measured nothing. The apply and test stages use the production `prepare_patch_in_checkout` and `run_trusted_tests_on_prepared_checkout`, so a failure means execution would fail too.
 
 ## Checks
 
