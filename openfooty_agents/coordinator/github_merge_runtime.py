@@ -25,6 +25,11 @@ from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStor
 API = "https://api.github.com"
 GRAPHQL = "https://api.github.com/graphql"
 
+# GitHub paginates every list endpoint. A malformed or malicious Link header or
+# cursor can otherwise keep a cycle alive forever; bound both the cycle and the
+# total page count.
+MAX_PAGINATION_PAGES = 1000
+
 class GitHubAPI:
     def __init__(
         self, token: str, opener=urllib.request.urlopen, *,
@@ -121,7 +126,13 @@ class GitHubAPI:
         return self.request("GET", API + path, fresh=fresh)[0]
     def pages(self, path: str, *, fresh: bool = False) -> list[dict]:
         rows, url = [], API + path
+        seen: set[str] = set()
         while url:
+            if url in seen:
+                raise RuntimeError("github_api_pagination_loop")
+            if len(seen) >= MAX_PAGINATION_PAGES:
+                raise RuntimeError("github_api_pagination_limit")
+            seen.add(url)
             page, headers = self.request("GET", url, fresh=fresh)
             if not isinstance(page, list): raise RuntimeError("github_api_expected_list")
             rows.extend(page)
@@ -234,6 +245,29 @@ def load_policy(path: str, repository: str) -> MergePolicy:
         high_risk_prefixes=tuple(raw.get("high_risk_prefixes", [])),
         merge_method=raw.get("merge_method", "squash"))
 
+def _review_threads(reader, query: str, variables: dict) -> list[MergeThread]:
+    """Read every review-thread page, refusing a repeated or endless cursor."""
+    threads: list[MergeThread] = []
+    cursor = None
+    seen_cursors: set[str] = set()
+    for _ in range(MAX_PAGINATION_PAGES):
+        data = reader.graphql(query, {**variables, "cursor": cursor})
+        connection = data["repository"]["pullRequest"]["reviewThreads"]
+        threads.extend(
+            MergeThread(item["id"], bool(item["isResolved"]))
+            for item in connection["nodes"]
+        )
+        page = connection["pageInfo"]
+        if not page["hasNextPage"]:
+            return threads
+        next_cursor = page.get("endCursor")
+        if not next_cursor or next_cursor in seen_cursors:
+            raise RuntimeError("github_graphql_pagination_loop")
+        seen_cursors.add(next_cursor)
+        cursor = next_cursor
+    raise RuntimeError("github_graphql_pagination_limit")
+
+
 def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: MergePolicy, ledger_token: str | None = None, evidence_api: GitHubAPI | None = None, *, fresh: bool = False) -> MergeEvidence:
     # A fresh pass is used immediately before merging. Clear any same-cycle
     # reads before collecting the complete evidence set again.
@@ -309,14 +343,9 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
         }
       }
     }"""
-    threads, cursor = [], None
-    while True:
-        data = reader.graphql(query, {"owner": owner, "name": name, "number": number, "cursor": cursor})
-        connection = data["repository"]["pullRequest"]["reviewThreads"]
-        threads.extend(MergeThread(n["id"], bool(n["isResolved"])) for n in connection["nodes"])
-        page = connection["pageInfo"]
-        if not page["hasNextPage"]: break
-        cursor = page["endCursor"]
+    threads = _review_threads(
+        reader, query, {"owner": owner, "name": name, "number": number},
+    )
     files = reader.pages(f"{prefix}/pulls/{number}/files?per_page=100")
     return MergeEvidence(
         repository=repository, pull_request=number, state=pr.get("state", ""),
