@@ -30,7 +30,7 @@ ROLE_PROVIDER_ORDER: dict[Role, tuple[str, ...]] = {
     Role.COORDINATOR: _role_order("gemini", "cloudflare"),
     Role.ENGINEERING: _role_order("gemini", "cloudflare"),
     Role.ENGINEERING2: _role_order("gemini", "cloudflare"),
-    Role.EVIDENCE_REVIEW: _role_order("gemini", "cloudflare"),
+    Role.EVIDENCE_REVIEW: _role_order("cloudflare", "gemini"),
     Role.AUDITOR: _role_order("cloudflare", "gemini"),
     Role.TESTING_RECOVERY: _role_order("cloudflare", "gemini"),
     Role.E2E_READINESS: _role_order("gemini", "cloudflare"),

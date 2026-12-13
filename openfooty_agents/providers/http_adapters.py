@@ -5,7 +5,7 @@ read from environment variables; callers must apply quota-aware routing.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import os
 import random
@@ -550,13 +550,15 @@ def generate_with_fallback(
     response_mime_type: str | None = None,
     response_schema: dict | None = None,
     cooldown_ledger=None,
+    model_overrides: Mapping[str, str] | None = None,
 ) -> ModelResponse:
     """Try configured providers with bounded, Retry-After-aware backoff.
 
     Explicit daily quota exhaustion skips a provider. Short-lived rate limits and
     transient errors receive one bounded retry; long Retry-After windows defer
     that provider and use only the next explicitly configured provider. No paid
-    or unlisted provider is ever added.
+    or unlisted provider is ever added. ``model_overrides`` pins one exact
+    model per provider so two roles can use two models from the same platform.
     """
     ordered = tuple(dict.fromkeys(
         name.strip().lower() for name in providers
@@ -591,10 +593,17 @@ def generate_with_fallback(
                     max_tokens=max_tokens,
                     response_mime_type=response_mime_type,
                     response_schema=response_schema,
+                    preferred_model=(model_overrides or {}).get("gemini"),
                 )
             else:
+                pinned = (model_overrides or {}).get(current)
                 response = generate(
-                    current, prompt, timeout_seconds=timeout_seconds,
+                    current, prompt,
+                    config=(
+                        replace(load_provider_config(current), model=pinned)
+                        if pinned else None
+                    ),
+                    timeout_seconds=timeout_seconds,
                     max_tokens=max_tokens,
                     response_mime_type=(
                         response_mime_type if current in ("gemini", "cloudflare", "openrouter") else None

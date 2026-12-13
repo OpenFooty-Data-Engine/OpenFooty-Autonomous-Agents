@@ -19,6 +19,7 @@ from openfooty_agents.coordinator.concurrency import map_bounded as _map_bounded
 from openfooty_agents.providers.gemini_model_router import TASK_MODEL_ORDER
 from openfooty_agents.providers.http_adapters import ProviderError, generate_with_fallback
 from openfooty_agents.providers.routing import FailureKind
+from openfooty_agents.providers.model_allocation import role_model_overrides
 from openfooty_agents.providers.role_routing import providers_for_role
 from openfooty_agents.contracts.role_contract import Role
 
@@ -404,6 +405,15 @@ def _live_review_fallback_eligible(exc: Exception, provider: str) -> bool:
     return isinstance(exc, ValueError) and str(exc).startswith("auditor_model_")
 
 
+def _auditor_model_overrides() -> dict[str, str]:
+    """Pin the auditor to the roster's allocated model per provider.
+
+    The single CLOUDFLARE_MODEL variable cannot give the auditor a different
+    model from engineering, so the roster decides here instead.
+    """
+    return role_model_overrides(Role.AUDITOR)
+
+
 def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
     # The provider adapter already retries once and the Gemini router tries
     # every allowlisted text model. If that entire lane still reports a
@@ -422,6 +432,7 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
                 task="evidence_review" if provider == "gemini" else None,
                 response_mime_type="application/json", response_schema=_REVIEW_SCHEMA,
                 cooldown_ledger=cooldown_ledger,
+                model_overrides=_auditor_model_overrides(),
             )
             return response.model, _parse_review(response.text)
         except ProviderError as exc:

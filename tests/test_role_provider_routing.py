@@ -13,9 +13,9 @@ class RoleProviderRoutingTests(unittest.TestCase):
         self.assertNotIn("deepseek", providers)
         self.assertNotIn("zai", providers)
 
-    def test_evidence_review_prefers_gemini_with_cloudflare_fallback(self):
+    def test_evidence_review_prefers_cloudflare_with_gemini_fallback(self):
         providers = providers_for_role(Role.EVIDENCE_REVIEW)
-        self.assertEqual(providers[:2], ("gemini", "cloudflare"))
+        self.assertEqual(providers[:2], ("cloudflare", "gemini"))
         self.assertNotIn("groq", providers)
         self.assertNotIn("kimi", providers)
         self.assertNotIn("deepseek", providers)
@@ -28,7 +28,7 @@ class RoleProviderRoutingTests(unittest.TestCase):
             Role.COORDINATOR: ("gemini", "cloudflare"),
             Role.ENGINEERING: ("gemini", "cloudflare"),
             Role.ENGINEERING2: ("gemini", "cloudflare"),
-            Role.EVIDENCE_REVIEW: ("gemini", "cloudflare"),
+            Role.EVIDENCE_REVIEW: ("cloudflare", "gemini"),
             Role.AUDITOR: ("cloudflare", "gemini"),
             Role.TESTING_RECOVERY: ("cloudflare", "gemini"),
             Role.E2E_READINESS: ("gemini", "cloudflare"),

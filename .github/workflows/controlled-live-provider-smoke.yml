@@ -24,13 +24,15 @@ on:
         required: false
         type: string
       mode:
-        description: Ping, or prove the provider can satisfy the reviewer's JSON schema
+        description: Ping, reviewer schema, or a bounded engineering/correction patch check
         required: false
         type: choice
         default: ping
         options:
           - ping
           - review_schema
+          - engineering
+          - correction
 
 permissions:
   contents: read
@@ -48,6 +50,7 @@ jobs:
       contents: read
     env:
       LIVE_PROVIDER: ${{ inputs.provider }}
+      LIVE_MODE: ${{ inputs.mode }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
       GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED }}
@@ -187,6 +190,79 @@ jobs:
               "status": "success", "mode": "review_schema", "provider": response.provider,
               "model": response.model, "decision": review["decision"],
               "findings": len(review["findings"]), "schema_valid": True,
+              "response_content_logged": False, "fallback_used": False,
+              "repository_write_performed": False,
+          }, sort_keys=True))
+          PY
+      - name: Prove one bounded engineering or correction patch
+        if: inputs.mode == 'engineering' || inputs.mode == 'correction'
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from openfooty_agents.providers.code_patch import (
+              PatchProposalError, parse_patch_proposal,
+          )
+          from openfooty_agents.providers.http_adapters import (
+              ProviderError, generate, load_provider_config,
+          )
+
+          PATCH_SCHEMA = {
+              "type": "OBJECT",
+              "properties": {
+                  "summary": {"type": "STRING"},
+                  "patch": {"type": "STRING"},
+                  "tests": {"type": "ARRAY", "items": {"type": "STRING"}},
+              },
+              "required": ["summary", "patch", "tests"],
+          }
+          TARGET = "sample/ratio.py"
+          CURRENT = "def ratio(total, count):\n    return total / count\n"
+          TASK = {
+              "engineering": (
+                  "Implement ratio(total, count) so it returns None when count is 0 "
+                  "and total / count otherwise."
+              ),
+              "correction": (
+                  "tests/test_ratio.py::test_ratio_zero fails with ZeroDivisionError: "
+                  "division by zero. Correct ratio(total, count) so the test passes."
+              ),
+          }[os.environ["LIVE_MODE"]]
+          PROMPT = (
+              "You are a software engineer. " + TASK + "\n"
+              "Return one JSON object with summary, patch and tests. The patch must be a "
+              "complete unified diff against " + TARGET + " with diff --git, --- and +++ headers.\n"
+              "CURRENT FILE " + TARGET + ":\n" + CURRENT
+          )
+
+          provider = os.environ["LIVE_PROVIDER"]
+          try:
+              response = generate(
+                  provider, PROMPT, config=load_provider_config(provider),
+                  timeout_seconds=90, max_tokens=1024,
+                  response_mime_type="application/json", response_schema=PATCH_SCHEMA,
+              )
+              proposal = parse_patch_proposal(response.text, {TARGET})
+          except ProviderError as exc:
+              print(json.dumps({
+                  "status": "failure", "mode": os.environ["LIVE_MODE"], "provider": provider,
+                  "failure_kind": exc.kind.value, "http_status": exc.status_code,
+                  "provider_error_body_logged": False, "credentials_logged": False,
+              }, sort_keys=True))
+              raise
+          except (PatchProposalError, ValueError) as exc:
+              print(json.dumps({
+                  "status": "failure", "mode": os.environ["LIVE_MODE"], "provider": provider,
+                  "failure_kind": "unusable_patch_proposal", "detail": str(exc)[:160],
+                  "provider_error_body_logged": False, "credentials_logged": False,
+              }, sort_keys=True))
+              raise
+          print(json.dumps({
+              "status": "success", "mode": os.environ["LIVE_MODE"],
+              "provider": response.provider, "model": response.model,
+              "patch_bytes": len(proposal.patch.encode("utf-8")),
+              "tests_proposed": len(proposal.tests),
+              "targets_the_fixture": TARGET in proposal.patch,
               "response_content_logged": False, "fallback_used": False,
               "repository_write_performed": False,
           }, sort_keys=True))
