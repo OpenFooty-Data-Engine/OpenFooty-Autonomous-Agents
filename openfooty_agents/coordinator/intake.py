@@ -8,10 +8,12 @@ import json
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, split_task, validate_task
 from openfooty_agents.policies.access_policy import (
+    ACTIONS_PROFILE,
     APP_PROFILE,
     ENGINE_PROFILE,
     SANDBOX_PROFILE,
     MAX_TARGETS,
+    RepositoryAccessProfile,
     safe_relative,
 )
 
@@ -20,6 +22,7 @@ _PROFILES = {
     APP_PROFILE.repository: APP_PROFILE,
     ENGINE_PROFILE.repository: ENGINE_PROFILE,
     SANDBOX_PROFILE.repository: SANDBOX_PROFILE,
+    ACTIONS_PROFILE.repository: ACTIONS_PROFILE,
 }
 
 
@@ -120,7 +123,13 @@ def _validate_new_task(task: Task) -> None:
         raise ValueError("New tasks cannot carry execution, checkpoint, or stale scan state")
     profile = _PROFILES.get(task.repository)
     if profile is None:
-        raise ValueError("No task intake access profile exists for this repository")
+        # Future repositories are eligible through ALLOWED_ORGANIZATIONS. Intake
+        # applies the generic blocked-path rules; the owner-reviewed runtime
+        # policy still enforces the repository's exact allowed_paths at execution.
+        profile = RepositoryAccessProfile(
+            key=task.repository, repository=task.repository,
+            owner_signoff_paths=frozenset(), allowed_cloud_agent_paths=frozenset(),
+        )
     paths = tuple(path for item in task.work_items for path in item.paths)
     if len(paths) > MAX_TARGETS:
         raise ValueError("Task path scope exceeds the intake limit")

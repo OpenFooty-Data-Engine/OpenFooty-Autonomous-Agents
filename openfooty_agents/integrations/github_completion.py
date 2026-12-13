@@ -8,7 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+from openfooty_agents.contracts.role_contract import is_allowed_repository
 from openfooty_agents.coordinator.completion import (
     CheckEvidence,
     CompletionEvidence,
@@ -163,7 +163,7 @@ class GitHubCompletionEvidenceReader:
         whether the pull request is already merged. That decides between a
         terminal record and one a human can still act on.
         """
-        if repository not in ALLOWED_REPOSITORIES:
+        if not is_allowed_repository(repository):
             raise ValueError("Repository is outside the approved project scope")
         if isinstance(pull_request, bool) or not isinstance(pull_request, int) or pull_request < 1:
             raise ValueError("Pull request number must be positive")
@@ -187,7 +187,7 @@ class GitHubCompletionEvidenceReader:
         One request replaces a full evidence read while the answer is yes: a
         record cannot settle until every required check completes successfully.
         """
-        if repository not in ALLOWED_REPOSITORIES:
+        if not is_allowed_repository(repository):
             raise ValueError("Repository is outside the approved project scope")
         if isinstance(pull_request, bool) or not isinstance(pull_request, int) or pull_request < 1:
             raise ValueError("Pull request number must be positive")
@@ -225,7 +225,7 @@ class GitHubCompletionEvidenceReader:
         Returns None when the answer cannot be trusted, and the caller then
         falls back to a full read.
         """
-        if repository not in ALLOWED_REPOSITORIES:
+        if not is_allowed_repository(repository):
             raise ValueError("Repository is outside the approved project scope")
         if isinstance(pull_request, bool) or not isinstance(pull_request, int) or pull_request < 1:
             raise ValueError("Pull request number must be positive")
@@ -268,7 +268,7 @@ class GitHubCompletionEvidenceReader:
         owner_logins: tuple[str, ...] = (),
     ) -> CompletionEvidence:
         """Fetch current evidence; decisions and findings bind to the exact PR head."""
-        if repository not in ALLOWED_REPOSITORIES:
+        if not is_allowed_repository(repository):
             raise ValueError("Repository is outside the approved project scope")
         if isinstance(pull_request, bool) or not isinstance(pull_request, int) or pull_request < 1:
             raise ValueError("Pull request number must be positive")

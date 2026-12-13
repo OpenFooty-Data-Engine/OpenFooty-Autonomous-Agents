@@ -1,7 +1,10 @@
 """Regression tests for shared role capabilities and SHA-bound handoffs."""
 import unittest
 
-from openfooty_agents.contracts.role_contract import Action, HandoffManifest, Role, permits
+from openfooty_agents.contracts.role_contract import (
+    ALLOWED_ORGANIZATIONS, ALLOWED_REPOSITORIES, Action, HandoffManifest, Role,
+    is_allowed_repository, is_review_only_repository, permits,
+)
 
 
 class RoleCapabilityTests(unittest.TestCase):
@@ -36,6 +39,32 @@ class RoleCapabilityTests(unittest.TestCase):
             HandoffManifest.create(valid_repo, 1, "bad-sha", ("README.md",))
         with self.assertRaises(ValueError):
             HandoffManifest.create(valid_repo, 1, "a" * 40, ("README.md", "README.md"))
+
+    def test_all_organization_repositories_are_eligible(self):
+        self.assertEqual(ALLOWED_ORGANIZATIONS, frozenset({"OpenFooty-Data-Engine"}))
+        for repository in ALLOWED_REPOSITORIES:
+            self.assertTrue(is_allowed_repository(repository))
+        self.assertTrue(is_allowed_repository("OpenFooty-Data-Engine/OpenFooty-Agent-Actions"))
+        self.assertTrue(is_allowed_repository("OpenFooty-Data-Engine/new-repository"))
+        self.assertTrue(is_review_only_repository(
+            "openfooty-data-engine/openfooty-autonomous-agents",
+        ))
+        self.assertFalse(is_review_only_repository(
+            "OpenFooty-Data-Engine/OpenFooty-Agent-Actions",
+        ))
+        self.assertFalse(is_allowed_repository("external/OpenFooty-Data-Engine"))
+        self.assertFalse(is_allowed_repository("OpenFooty-Data-Engine"))
+        self.assertFalse(is_allowed_repository("OpenFooty-Data-Engine/"))
+        self.assertFalse(is_allowed_repository("OpenFooty-Data-Engine/owner/repo"))
+        self.assertFalse(is_allowed_repository("OpenFooty-Data-Engine/.."))
+        self.assertFalse(is_allowed_repository("OpenFooty-Data-Engine/bad name"))
+        self.assertFalse(is_allowed_repository(None))
+
+    def test_handoff_accepts_a_new_organization_repository(self):
+        manifest = HandoffManifest.create(
+            "OpenFooty-Data-Engine/OpenFooty-Agent-Actions", 3, "a" * 40, ("README.md",),
+        )
+        self.assertEqual(manifest.repository, "OpenFooty-Data-Engine/OpenFooty-Agent-Actions")
 
     def test_all_seven_operational_seats_have_explicit_least_privilege_actions(self):
         self.assertTrue(permits(Role.COORDINATOR, Action.DISPATCH_TASK))

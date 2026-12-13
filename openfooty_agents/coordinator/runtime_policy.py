@@ -10,9 +10,9 @@ from typing import Any, Mapping
 from openfooty_agents.coordinator.acceptance import (
     AcceptanceContractError, load_acceptance_contracts,
 )
-from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
+from openfooty_agents.contracts.role_contract import is_allowed_repository, is_review_only_repository
 from openfooty_agents.policies.access_policy import (
-    APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, RepositoryAccessProfile,
+    ACTIONS_PROFILE, APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, RepositoryAccessProfile,
 )
 
 
@@ -53,9 +53,9 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
         raise RuntimeConfigurationError("A unique trusted auditor allowlist is required")
     if not isinstance(repositories, dict) or not repositories:
         raise RuntimeConfigurationError("At least one target repository policy is required")
-    if set(repositories) - ALLOWED_REPOSITORIES:
+    if any(not is_allowed_repository(repository) for repository in repositories):
         raise RuntimeConfigurationError("Runtime policy includes an unapproved repository")
-    if set(repositories) & REVIEW_ONLY_REPOSITORIES:
+    if any(is_review_only_repository(repository) for repository in repositories):
         raise RuntimeConfigurationError("Runtime policy assigns an execution profile to a review-only repository")
     for repository, policy in repositories.items():
         if not isinstance(policy, dict) or set(policy) - {
@@ -133,9 +133,9 @@ def load_runtime_policy(raw: str) -> dict[str, Any]:
         raise RuntimeConfigurationError("Execution targets must be a unique non-empty list")
     if set(targets) - set(repositories):
         raise RuntimeConfigurationError("Execution targets need a reviewed repository policy")
-    if set(targets) - ALLOWED_REPOSITORIES:
+    if any(not is_allowed_repository(target) for target in targets):
         raise RuntimeConfigurationError("Execution targets must be approved repositories")
-    if set(targets) & REVIEW_ONLY_REPOSITORIES:
+    if any(is_review_only_repository(target) for target in targets):
         raise RuntimeConfigurationError("Review-only repositories cannot be execution targets")
     payload["execution_targets"] = list(targets)
     max_dispatch = payload.get("max_dispatch_per_cycle", 1)
@@ -191,6 +191,7 @@ _KNOWN_PROFILES = {
     APP_PROFILE.repository: APP_PROFILE,
     ENGINE_PROFILE.repository: ENGINE_PROFILE,
     SANDBOX_PROFILE.repository: SANDBOX_PROFILE,
+    ACTIONS_PROFILE.repository: ACTIONS_PROFILE,
 }
 
 

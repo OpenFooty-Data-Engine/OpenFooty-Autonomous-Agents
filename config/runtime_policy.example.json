@@ -7,7 +7,8 @@
   ],
   "execution_targets": [
     "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
-    "OpenFooty-Data-Engine/OpenFooty-Data-Engine"
+    "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
+    "OpenFooty-Data-Engine/OpenFooty-Agent-Actions"
   ],
   "repositories": {
     "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox": {
@@ -80,6 +81,28 @@
       "command_timeout_seconds": 600,
       "owner_signoff_required": false,
       "owner_logins": []
+    },
+    "OpenFooty-Data-Engine/OpenFooty-Agent-Actions": {
+      "required_checks": [
+        "test"
+      ],
+      "trusted_test_commands": [
+        [
+          "python",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "tests",
+          "-v"
+        ]
+      ],
+      "command_timeout_seconds": 300,
+      "owner_signoff_required": false,
+      "owner_logins": [],
+      "allowed_paths": [
+        "tests/test_actions.py"
+      ]
     }
   },
   "max_dispatch_per_cycle": 2,

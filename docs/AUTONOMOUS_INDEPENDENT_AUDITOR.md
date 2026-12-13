@@ -8,7 +8,8 @@ executor, central ledger writer, and merge actor.
 
 For fully automatic approval of new PRs, create an Actions secret named
 `OPENFOOTY_AUDITOR_TOKEN` using a fine-grained GitHub token for the independent
-account `CyGhJa002`. Grant it access to the three allowlisted target repositories
+account `CyGhJa002`. Grant it access to every repository listed in
+`review_intake_repositories` in `config/merge_policy.json`
 and only the permissions needed to read pull requests and submit pull-request
 reviews. Do not reuse the publisher, read-only, central-ledger, or merge token.
 

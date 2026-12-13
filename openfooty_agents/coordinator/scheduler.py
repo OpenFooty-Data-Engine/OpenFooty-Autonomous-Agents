@@ -7,7 +7,7 @@ from enum import Enum
 import re
 from typing import Iterable
 
-from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, Role, TASK_ROLES
+from openfooty_agents.contracts.role_contract import Role, TASK_ROLES, is_allowed_repository
 from openfooty_agents.providers.routing import FailureKind
 
 _SCAN_ID = re.compile(r"^[0-9a-f]{64}$")
@@ -117,7 +117,7 @@ def validate_attempt_budget(attempts: int, max_attempts: int, *, maximum: int = 
 def validate_task(task: Task) -> None:
     if not task.task_id.strip() or not task.title.strip():
         raise ValueError("Task identity and title are required")
-    if task.repository not in ALLOWED_REPOSITORIES:
+    if not is_allowed_repository(task.repository):
         raise ValueError("Task repository is outside the approved project scope")
     try:
         task_role = Role(task.role)

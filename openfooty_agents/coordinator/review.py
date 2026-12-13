@@ -6,7 +6,7 @@ import json
 import re
 from typing import Protocol
 
-from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, Role
+from openfooty_agents.contracts.role_contract import Role, is_allowed_repository
 from openfooty_agents.coordinator.completion import (
     StaleReviewCheckpointError, completion_evidence_errors,
 )
@@ -14,7 +14,8 @@ from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, apply_failure, validate_task
 from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.policies.access_policy import (
-    APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS, safe_relative,
+    ACTIONS_PROFILE, APP_PROFILE, ENGINE_PROFILE, SANDBOX_PROFILE, MAX_TARGETS,
+    RepositoryAccessProfile, safe_relative,
 )
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -24,6 +25,7 @@ _PROFILES = {
     APP_PROFILE.repository: APP_PROFILE,
     ENGINE_PROFILE.repository: ENGINE_PROFILE,
     SANDBOX_PROFILE.repository: SANDBOX_PROFILE,
+    ACTIONS_PROFILE.repository: ACTIONS_PROFILE,
 }
 _MAX_REPAIR_TASKS_PER_ORIGINAL = 3
 REVIEW_ROLE = "evidence_review"
@@ -64,7 +66,7 @@ class EvidenceReader(Protocol):
 def validate_review_checkpoint(checkpoint: ReviewCheckpoint) -> None:
     if not isinstance(checkpoint, ReviewCheckpoint):
         raise ValueError("A typed review checkpoint is required")
-    if checkpoint.repository not in ALLOWED_REPOSITORIES:
+    if not is_allowed_repository(checkpoint.repository):
         raise ValueError("Review repository is outside the approved project scope")
     if isinstance(checkpoint.pull_request, bool) or not isinstance(checkpoint.pull_request, int) or checkpoint.pull_request < 1:
         raise ValueError("Review pull request number is invalid")
@@ -337,7 +339,7 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
     validate_task(task)
     validate_review_checkpoint(checkpoint)
     if (
-        task.repository not in ALLOWED_REPOSITORIES
+        not is_allowed_repository(task.repository)
         or checkpoint.repository != task.repository
         or getattr(evidence, "repository", None) != task.repository
         or getattr(evidence, "pr_head_repository", None) != task.repository
@@ -365,7 +367,10 @@ def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks
         raise ValueError("Auditor feedback exceeds the bounded repair instruction limit")
     profile = _PROFILES.get(task.repository)
     if profile is None:
-        raise ValueError("No repair access profile exists for the target repository")
+        profile = RepositoryAccessProfile(
+            key=task.repository, repository=task.repository,
+            owner_signoff_paths=frozenset(), allowed_cloud_agent_paths=frozenset(),
+        )
 
     grouped: dict[str, list[str]] = {}
     finding_ids = []
@@ -574,7 +579,7 @@ def reconcile_review_once(
     if repositories is not None and (
         not isinstance(repositories, tuple) or not repositories
         or len(repositories) != len(set(repositories))
-        or any(repository not in ALLOWED_REPOSITORIES for repository in repositories)
+        or any(not is_allowed_repository(repository) for repository in repositories)
     ):
         raise ValueError("Review repository scope must contain unique approved repositories")
     selected_repositories = None if repositories is None else frozenset(repositories)
