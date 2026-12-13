@@ -35,8 +35,13 @@
       },
       "fallbacks": [
         {
+          "provider": "gemini",
+          "model_family": "Gemini Flash",
+          "model_id": "gemini-3.6-flash"
+        },
+        {
           "provider": "cloudflare",
-          "model_family": "Cloudflare Workers AI free model",
+          "model_family": "GLM-4.7 Flash (Workers AI free)",
           "model_id": "@cf/zai-org/glm-4.7-flash"
         }
       ],
@@ -60,8 +65,13 @@
       },
       "fallbacks": [
         {
+          "provider": "gemini",
+          "model_family": "Gemini Flash",
+          "model_id": "gemini-3.6-flash"
+        },
+        {
           "provider": "cloudflare",
-          "model_family": "Cloudflare Workers AI free model",
+          "model_family": "GLM-4.7 Flash (Workers AI free)",
           "model_id": "@cf/zai-org/glm-4.7-flash"
         }
       ],
@@ -158,10 +168,15 @@
       ],
       "primary": {
         "provider": "cloudflare",
-        "model_family": "GLM-4.7 Flash",
+        "model_family": "GLM-4.7 Flash (Workers AI free)",
         "model_id": "@cf/zai-org/glm-4.7-flash"
       },
       "fallbacks": [
+        {
+          "provider": "gemini",
+          "model_family": "Gemini Flash",
+          "model_id": "gemini-3.1-flash-lite"
+        },
         {
           "provider": "gemini",
           "model_family": "Gemini Flash",
@@ -188,7 +203,7 @@
       "fallbacks": [
         {
           "provider": "cloudflare",
-          "model_family": "Cloudflare Workers AI free model",
+          "model_family": "Gemma 4 26B A4B IT (Workers AI free)",
           "model_id": "@cf/google/gemma-4-26b-a4b-it"
         }
       ],
@@ -206,14 +221,14 @@
       ],
       "primary": {
         "provider": "cloudflare",
-        "model_family": "Gemma 4 26B or GLM-4.7 Flash",
+        "model_family": "Gemma 4 26B A4B IT (Workers AI free)",
         "model_id": "@cf/google/gemma-4-26b-a4b-it"
       },
       "fallbacks": [
         {
-          "provider": "gemini",
-          "model_family": "Gemini Flash",
-          "model_id": "gemini-3.8-flash"
+          "provider": "cloudflare",
+          "model_family": "GLM-4.7 Flash (Workers AI free)",
+          "model_id": "@cf/zai-org/glm-4.7-flash"
         }
       ],
       "risk_class": "data_quality",
@@ -235,9 +250,14 @@
       },
       "fallbacks": [
         {
-          "provider": "cloudflare",
-          "model_family": "Cloudflare Workers AI free model",
-          "model_id": "@cf/google/gemma-4-26b-a4b-it"
+          "provider": "gemini",
+          "model_family": "Gemini Flash",
+          "model_id": "gemma-4-31b-it"
+        },
+        {
+          "provider": "gemini",
+          "model_family": "Gemini Flash",
+          "model_id": "gemini-3.6-flash"
         }
       ],
       "risk_class": "research",
