@@ -128,7 +128,12 @@ async def generate_live_text(
                 "i can't assist", "i cannot assist", "i can't help", "i cannot help",
                 "i'm unable to", "i am unable to", "blocked the response", "safety",
             )
-            if not result or any(term in result.casefold() for term in refusal_terms):
+            # Only a standalone reply can be a refusal. A JSON envelope may
+            # legitimately quote the word "safety" in its evidence.
+            if not result or (
+                not result.lstrip().startswith("{")
+                and any(term in result.casefold() for term in refusal_terms)
+            ):
                 raise LiveOutputError("model refused or returned no content")
             if validate is not None:
                 try:

@@ -151,6 +151,15 @@ class LiveCompletionTests(unittest.TestCase):
             _run(["I cannot assist with that request"], validate=lambda text: None)
         self.assertEqual(raised.exception.kind, FailureKind.INVALID_OUTPUT)
 
+    def test_valid_json_containing_safety_word_is_not_a_refusal(self):
+        payload = '{"evidence": "the safety certificate confirms the venue"}'
+        response, session, _, _ = _run(
+            [payload],
+            validate=lambda text: json.loads(text),
+        )
+        self.assertEqual(response.text, payload)
+        self.assertEqual(len(session.sent), 1)
+
     def test_timeout_fails_closed_and_cools_down(self):
         ledger = _Ledger()
         with self.assertRaises(ProviderError) as raised:
