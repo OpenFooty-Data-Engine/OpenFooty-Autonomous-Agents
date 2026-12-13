@@ -150,6 +150,7 @@ class EvidenceGateParityTests(unittest.TestCase):
         self.assertEqual(completion.pr_state, merge.state)
         self.assertEqual(bool(completion.merged), bool(merge.merged))
         self.assertEqual(bool(completion.is_draft), bool(merge.is_draft))
+        self.assertEqual(completion.author_id, merge.author_login)
 
     def test_both_gates_agree_on_the_required_check_outcome(self):
         completion = completion_evidence()
@@ -160,6 +161,27 @@ class EvidenceGateParityTests(unittest.TestCase):
         merge_checks = {check.name: check.conclusion for check in merge.checks if check.name == CHECK}
         self.assertEqual(completion_checks, merge_checks)
         self.assertEqual(completion_checks[CHECK], "success")
+
+    def test_both_gates_use_the_latest_run_for_a_required_check(self):
+        failed = {
+            "name": CHECK, "head_sha": HEAD, "status": "completed",
+            "conclusion": "failure", "completed_at": "2026-01-01T00:04:00Z",
+            "app": {"slug": "external-ci"},
+        }
+        passed = {
+            "name": CHECK, "head_sha": HEAD, "status": "completed",
+            "conclusion": "success", "completed_at": "2026-01-01T00:05:00Z",
+            "app": {"slug": "external-ci"},
+        }
+        with patch.dict(PAYLOADS, {
+            f"{PREFIX}/commits/{HEAD}/check-runs?per_page=100": {
+                "total_count": 2, "check_runs": [failed, passed],
+            },
+        }):
+            completion = completion_evidence()
+            merge = merge_evidence()
+        self.assertEqual([check.conclusion for check in completion.check_runs], ["success"])
+        self.assertEqual([check.conclusion for check in merge.checks], ["success"])
 
     def test_both_gates_agree_on_the_approving_reviewer_and_head(self):
         completion = completion_evidence()

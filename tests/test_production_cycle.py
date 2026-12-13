@@ -1881,6 +1881,103 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertNotEqual(checkpoint.tested_base_sha, live_base)
         self.assertEqual(checkpoint.tested_tree_sha, tree)
 
+    def test_review_only_intake_skips_merged_prs_without_blocked_history(self):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+        from openfooty_agents.coordinator.review import (
+            ReviewCheckpoint, encode_review_checkpoint,
+        )
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        head, tested_base, live_base, tree = "d" * 40, "b" * 40, "e" * 40, "c" * 40
+
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot(())
+                self.saves = 0
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.saves += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha="new-ledger-blob")
+
+        class API:
+            def __init__(self):
+                self.gets = []
+            def pages(self, path):
+                if path.startswith(
+                    "/repos/OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents/"
+                ) and path.endswith("/pulls?state=all&per_page=100"):
+                    return [
+                        {"number": 226, "state": "closed", "merged_at": "2026-01-01T00:00:00Z"},
+                        {"number": 227, "state": "closed", "merged_at": "2026-01-01T00:00:00Z"},
+                    ]
+                if path.endswith("/pulls/226/commits?per_page=100"):
+                    return [
+                        {"sha": "a" * 40, "parents": [{"sha": tested_base}]},
+                        {"sha": head, "parents": [{"sha": "a" * 40}]},
+                    ]
+                if path.endswith("/pulls/226/files?per_page=100"):
+                    return [{"filename": ".github/workflows/example.yml"}]
+                return []
+            def get(self, path):
+                self.gets.append(path)
+                if path.endswith("/pulls/226"):
+                    return {
+                        "state": "closed", "draft": False, "merged": True, "mergeable": None,
+                        "base": {"ref": "main", "sha": live_base},
+                        "head": {"sha": head, "repo": {"full_name": repository}},
+                    }
+                if path.endswith(f"/commits/{head}"):
+                    return {"commit": {"tree": {"sha": tree}}}
+                if "/actions/runs?" in path:
+                    return {"workflow_runs": [{
+                        "head_sha": head, "event": "pull_request", "pull_requests": [],
+                    }]}
+                if path.endswith("/check-runs?per_page=100"):
+                    return {"total_count": 2, "check_runs": [
+                        {"name": "unit-tests", "head_sha": head,
+                         "status": "completed", "conclusion": "success"},
+                        {"name": "offline-runtime-acceptance", "head_sha": head,
+                         "status": "completed", "conclusion": "success"},
+                    ]}
+                raise AssertionError(f"Unexpected API path: {path}")
+            def request(self, *args, **kwargs):
+                raise AssertionError("Review-only intake must never update a PR branch")
+
+        old_checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=repository, pull_request=226,
+            tested_base_sha=tested_base, tested_tree_sha=tree,
+            required_checks=("unit-tests", "offline-runtime-acceptance"),
+            auditor_logins=("CyGhJa002",),
+        ))
+        blocked = Task(
+            task_id="external-pr-review-openfooty-autonomous-agents-226",
+            repository=repository, title="Historical review record for PR #226",
+            priority=1,
+            work_items=(WorkItem(
+                item_id="review-pr-226", title="Review PR #226",
+                paths=(".github/workflows/example.yml",),
+                acceptance_criteria=("Review exact evidence",),
+            ),),
+            acceptance_criteria=("Review-only ledger record",),
+            status=TaskStatus.BLOCKED, checkpoint=old_checkpoint,
+            role="evidence_review", max_attempts=1,
+        )
+        store = Store()
+        store.snapshot = LedgerSnapshot((blocked,))
+        api = API()
+        results = _register_external_review_candidates(
+            store, api, Path("config/merge_policy.json"),
+            include_merged=True, allow_branch_update=False,
+        )
+        by_pr = {item["pull_request"]: item for item in results}
+        self.assertEqual(by_pr[226]["status"], "registered_for_independent_review")
+        self.assertEqual(by_pr[227]["status"], "no_blocked_history_to_reconcile")
+        self.assertFalse(any(path.endswith("/pulls/227") for path in api.gets))
+
     def test_external_pr_review_intake_keeps_untrusted_reconcile_checks_blocking(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
@@ -2477,6 +2574,43 @@ if __name__ == "__main__":
         self.assertTrue(_validate_acceptance_contract(
             contract, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": valid},
         )[0])
+
+    def test_review_reconciliation_settles_before_merged_intake(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import os
+
+        output = StringIO()
+        calls = []
+        raw_policy = json.dumps(policy())
+        with (
+            patch.dict(os.environ, {
+                "GITHUB_TOKEN": "ledger-token",
+                "TARGET_REPOSITORY_READ_TOKEN": "read-token",
+                "OPENFOOTY_RUNTIME_POLICY_JSON": raw_policy,
+            }, clear=True),
+            patch("openfooty_agents.coordinator.production_cycle.GitHubContentsLedgerStore"),
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"),
+            patch(
+                "openfooty_agents.coordinator.production_cycle._register_external_review_candidates",
+                side_effect=lambda *args, **kwargs: calls.append("intake") or [],
+            ),
+            patch("openfooty_agents.coordinator.production_cycle.GitHubCompletionEvidenceReader"),
+            patch(
+                "openfooty_agents.coordinator.production_cycle.reconcile_review_once",
+                side_effect=lambda *args, **kwargs: calls.append("reconcile") or SimpleNamespace(
+                    completed_task_ids=(), pending_task_ids=(),
+                    blocked_task_ids=(), repair_task_ids=(),
+                ),
+            ),
+            redirect_stdout(output),
+        ):
+            code = main(["--reconcile-reviews-only"])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, ["reconcile", "intake"])
 
     def test_closed_unmerged_review_pr_requeues_only_the_scoped_repository_task(self):
         from dataclasses import replace
