@@ -21,6 +21,7 @@ from openfooty_agents.providers.http_adapters import ProviderError, generate_wit
 from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.providers.model_allocation import role_model_overrides
 from openfooty_agents.providers.role_routing import providers_for_role
+from openfooty_agents.providers.qualification import qualification_pairs
 from openfooty_agents.contracts.role_contract import Role
 
 
@@ -532,17 +533,65 @@ def _actual_provider(provider: str, model: str) -> str:
     return "gemini_live" if model in TASK_MODEL_ORDER["live_audio"] else provider
 
 
-def _required_lane(prompt: str, provider: str) -> tuple[str, str, dict]:
-    """Run one mandatory high-risk lane; any failure blocks the review."""
+def _qualified_auditor_fallbacks(excluded: tuple[str, ...]) -> tuple[str, ...]:
+    """Return configured, zero-cost-attested auditor providers not used by the other lane.
+
+    Readiness is deliberately re-evaluated at dispatch time. An unconfigured
+    provider, a provider without an explicit free-model allowlist, or one
+    without its zero-cost confirmation is never considered as a fallback.
+    The caller still verifies provider diversity before submitting a review.
+    """
     try:
-        model, review = _model_review(prompt, provider)
-    except Exception as exc:  # noqa: BLE001 - expose only a fixed safe diagnostic
-        failure_code = _safe_provider_failure(
-            exc.provider if isinstance(exc, ProviderError) else provider,
-            exc,
-        )
-        raise ValueError("auditor_provider_unavailable_" + failure_code) from None
-    return _actual_provider(provider, model), model, review
+        ready = {
+            item.get("provider")
+            for item in qualification_pairs()
+            if item.get("configured") is True
+        }
+        ordered = providers_for_role(Role.AUDITOR)
+    except Exception:
+        return ()
+    blocked = {name.casefold() for name in excluded}
+    return tuple(
+        provider for provider in ordered
+        if provider in ready and provider.casefold() not in blocked
+    )
+
+
+def _required_lane(
+    prompt: str,
+    provider: str,
+    *,
+    excluded_providers: tuple[str, ...] = (),
+) -> tuple[str, str, dict]:
+    """Run a mandatory lane, failing over only to a distinct ready provider.
+
+    A high-risk review needs two independent providers. The provider serving
+    the other lane is excluded from this lane's fallback pool, so failover can
+    never manufacture independence by counting two calls to one provider.
+    """
+    failures: list[str] = []
+    candidates = (provider,) + _qualified_auditor_fallbacks(
+        tuple(excluded_providers) + (provider,)
+    )
+    for candidate in candidates:
+        try:
+            model, review = _model_review(prompt, candidate)
+            return _actual_provider(candidate, model), model, review
+        except Exception as exc:  # noqa: BLE001 - safe provider diagnostics only
+            failure_code = _safe_provider_failure(
+                getattr(exc, "provider", None) or candidate, exc,
+            )
+            failures.append(failure_code)
+            raw_kind = getattr(exc, "kind", None)
+            kind = getattr(raw_kind, "value", raw_kind)
+            # Do not route around safety refusals or unknown application bugs.
+            if kind not in {
+                "transient", "quota_exhausted", "cooldown",
+                "configuration", "permission", "invalid_output",
+            }:
+                break
+    detail = "_".join(failures) if failures else "unknown"
+    raise ValueError("auditor_provider_unavailable_" + detail) from None
 
 
 def _first_available_lane(prompt: str, providers: tuple[str, ...]) -> tuple[str, str, dict]:
@@ -656,7 +705,13 @@ def audit_and_submit_review(
 
         def review_lane(job):
             batch_index, provider = job
-            return _required_lane(prompts[batch_index], provider)
+            other_lane = tuple(
+                lane for lane in _HIGH_RISK_LANES if lane != provider
+            )
+            return _required_lane(
+                prompts[batch_index], provider,
+                excluded_providers=other_lane,
+            )
 
         model_reviews = list(_map_bounded(review_lane, jobs, max_parallel_reviews))
     else:
