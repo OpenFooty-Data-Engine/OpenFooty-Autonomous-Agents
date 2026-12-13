@@ -40,6 +40,16 @@ independent auditor must approve that exact SHA. Draft PRs, stale evidence and
 missing required owner sign-off block completion. See
 `openfooty_agents.coordinator.completion`.
 
+## AI data completion
+
+The `data_completion` seat investigates incomplete football records with grounded
+Gemini text models and writes evidence-linked candidates only. The scheduled
+batch uses `generateContent` with Google Search grounding; Gemini Live is an
+operator-only, on-demand comparison route and is never scheduled. The completion
+worker holds no git or publisher credentials and cannot write canonical data.
+See [Data completion specialist](docs/COMPLETION_SPECIALIST.md) and
+[Gemini model routing](docs/GEMINI_MODEL_ROUTING.md).
+
 ## Release readiness
 
 The current codebase is an integrated foundation, not an activated autonomous service. Production dispatch remains disabled until the isolated execution, separated publisher, orchestration, trusted review identities, and controlled end-to-end acceptance test are complete. See [Release readiness and controlled activation](docs/RELEASE_READINESS.md) for the exact blockers and acceptance criteria.\n\n## Migration safety

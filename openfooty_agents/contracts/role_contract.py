@@ -21,6 +21,7 @@ class Role(str, Enum):
     E2E_READINESS = "e2e_readiness"
     DATA_VALIDATION = "data_validation"
     RESEARCH_DOCS = "research_docs"
+    DATA_COMPLETION = "data_completion"
 
 
 TASK_ROLES = frozenset(role for role in Role if role is not Role.AUDITOR)
@@ -77,6 +78,12 @@ ROLE_ACTIONS = {
     Role.RESEARCH_DOCS: frozenset({
         Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
         Action.PROPOSE_PATCH, Action.WRITE_REVIEW_REPORT,
+    }),
+    # Investigation seat: it may read evidence and prepare a decision packet, but
+    # it can never propose/publish/approve/merge a patch or change the control plane.
+    Role.DATA_COMPLETION: frozenset({
+        Action.READ_REPOSITORY, Action.READ_WORKFLOW_LOGS,
+        Action.WRITE_VALIDATION_REPORT, Action.PREPARE_DECISION_PACKET,
     }),
 }
 

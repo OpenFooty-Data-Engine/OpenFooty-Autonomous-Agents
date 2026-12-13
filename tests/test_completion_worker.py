@@ -1,0 +1,160 @@
+import json
+import tempfile
+import unittest
+
+from openfooty_agents.execution.completion_worker import (
+    parse_json_object,
+    run_completion_worker,
+    write_worker_artifacts,
+)
+from openfooty_agents.providers.http_adapters import ProviderError
+from openfooty_agents.providers.investigation_budget import InvestigationBudget
+from openfooty_agents.providers.routing import FailureKind
+
+
+def _item(**overrides):
+    base = {
+        "dataset": "fixtures",
+        "entity_key": "f1",
+        "field_name": "venue",
+        "state": "MISSING",
+        "current_value": "",
+        "observed_values": [],
+        "abstain_reason": "",
+    }
+    base.update(overrides)
+    return base
+
+
+def _envelope(**overrides):
+    base = {
+        "proposed_value": "Emirates Stadium",
+        "source_url": "https://www.premierleague.com/match/1",
+        "retrieved_at_utc": "2026-12-13T00:00:00Z",
+        "quoted_evidence": "Venue: Emirates Stadium",
+        "confidence": 0.9,
+    }
+    base.update(overrides)
+    return base
+
+
+def _responder(envelope):
+    return lambda prompt: json.dumps(envelope)
+
+
+class CompletionWorkerTests(unittest.TestCase):
+    def test_accepts_a_well_formed_candidate(self):
+        result = run_completion_worker([_item()], _responder(_envelope()))
+        self.assertEqual(result["summary"]["accepted"], 1)
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+        self.assertEqual(len(candidate["prompt_sha256"]), 64)
+        self.assertEqual(len(candidate["response_sha256"]), 64)
+
+    def test_rejects_a_fabricated_url(self):
+        result = run_completion_worker(
+            [_item()], _responder(_envelope(source_url="https://evil.example/x")),
+        )
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["validator_outcome"], "REJECT")
+        self.assertIn("SOURCE_HOST_NOT_ALLOWLISTED", candidate["validator_reason"])
+
+    def test_rejects_a_plausible_but_unsourced_value(self):
+        result = run_completion_worker(
+            [_item()], _responder(_envelope(quoted_evidence="Unrelated text")),
+        )
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "REJECT")
+        self.assertIn("QUOTE_DOES_NOT_CONTAIN_VALUE", result["candidates"][0]["validator_reason"])
+
+    def test_hard_abstention_is_preserved(self):
+        result = run_completion_worker(
+            [_item(
+                field_name="kickoff_timezone",
+                abstain_reason="TIMEZONE_NOT_INFERABLE_FROM_LOCAL_TIME",
+            )],
+            _responder(_envelope(
+                proposed_value="Europe/London",
+                quoted_evidence="Kick-off 15:00 UTC+00:00",
+            )),
+        )
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "ABSTAIN")
+        self.assertEqual(
+            result["candidates"][0]["validator_reason"],
+            "TIMEZONE_NOT_INFERABLE_FROM_LOCAL_TIME",
+        )
+        self.assertEqual(
+            result["candidates"][0]["abstain_reason"],
+            "TIMEZONE_NOT_INFERABLE_FROM_LOCAL_TIME",
+        )
+
+    def test_budget_exhaustion_abstains_without_calling_the_model(self):
+        calls = []
+        result = run_completion_worker(
+            [_item(), _item(entity_key="f2")],
+            lambda prompt: calls.append(prompt) or json.dumps(_envelope()),
+            budget=InvestigationBudget(max_requests=1, max_tokens=100000),
+        )
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["candidates"][1]["validator_outcome"], "ABSTAIN")
+        self.assertEqual(
+            result["candidates"][1]["validator_reason"],
+            "ABSTAINED_REQUEST_BUDGET_EXHAUSTED",
+        )
+
+    def test_malformed_json_is_rejected_and_the_run_continues(self):
+        def investigate(prompt):
+            if "f1" in prompt:
+                return "not json at all"
+            return json.dumps(_envelope())
+
+        result = run_completion_worker([_item(), _item(entity_key="f2")], investigate)
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "REJECT")
+        self.assertEqual(result["candidates"][0]["validator_reason"], "MALFORMED_JSON")
+        self.assertEqual(result["candidates"][1]["validator_outcome"], "ACCEPT")
+        self.assertEqual(result["summary"]["errors"], 1)
+
+    def test_provider_unavailable_abstains(self):
+        def investigate(prompt):
+            raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
+
+        result = run_completion_worker([_item()], investigate)
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "ABSTAIN")
+        self.assertEqual(result["candidates"][0]["validator_reason"], "ABSTAINED_NO_MODEL")
+
+    def test_conflicting_observation_requires_adjudication(self):
+        result = run_completion_worker(
+            [_item(state="CONFLICTING", observed_values=["2", "3"])],
+            _responder(_envelope()),
+        )
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "REJECT")
+        self.assertIn("CONTRADICTION_REQUIRES_ADJUDICATION", result["candidates"][0]["validator_reason"])
+
+    def test_repeat_run_is_identical(self):
+        first = run_completion_worker(
+            [_item()], _responder(_envelope()), generated_at_utc="2026-12-13T00:00:00Z",
+        )
+        second = run_completion_worker(
+            [_item()], _responder(_envelope()), generated_at_utc="2026-12-14T00:00:00Z",
+        )
+        self.assertEqual(first["candidates"], second["candidates"])
+
+    def test_worker_writes_candidates_and_report_artifacts(self):
+        result = run_completion_worker([_item()], _responder(_envelope()))
+        with tempfile.TemporaryDirectory() as directory:
+            candidates_path, report_path = write_worker_artifacts(result, directory)
+            self.assertTrue(candidates_path.exists())
+            self.assertTrue(report_path.exists())
+            payload = json.loads(candidates_path.read_text(encoding="utf-8"))
+            self.assertEqual(len(payload["candidates"]), 1)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertNotIn("candidates", report)
+            self.assertEqual(report["summary"]["accepted"], 1)
+
+    def test_parse_json_object_tolerates_a_code_fence(self):
+        self.assertEqual(parse_json_object('```json\n{"a": 1}\n```'), {"a": 1})
+        with self.assertRaises(ValueError):
+            parse_json_object("no json here")
+
+
+if __name__ == "__main__":
+    unittest.main()

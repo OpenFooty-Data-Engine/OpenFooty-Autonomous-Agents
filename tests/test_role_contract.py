@@ -53,6 +53,15 @@ class RoleCapabilityTests(unittest.TestCase):
             self.assertFalse(permits(role, Action.MERGE_ELIGIBLE_PR))
             self.assertFalse(permits(role, Action.CHANGE_CONTROL_PLANE))
 
+    def test_data_completion_can_investigate_but_cannot_write_code_or_merge(self):
+        self.assertTrue(permits(Role.DATA_COMPLETION, Action.READ_REPOSITORY))
+        self.assertTrue(permits(Role.DATA_COMPLETION, Action.READ_WORKFLOW_LOGS))
+        self.assertTrue(permits(Role.DATA_COMPLETION, Action.WRITE_VALIDATION_REPORT))
+        self.assertTrue(permits(Role.DATA_COMPLETION, Action.PREPARE_DECISION_PACKET))
+        for action in (Action.PROPOSE_PATCH, Action.PUBLISH_PR, Action.APPROVE_PR,
+                       Action.MERGE_PR, Action.MERGE_ELIGIBLE_PR, Action.CHANGE_CONTROL_PLANE):
+            self.assertFalse(permits(Role.DATA_COMPLETION, action))
+
     def test_unknown_role_or_action_fails_closed(self):
         self.assertFalse(permits("unknown", Action.READ_REPOSITORY))
         self.assertFalse(permits(Role.ENGINEERING, "unknown"))

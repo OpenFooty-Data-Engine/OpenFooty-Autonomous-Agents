@@ -1,0 +1,175 @@
+name: Completion Investigation (Agent Ledger Candidates)
+
+on:
+  schedule:
+    # Daily, after the engine's own candidate run has had time to finish.
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      max_items:
+        description: Maximum queue items to investigate in this run
+        required: false
+        default: "20"
+      season:
+        description: Season used to build the completion queue
+        required: false
+        default: "2026-27"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: openfooty-agent-completion
+  cancel-in-progress: false
+
+env:
+  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+  GEMINI_ZERO_COST_CONFIRMED: "true"
+  GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
+  COMPLETION_MAX_REQUESTS: "20"
+  COMPLETION_MAX_TOKENS: "20000"
+
+jobs:
+  investigate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out autonomous agent runtime
+        uses: actions/checkout@v4
+
+      - name: Check out engine read-only
+        uses: actions/checkout@v4
+        with:
+          repository: OpenFooty-Data-Engine/OpenFooty-Data-Engine
+          path: engine
+          token: ${{ secrets.COMPLETION_ENGINE_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install engine
+        run: python -m pip install -e ./engine
+
+      - name: Build the field-level completion queue
+        id: queue
+        env:
+          COMPLETION_SEASON: ${{ github.event.inputs.season || '2026-27' }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from openfooty.completion_queue import build_completion_queue, write_completion_queue
+          from openfooty.csv_store import CsvStore
+
+          queue = build_completion_queue(
+              CsvStore("engine/data/processed"),
+              current_season=os.environ["COMPLETION_SEASON"],
+          )
+          path = write_completion_queue(queue, "completion-run")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"path={path}\n")
+              output.write(f"sha256={queue['queue_sha256']}\n")
+          print(json.dumps({
+              "queue": str(path),
+              "queue_sha256": queue["queue_sha256"],
+              "summary": queue["summary"],
+          }, indent=2, sort_keys=True))
+          PY
+
+      - name: Investigate queued fields with grounded Gemini
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          QUEUE_PATH: ${{ steps.queue.outputs.path }}
+          COMPLETION_MAX_ITEMS: ${{ github.event.inputs.max_items || '20' }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from openfooty_agents.execution.completion_worker import (
+              DEFAULT_AGGREGATOR_HOSTS, DEFAULT_ALLOWED_HOSTS,
+              run_completion_worker, write_worker_artifacts,
+          )
+          from openfooty_agents.providers.completion_route import build_grounded_investigator
+          from openfooty_agents.providers.gemini_model_router import QuotaLedger
+          from openfooty_agents.providers.investigation_budget import InvestigationBudget
+
+          queue = json.loads(Path(os.environ["QUEUE_PATH"]).read_text(encoding="utf-8"))
+          limit = int(os.environ.get("COMPLETION_MAX_ITEMS", "20"))
+          items = list(queue.get("items", []))[:limit]
+          config_path = Path("engine/config/completion_evidence_hosts.json")
+          config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+          budget = InvestigationBudget(
+              max_requests=int(os.environ.get("COMPLETION_MAX_REQUESTS", "20")),
+              max_tokens=int(os.environ.get("COMPLETION_MAX_TOKENS", "20000")),
+          )
+          ledger = QuotaLedger("completion-run/gemini_quota_ledger.json")
+          result = run_completion_worker(
+              items,
+              build_grounded_investigator(ledger=ledger),
+              budget=budget,
+              model_id=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
+              allowed_hosts=config.get("allowed_hosts") or DEFAULT_ALLOWED_HOSTS,
+              aggregator_hosts=config.get("aggregator_hosts") or DEFAULT_AGGREGATOR_HOSTS,
+          )
+          result["queue_sha256"] = queue.get("queue_sha256")
+          write_worker_artifacts(result, "completion-run")
+          print(json.dumps(result["summary"], indent=2, sort_keys=True))
+          PY
+
+      - name: Validate candidates against the evidence contract
+        run: |
+          openfooty completion-validate completion-run/completion_candidates.json \
+            --queue "${{ steps.queue.outputs.path }}" --output completion-run
+
+      - name: Report the completeness delta
+        run: |
+          openfooty completion-report \
+            --queue "${{ steps.queue.outputs.path }}" \
+            --candidates "$(ls -t completion-run/completion_candidates_*.json | head -1)" \
+            --output completion-run
+
+      - name: Upload completion artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-completion-candidates-${{ github.run_id }}
+          path: |
+            completion-run/completion_queue_*.json
+            completion-run/completion_candidates.json
+            completion-run/completion_candidates_*.json
+            completion-run/completion_report_*.json
+            completion-run/completion_report_*.md
+            completion-run/completion_worker_report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Commit candidates to the agent-ledger branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          ledger_dir="$(mktemp -d)"
+          if git ls-remote --exit-code --heads "$remote" agent-ledger >/dev/null 2>&1; then
+            git clone --branch agent-ledger --depth 1 "$remote" "$ledger_dir"
+          else
+            git clone --depth 1 "$remote" "$ledger_dir"
+            cd "$ledger_dir"
+            git checkout --orphan agent-ledger
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          target="$ledger_dir/state/completion-candidates/${GITHUB_RUN_ID}"
+          mkdir -p "$target"
+          cp completion-run/*.json completion-run/*.md "$target/"
+          cd "$ledger_dir"
+          git config user.name "openfooty-agent-completion"
+          git config user.email "openfooty-agent-completion@users.noreply.github.com"
+          git add "state/completion-candidates/${GITHUB_RUN_ID}"
+          if git diff --cached --quiet; then
+            echo "No new candidate artifacts"
+            exit 0
+          fi
+          git commit -m "Record completion candidates for run ${GITHUB_RUN_ID}"
+          git push origin agent-ledger

@@ -40,8 +40,11 @@ repository-specific allowlist. Maximum scope is 15 paths; the default chunk
 size is two work items per task.
 
 Assignable seats are coordinator, engineering, evidence_review, testing_recovery,
-e2e_readiness, data_validation, and research_docs. The independent auditor is
-not a task assignee and cannot be selected for ordinary work.
+e2e_readiness, data_validation, research_docs, and data_completion. The
+`data_completion` seat investigates publicly accessible evidence and writes
+validation reports or decision packets; it cannot propose a patch, publish a PR,
+approve, merge, or change the control plane. The independent auditor is not a
+task assignee and cannot be selected for ordinary work.
 
 Unsupported fields such as status, owner, provider keys, scan IDs, shell
 commands or credentials are rejected. Reconnaissance is generated fresh by

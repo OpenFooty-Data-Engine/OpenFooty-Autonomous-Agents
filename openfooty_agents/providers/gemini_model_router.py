@@ -65,6 +65,14 @@ TASK_MODEL_ORDER: dict[str, tuple[str, ...]] = {
         "gemma-4-26b-a4b-it", "gemma-4-31b-it",
         "gemini-3.6-flash", "gemini-3.8-flash",
     ),
+    # Scheduled data-completion investigation uses Gemini Google Search
+    # grounding plus a strict JSON schema. Gemma is excluded because grounding
+    # is a Gemini generateContent tool; Live models are never eligible here.
+    "completion_investigation": (
+        "gemini-3.8-flash", "gemini-3.6-flash",
+        "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+        "gemini-2.5-flash-lite",
+    ),
     "live_audio": ("gemini-4-live", "gemini-3.8-live-extended-thinking", "gemini-3.8-live"),
 }
 LIVE_MODELS = frozenset(TASK_MODEL_ORDER["live_audio"])
@@ -329,6 +337,7 @@ def generate_gemini_with_model_fallback(
     response_mime_type: str | None = None,
     response_schema: dict | None = None,
     preferred_model: str | None = None,
+    grounding: bool = False,
 ) -> ModelResponse:
     """Generate with free models, using short cooldowns unless RPD is explicit.
 
@@ -339,6 +348,9 @@ def generate_gemini_with_model_fallback(
     if task == "live_audio":
         raise ValueError("Live audio models require the dedicated Gemini Live API adapter")
     candidates = tuple(free_models if free_models is not None else configured_free_models())
+    # generateContent is a text route. A Live model can never be dispatched here,
+    # even if an owner allowlist accidentally contains one.
+    candidates = tuple(model for model in candidates if model not in LIVE_MODELS)
     # Honour the model explicitly selected for this run when it is supported
     # and allowlisted; only then use task-ranked free fallbacks.
     preferred_model = (preferred_model or os.environ.get("GEMINI_MODEL", "")).strip()
@@ -377,6 +389,7 @@ def generate_gemini_with_model_fallback(
                 timeout_seconds=timeout_seconds, max_tokens=max_tokens,
                 response_mime_type=response_mime_type,
                 response_schema=response_schema,
+                grounding=grounding,
             )
         except ProviderError as exc:
             # Keep provider failures observable without recording prompts,

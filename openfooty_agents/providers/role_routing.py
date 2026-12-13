@@ -36,6 +36,7 @@ ROLE_PROVIDER_ORDER: dict[Role, tuple[str, ...]] = {
     Role.E2E_READINESS: _role_order("gemini", "cloudflare"),
     Role.DATA_VALIDATION: _role_order("cloudflare", "gemini"),
     Role.RESEARCH_DOCS: _role_order("gemini", "cloudflare"),
+    Role.DATA_COMPLETION: _role_order("gemini", "cloudflare"),
 }
 
 

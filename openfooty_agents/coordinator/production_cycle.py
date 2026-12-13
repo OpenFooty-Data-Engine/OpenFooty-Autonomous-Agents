@@ -60,6 +60,9 @@ from openfooty_agents.recon.scanner import scan_repository
 
 
 
+from openfooty_agents.coordinator.completion_executor import (
+    CompletionInvestigationExecutor, RoleDispatchingExecutor,
+)
 from openfooty_agents.coordinator.executor import (
     ProductionExecutor, RepositoryCheckoutError,
     _build_reconnaissance_context, _git_checkout, _remote_head_sha,
@@ -1625,10 +1628,16 @@ def main(argv: list[str] | None = None) -> int:
             read_token, governor=cycle_governor, identity_label="merge",
         )
         reconnaissance_reports: dict[str, Any] = {}
-        executor = ProductionExecutor(
+        patch_executor = ProductionExecutor(
             read_token=read_token, publisher_token=publisher_token,
             runtime_policy=policy_raw, image=image,
             reconnaissance_reports=reconnaissance_reports,
+        )
+        executor = RoleDispatchingExecutor(
+            patch_executor,
+            CompletionInvestigationExecutor(
+                output_dir=os.environ.get("OPENFOOTY_COMPLETION_OUTPUT", "completion-run"),
+            ),
         )
         reconnaissance = _reconnaissance_scanner(
             store=store, read_token=read_token,

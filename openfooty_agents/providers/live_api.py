@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from typing import Mapping
+from typing import Callable, Mapping
 
 from openfooty_agents.providers.gemini_model_router import (
     GitHubQuotaLedger,
@@ -18,6 +18,10 @@ from openfooty_agents.providers.gemini_model_router import (
 )
 from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
 from openfooty_agents.providers.routing import FailureKind
+
+
+class LiveOutputError(ValueError):
+    """The Live response was refused or still failed validation after one retry."""
 
 
 def _safe_error_kind(exc: Exception) -> tuple[FailureKind, int | None]:
@@ -41,6 +45,8 @@ async def generate_live_text(
     timeout_seconds: int = 45,
     environ: Mapping[str, str] | None = None,
     ledger=None,
+    grounding: bool = False,
+    validate: Callable[[str], None] | None = None,
 ) -> ModelResponse:
     """Send text through a free-allowlisted Gemini Live model and collect text.
 
@@ -93,26 +99,58 @@ async def generate_live_text(
             http_options={"api_version": "v1beta"},
         )
 
-    async def exchange() -> str:
+    live_config: dict[str, object] = {"response_modalities": ["TEXT"]}
+    if grounding:
+        # Live accepts the same Google Search tool shape as generateContent.
+        live_config["tools"] = [{"google_search": {}}]
+
+    async def receive_turn(session) -> str:
         chunks: list[str] = []
+        async for response in session.receive():
+            content = getattr(response, "server_content", None)
+            turn = getattr(content, "model_turn", None)
+            for part in getattr(turn, "parts", ()) or ():
+                value = getattr(part, "text", None)
+                if isinstance(value, str) and value:
+                    chunks.append(value)
+            if getattr(content, "turn_complete", False):
+                break
+        return "".join(chunks).strip()
+
+    async def exchange() -> str:
         async with client.aio.live.connect(
             model=selected_model,
-            config={"response_modalities": ["TEXT"]},
+            config=live_config,
         ) as session:
             await session.send_realtime_input(text=prompt)
-            async for response in session.receive():
-                content = getattr(response, "server_content", None)
-                turn = getattr(content, "model_turn", None)
-                for part in getattr(turn, "parts", ()) or ():
-                    value = getattr(part, "text", None)
-                    if isinstance(value, str) and value:
-                        chunks.append(value)
-                if getattr(content, "turn_complete", False):
-                    break
-        return "".join(chunks).strip()
+            result = await receive_turn(session)
+            if validate is not None:
+                try:
+                    validate(result)
+                except Exception as exc:
+                    message = str(exc)
+                    if any(term in message.casefold() for term in (
+                        "refusal", "declined", "blocked the response", "safety",
+                    )):
+                        raise LiveOutputError(message) from None
+                    repair = (
+                        "CORRECTIVE FORMAT RETRY (one attempt only): Your previous "
+                        "response failed validation with: " + message[:800] + ". Return "
+                        "exactly one complete JSON object matching the required evidence "
+                        "envelope. Do not explain outside JSON."
+                    )
+                    await session.send_realtime_input(text=repair)
+                    result = await receive_turn(session)
+                    try:
+                        validate(result)
+                    except Exception as retry_exc:
+                        raise LiveOutputError(str(retry_exc)) from None
+            return result
 
     try:
         result = await asyncio.wait_for(exchange(), timeout=timeout_seconds)
+    except LiveOutputError:
+        raise ProviderError("gemini", FailureKind.INVALID_OUTPUT) from None
     except asyncio.TimeoutError:
         if ledger is not None:
             ledger.mark_temporarily_unavailable(selected_model, 60)
