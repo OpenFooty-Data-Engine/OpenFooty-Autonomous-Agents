@@ -58,6 +58,27 @@ def _structured_review_body_findings(review: dict, reviewer: str, head: str) -> 
     return tuple(findings)
 
 
+def _latest_check_runs(items: object) -> tuple[dict, ...]:
+    """Keep the newest run per check name, matching the merge gate.
+
+    GitHub branch protection evaluates the latest run for a required check, so
+    a successful rerun clears an earlier failure. Keeping every historical run
+    made the completion gate stricter than the merge gate for the same head.
+    """
+    latest: dict[str, dict] = {}
+    if not isinstance(items, list):
+        return ()
+    for item in sorted(
+        (item for item in items if isinstance(item, dict)),
+        key=lambda item: (
+            item.get("completed_at") or item.get("started_at") or item.get("created_at") or ""
+        ),
+        reverse=True,
+    ):
+        latest.setdefault(str(item.get("name", "")), item)
+    return tuple(latest.values())
+
+
 class CompletionReadError(RuntimeError):
     """A safe, non-secret failure while collecting GitHub completion evidence."""
 
@@ -182,8 +203,7 @@ class GitHubCompletionEvidenceReader:
             raise CompletionReadError("GitHub returned malformed check-run evidence")
         by_name = {
             str(item.get("name", "")): item
-            for item in payload["check_runs"]
-            if isinstance(item, dict)
+            for item in _latest_check_runs(payload["check_runs"])
         }
         for required in required_checks:
             run = by_name.get(required)
@@ -319,8 +339,7 @@ class GitHubCompletionEvidenceReader:
                 status=str(item.get("status", "")),
                 conclusion=str(item.get("conclusion") or ""),
             )
-            for item in checks_payload["check_runs"]
-            if isinstance(item, dict)
+            for item in _latest_check_runs(checks_payload["check_runs"])
         )
 
         reviews = self._paginated_list(
