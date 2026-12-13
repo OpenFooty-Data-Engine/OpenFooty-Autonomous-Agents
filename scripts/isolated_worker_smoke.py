@@ -13,7 +13,7 @@ from openfooty_agents.providers.code_patch import parse_patch_proposal
 def run(*argv: str, cwd: Path) -> str:
     result = subprocess.run(
         argv, cwd=cwd, check=True, capture_output=True, text=True,
-        encoding="utf-8", errors="replace",
+        encoding="utf-8", errors="replace", timeout=60,
     )
     return result.stdout.strip()
 

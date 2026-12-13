@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from openfooty_agents.coordinator.github_merge_runtime import (
     GitHubAPI, PublisherGitHubAPI, execute_gate, load_policy, request_auditor_review, _safe_merge_failure,
+    _review_threads,
 )
 from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
@@ -66,6 +67,66 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
     def test_missing_token_is_rejected(self):
         with self.assertRaises(ValueError):
             GitHubAPI("")
+
+    def test_pages_rejects_a_self_referential_next_link(self):
+        class Response:
+            headers = {"Link": '<https://api.github.com/x?page=1>; rel="next"'}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return b"[]"
+
+        api = GitHubAPI("token", opener=lambda request, timeout=30: Response())
+        with self.assertRaisesRegex(RuntimeError, "github_api_pagination_loop"):
+            api.pages("/x")
+
+    def test_review_threads_rejects_a_repeated_cursor(self):
+        class LoopReader:
+            calls = 0
+            def graphql(self, query, variables):
+                self.calls += 1
+                return {"repository": {"pullRequest": {"reviewThreads": {
+                    "nodes": [], "pageInfo": {"hasNextPage": True, "endCursor": "same"},
+                }}}}
+
+        reader = LoopReader()
+        with self.assertRaisesRegex(RuntimeError, "github_graphql_pagination_loop"):
+            _review_threads(reader, "query", {})
+        self.assertEqual(reader.calls, 2)
+
+    def test_review_threads_reads_all_pages(self):
+        class TwoPageReader:
+            def graphql(self, query, variables):
+                if variables["cursor"] is None:
+                    return {"repository": {"pullRequest": {"reviewThreads": {
+                        "nodes": [{"id": "a", "isResolved": False}],
+                        "pageInfo": {"hasNextPage": True, "endCursor": "next"},
+                    }}}}
+                return {"repository": {"pullRequest": {"reviewThreads": {
+                    "nodes": [{"id": "b", "isResolved": True}],
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                }}}}
+
+        threads = _review_threads(TwoPageReader(), "query", {})
+        self.assertEqual(
+            [(thread.thread_id, thread.is_resolved) for thread in threads],
+            [("a", False), ("b", True)],
+        )
+
+    def test_review_threads_stops_at_the_page_limit(self):
+        class EndlessReader:
+            calls = 0
+            def graphql(self, query, variables):
+                self.calls += 1
+                return {"repository": {"pullRequest": {"reviewThreads": {
+                    "nodes": [],
+                    "pageInfo": {"hasNextPage": True, "endCursor": f"page-{self.calls}"},
+                }}}}
+
+        with patch(
+            "openfooty_agents.coordinator.github_merge_runtime.MAX_PAGINATION_PAGES", 2,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "github_graphql_pagination_limit"):
+                _review_threads(EndlessReader(), "query", {})
 
     def test_http_403_diagnostic_classifies_missing_token_permissions(self):
         import urllib.error
