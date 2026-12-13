@@ -335,6 +335,91 @@ def _close_pr_when_changes_are_already_on_main(
     return {"status": "closed_as_already_present_on_main", "main_sha": live_main_sha, "changed_files": paths}
 
 
+REVIEW_ORDER_FAILURE_STATUSES = frozenset({"review_not_ordered", "empty_body_approval"})
+
+
+def _order_open_pull_request_reviews(
+    api: GitHubAPI,
+    auditor_api: GitHubAPI,
+    policy_path: Path,
+    *,
+    expected_auditor_login: str,
+    executor_login: str = "",
+    publisher_logins: tuple[str, ...] = (),
+    max_parallel_reviews: int = 1,
+    allowed_base: str = "main",
+    audit=audit_and_submit_review,
+) -> list[dict[str, Any]]:
+    """Order an independent review for every open, reviewable pull request.
+
+    Review is deliberately decoupled from CI and from the ledger: a review binds
+    to the exact head, while the merge gate separately requires a complete
+    successful check inventory and a base-bound workflow run. Waiting for green
+    checks before reviewing means a failing check can never get a review, and a
+    queued one keeps the pull request invisible to the reviewer.
+    """
+    raw = json.loads(Path(policy_path).read_text(encoding="utf-8"))
+    repositories = tuple(raw.get("review_intake_repositories", ()))
+    results: list[dict[str, Any]] = []
+    for repository in repositories:
+        policy = load_merge_policy(str(policy_path), repository)
+        owner, name = repository.split("/", 1)
+        prefix = f"/repos/{owner}/{name}"
+        for listed in api.pages(f"{prefix}/pulls?state=open&per_page=100"):
+            number = listed.get("number")
+            if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+                continue
+            record: dict[str, Any] = {"repository": repository, "pull_request": number}
+            try:
+                pr = api.get(f"{prefix}/pulls/{number}")
+            except Exception as exc:  # noqa: BLE001 - one unreadable PR must not stop the rest
+                results.append({**record, "status": "pull_request_unavailable",
+                                "reason": type(exc).__name__})
+                continue
+            if pr.get("state") != "open" or pr.get("merged") is True:
+                results.append({**record, "status": "not_open"})
+                continue
+            if pr.get("draft") is True:
+                results.append({**record, "status": "draft_not_reviewable"})
+                continue
+            base_branch = (pr.get("base") or {}).get("ref", "")
+            if base_branch != allowed_base:
+                results.append({**record, "status": "waiting_for_allowed_base_branch",
+                                "base_branch": str(base_branch)[:120]})
+                continue
+            head = (pr.get("head") or {}).get("sha", "")
+            try:
+                outcome = audit(
+                    api, auditor_api, repository, number, policy,
+                    expected_auditor_login=expected_auditor_login,
+                    executor_login=executor_login,
+                    publisher_logins=publisher_logins,
+                    max_parallel_reviews=max_parallel_reviews,
+                )
+            except Exception as exc:  # noqa: BLE001 - report the reason code, never the text
+                results.append({**record, "status": "review_not_ordered",
+                                "reason": (str(exc)[:160] or type(exc).__name__)})
+                continue
+            if outcome.get("status") == "already_reviewed":
+                results.append({**record, "status": "already_reviewed",
+                                "decision": outcome.get("decision"), "head_sha": head})
+                continue
+            if outcome.get("stored_body_empty") is True:
+                # A bare APPROVED is not evidence a human can act on, so it is
+                # reported as a failure instead of a completed review.
+                results.append({**record, "status": "empty_body_approval",
+                                "decision": outcome.get("decision"), "head_sha": head,
+                                "body_bytes": outcome.get("body_bytes")})
+                continue
+            results.append({**record, "status": "review_ordered",
+                            "decision": outcome.get("decision"), "head_sha": head,
+                            "body_bytes": outcome.get("body_bytes"),
+                            "stored_body_bytes": outcome.get("stored_body_bytes"),
+                            "providers": outcome.get("providers"),
+                            "finding_count": outcome.get("finding_count")})
+    return results
+
+
 def _register_external_review_candidates(
     store, api: GitHubAPI, policy_path: Path, *,
     include_merged: bool = False, allow_branch_update: bool = True,
@@ -1233,6 +1318,23 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             publisher_api = None
             store = GitHubContentsLedgerStore(token=ledger_token)
+            # Order reviews first, straight from the open pull requests. A PR
+            # whose checks are queued, failing, or whose base moved still
+            # deserves a review of its exact head; the merge gate keeps the
+            # green-check requirement on its own.
+            review_orders: list[dict[str, Any]] = []
+            if review_only and auditor_token:
+                review_orders = _order_open_pull_request_reviews(
+                    GitHubAPI(publisher_token), GitHubAPI(auditor_token),
+                    Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
+                    expected_auditor_login=(
+                        os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
+                        or "CyGhJa002"
+                    ),
+                    executor_login=configured_login,
+                    publisher_logins=tuple(sorted(allowed_publisher_logins)),
+                    max_parallel_reviews=_policy_bound("max_parallel_reviews"),
+                )
             decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=ledger_token, target_token=merge_token or publisher_token,
                 auditor_token=auditor_token, review_token=publisher_token,
@@ -1262,13 +1364,28 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 for item in decisions
             )
+            # An open, reviewable PR with no review ordered is a failure, not a
+            # quiet skip: it is the one state in which nothing will ever review
+            # that head. An approval with an empty body is a failure too, because
+            # a checkmark that states nothing is not evidence.
+            review_order_failures = [
+                item for item in review_orders
+                if item.get("status") in REVIEW_ORDER_FAILURE_STATUSES
+            ]
+            counts: dict[str, int] = {}
+            for item in review_orders:
+                counts[item["status"]] = counts.get(item["status"], 0) + 1
+            failed = reconciliation_failed or bool(review_order_failures)
             print(json.dumps({
-                "ok": not reconciliation_failed,
+                "ok": not failed,
                 "mode": "open_pr_review_only" if review_only else "merge_reconciliation_only",
                 "executor_identity_verified": True,
                 "merge_decisions": decisions,
+                "review_orders": review_orders,
+                "review_order_counts": counts,
+                "review_order_failures": [item["status"] for item in review_order_failures],
             }, sort_keys=True))
-            return 1 if reconciliation_failed else 0
+            return 1 if failed else 0
         except Exception as exc:  # noqa: BLE001 - emit only safe exception class
             print(json.dumps({"ok": False, "error": f"merge_reconciliation_failed_{type(exc).__name__}"}))
             return 1

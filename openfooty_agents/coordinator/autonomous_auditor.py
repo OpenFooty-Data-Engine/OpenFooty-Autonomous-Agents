@@ -698,10 +698,14 @@ def audit_and_submit_review(
     # body is required before the review leaves the process.
     if not summary.strip():
         raise ValueError("auditor_review_body_empty")
-    reviewer_api.request(
+    response, _headers = reviewer_api.request(
         "POST", f"https://api.github.com/repos/{owner}/{name}/pulls/{number}/reviews",
         {"commit_id": head_sha, "event": event, "body": summary[:6000]},
     )
+    # What GitHub stored, not what we sent: this separates a body we never
+    # transmitted from one the API accepted and dropped.
+    stored = response.get("body") if isinstance(response, dict) else None
+    stored_empty = isinstance(stored, str) and not stored.strip()
     return {
         "status": "submitted", "decision": "approved" if approved else "changes_requested",
         "head_sha": head_sha, "high_risk": high_risk,
@@ -711,4 +715,6 @@ def audit_and_submit_review(
         # A count, never the text: it lets a later run show whether the body was
         # sent when the review that landed carries none.
         "body_bytes": len(summary.encode("utf-8")),
+        "stored_body_bytes": len(stored.encode("utf-8")) if isinstance(stored, str) else None,
+        "stored_body_empty": stored_empty,
     }
