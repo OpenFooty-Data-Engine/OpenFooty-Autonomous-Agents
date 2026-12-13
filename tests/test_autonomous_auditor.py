@@ -73,6 +73,23 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertEqual(generate.call_count, 2)
         sleep.assert_called_once_with(3.0)
 
+    def test_malformed_provider_review_is_classified_as_invalid_output(self):
+        response = ModelResponse(
+            provider="cloudflare", model="cloudflare-review",
+            text="not valid review JSON",
+        )
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
+            return_value=response,
+        ) as generate, patch.dict(
+            "os.environ",
+            {"GEMINI_LIVE_REVIEW_FALLBACK_ENABLED": "false"},
+        ):
+            with self.assertRaises(ProviderError) as raised:
+                _model_review("review exact diff", "cloudflare")
+        self.assertEqual(raised.exception.kind, FailureKind.INVALID_OUTPUT)
+        generate.assert_called_once()
+
     def test_persisted_non_transient_cooldown_is_not_retried(self):
         failure = ProviderError(
             "gemini", FailureKind.COOLDOWN, retry_after_seconds=3600,
