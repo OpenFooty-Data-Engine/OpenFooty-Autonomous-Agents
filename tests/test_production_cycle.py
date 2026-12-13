@@ -251,11 +251,19 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(deployed, example)
         parsed = load_runtime_policy(json.dumps(example))
         self.assertEqual(parsed["auditor_logins"], ["CyGhJa002"])
+        sandbox_name = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
+        engine_name = "OpenFooty-Data-Engine/OpenFooty-Data-Engine"
+        self.assertEqual(set(parsed["repositories"]), {sandbox_name, engine_name})
+        sandbox = parsed["repositories"][sandbox_name]
+        engine = parsed["repositories"][engine_name]
+        self.assertEqual(engine["required_checks"], ["test"])
         self.assertEqual(
-            set(parsed["repositories"]),
-            {"OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"},
+            engine["trusted_test_commands"],
+            [["python", "-m", "pytest", "-q"], ["python", "-m", "ruff", "check", "."]],
         )
-        sandbox = parsed["repositories"]["OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"]
+        self.assertEqual(engine["command_timeout_seconds"], 600)
+        self.assertFalse(engine["owner_signoff_required"])
+        self.assertEqual(engine["owner_logins"], [])
         self.assertEqual(sandbox["required_checks"], ["sandbox-tests"])
         self.assertEqual(
             sandbox["trusted_test_commands"],
@@ -265,14 +273,18 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(sandbox["owner_logins"], [])
         self.assertEqual(
             parsed["execution_targets"],
-            ["OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"],
+            [
+                "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
+                "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
+            ],
         )
         self.assertEqual(sandbox["allowed_paths"], ["tests/test_agent_sandbox.py"])
 
     def test_execution_targets_are_owner_controlled_and_bounded(self):
         raw = Path("config/runtime_policy.json").read_text(encoding="utf-8")
         sandbox = "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
-        self.assertEqual(execution_targets(load_runtime_policy(raw)), (sandbox,))
+        engine = "OpenFooty-Data-Engine/OpenFooty-Data-Engine"
+        self.assertEqual(execution_targets(load_runtime_policy(raw)), (sandbox, engine))
 
         expanded = json.loads(raw)
         expanded["repositories"][REPOSITORY] = policy()["repositories"][REPOSITORY]
