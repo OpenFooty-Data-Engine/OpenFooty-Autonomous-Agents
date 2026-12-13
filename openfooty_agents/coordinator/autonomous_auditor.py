@@ -694,6 +694,10 @@ def audit_and_submit_review(
             for item in findings
         )
     event = "APPROVE" if approved else "REQUEST_CHANGES"
+    # An approval that says nothing is not evidence a human can act on, so a
+    # body is required before the review leaves the process.
+    if not summary.strip():
+        raise ValueError("auditor_review_body_empty")
     reviewer_api.request(
         "POST", f"https://api.github.com/repos/{owner}/{name}/pulls/{number}/reviews",
         {"commit_id": head_sha, "event": event, "body": summary[:6000]},
@@ -704,4 +708,7 @@ def audit_and_submit_review(
         "providers": [provider for provider, _, _ in model_reviews],
         "independence_degraded": independence_degraded,
         "finding_count": len(findings),
+        # A count, never the text: it lets a later run show whether the body was
+        # sent when the review that landed carries none.
+        "body_bytes": len(summary.encode("utf-8")),
     }
