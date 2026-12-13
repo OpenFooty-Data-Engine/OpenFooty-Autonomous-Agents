@@ -228,10 +228,16 @@ jobs:
                   "division by zero. Correct ratio(total, count) so the test passes."
               ),
           }[os.environ["LIVE_MODE"]]
+          # State the parser contract exactly: a model that fails here fails the
+          # format, and a format failure is not the same as a reasoning failure.
           PROMPT = (
               "You are a software engineer. " + TASK + "\n"
-              "Return one JSON object with summary, patch and tests. The patch must be a "
-              "complete unified diff against " + TARGET + " with diff --git, --- and +++ headers.\n"
+              "Return one JSON object with exactly three keys.\n"
+              "summary: one short sentence.\n"
+              "patch: a complete unified diff against " + TARGET + " with exactly these "
+              "lines: 'diff --git a/" + TARGET + " b/" + TARGET + "', '--- a/" + TARGET + "', "
+              "'+++ b/" + TARGET + "', then '@@' hunks with exact context and line counts.\n"
+              "tests: a JSON array of non-empty strings, one test name each, at most 20.\n"
               "CURRENT FILE " + TARGET + ":\n" + CURRENT
           )
 
@@ -259,10 +265,14 @@ jobs:
                   if isinstance(payload, dict):
                       for field in ("summary", "patch", "tests"):
                           value = payload.get(field)
-                          shape[field] = (
-                              f"list[{len(value)}]" if isinstance(value, list)
-                              else type(value).__name__
-                          )
+                          if isinstance(value, list):
+                              kinds = sorted({
+                                  "empty" if isinstance(item, str) and not item.strip()
+                                  else type(item).__name__ for item in value
+                              })
+                              shape[field] = f"list[{len(value)}]{kinds}"
+                          else:
+                              shape[field] = type(value).__name__
                   else:
                       shape["payload"] = type(payload).__name__
               except (json.JSONDecodeError, UnboundLocalError):
