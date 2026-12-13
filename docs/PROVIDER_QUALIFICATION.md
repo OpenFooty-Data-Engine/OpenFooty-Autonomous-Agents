@@ -80,6 +80,15 @@ The auditor's Gemini fallback is deliberately `gemini-3.6-flash`, not the
 `gemini-3.8-flash` that engineering writes with. When the Cloudflare lane is down the
 review still must not be performed by the author's model.
 
+## One source of truth
+
+`CLOUDFLARE_AUDITOR_MODEL` in `independent-review-dispatch.yml` existed to give the
+auditor a different Cloudflare model from engineering. The roster now does that, and
+the auditor path passes the roster's choice as an explicit override, so the roster
+wins over that variable. Changing the auditor model means changing the roster, which
+is validated against the `$0` allowlist and covered by tests. The variable still sets
+the base provider config; it no longer decides the auditor's model.
+
 ## Quota reality
 
 Free-tier quota, not code, is what stops reviews:
