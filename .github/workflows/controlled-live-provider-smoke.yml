@@ -24,8 +24,9 @@ on:
         required: false
         type: string
       mode:
-        description: Ping, reviewer schema, or a bounded engineering/correction patch check
-          (engineering and correction apply the patch to a synthetic fixture and run its tests)
+        description: Ping, reviewer schema, a bounded engineering/correction patch check,
+          or the multi-round loop (engineering, review, correction, tests, re-review)
+          (engineering, correction and round_trip apply patches to a synthetic fixture and run its tests)
         required: false
         type: choice
         default: ping
@@ -34,6 +35,7 @@ on:
           - review_schema
           - engineering
           - correction
+          - round_trip
 
 permissions:
   contents: read
@@ -195,6 +197,67 @@ jobs:
               "repository_write_performed": False,
           }, sort_keys=True))
           PY
+      - name: Prove the multi-round loop end to end
+        if: inputs.mode == 'round_trip'
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from openfooty_agents.providers.http_adapters import (
+              ProviderError, generate, load_provider_config,
+          )
+          from openfooty_agents.providers.round_trip import (
+              FIXTURE_FILE, FIXTURE_SOURCE, FIXTURE_TESTS, run_round_trip, summary_payload,
+          )
+
+          provider = os.environ["LIVE_PROVIDER"]
+          config = load_provider_config(provider)
+
+          def ask(prompt):
+              response = generate(
+                  provider, prompt, config=config, timeout_seconds=90, max_tokens=1200,
+                  response_mime_type="application/json",
+              )
+              return response.text
+
+          ENGINEER = (
+              "You are fixing a small Python module. Return one JSON object with exactly "
+              '\"summary\", \"patch\" and \"tests\". The patch must be a unified diff with '
+              "diff --git, --- and +++ header lines and enough context to apply cleanly.\n\n"
+              "FILE " + FIXTURE_FILE + ":\n" + FIXTURE_SOURCE +
+              "\nTRUSTED TESTS that must pass after your patch:\n" + FIXTURE_TESTS
+          )
+          REVIEWER = (
+              "You are an independent reviewer. Return one JSON object with exactly "
+              '\"decision\" (approve or request_changes), \"summary\" and \"findings\" '
+              "(each finding has severity, path, line, detail). Request changes when the "
+              "diff does not make the failing test pass.\n\nDIFF:\n"
+          )
+
+          try:
+              score = run_round_trip(
+                  engineering=lambda request: ask(ENGINEER + "\n" + request),
+                  reviewer=lambda diff: ask(REVIEWER + diff),
+                  corrector=lambda request: ask(ENGINEER + "\n" + request),
+              )
+          except ProviderError as exc:
+              print(json.dumps({
+                  "status": "failure", "mode": "round_trip", "provider": provider,
+                  "failure_kind": exc.kind.value, "http_status": exc.status_code,
+                  "provider_error_body_logged": False, "credentials_logged": False,
+              }, sort_keys=True))
+              raise
+          payload = summary_payload(
+              score, provider=provider, model=getattr(config, "model", "") or "",
+          )
+          payload["status"] = "success" if score.qualified else "failure"
+          payload["mode"] = "round_trip"
+          payload["repository_write_performed"] = False
+          print(json.dumps(payload, sort_keys=True))
+          if not score.qualified:
+              raise SystemExit("round_trip_not_qualified")
+          PY
+
       - name: Prove one bounded engineering or correction patch
         if: inputs.mode == 'engineering' || inputs.mode == 'correction'
         run: |
