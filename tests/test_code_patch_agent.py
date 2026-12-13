@@ -19,6 +19,21 @@ class CodePatchAgentTests(unittest.TestCase):
             source_files={"src/parser.py": "def parse(value):\n    return value\n"},
         )
 
+    def test_prompt_states_the_literal_diff_and_test_shapes(self):
+        # Cloudflare models produced unusable diffs until the prompt named the
+        # exact header lines and the test-list shape (measured 1/3 and 0/3
+        # before, 3/3 and 3/3 after).
+        prompt = build_patch_prompt(
+            title="Change parser",
+            acceptance_criteria=["Keep behaviour stable"],
+            allowed_paths=["src/parser.py"],
+            source_files={"src/parser.py": "print('hello')"},
+        )
+        self.assertIn("'diff --git a/<path> b/<path>'", prompt)
+        self.assertIn("'--- a/<path>'", prompt)
+        self.assertIn("'+++ b/<path>'", prompt)
+        self.assertIn("JSON array of non-empty descriptive strings", prompt)
+
     def test_prompt_is_bounded_to_explicit_files(self):
         prompt = build_patch_prompt(
             title="Change parser",

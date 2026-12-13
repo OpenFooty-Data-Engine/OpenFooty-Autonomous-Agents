@@ -30,12 +30,10 @@ class AgentRosterConfigTests(unittest.TestCase):
     def test_auditor_reviews_with_the_reasoning_grade_models(self):
         agents = {agent["id"]: agent for agent in self.data["agents"]}
         auditor = agents["auditor"]
-        self.assertEqual(auditor["primary"]["provider"], "gemini")
-        self.assertEqual(auditor["primary"]["model_id"], "gemini-3.8-flash")
-        self.assertEqual(auditor["fallbacks"][0]["provider"], "cloudflare")
-        self.assertEqual(
-            auditor["fallbacks"][0]["model_id"], "@cf/google/gemma-4-26b-a4b-it",
-        )
+        self.assertEqual(auditor["primary"]["provider"], "cloudflare")
+        self.assertEqual(auditor["primary"]["model_id"], "@cf/google/gemma-4-26b-a4b-it")
+        self.assertEqual(auditor["fallbacks"][0]["provider"], "gemini")
+        self.assertEqual(auditor["fallbacks"][0]["model_id"], "gemini-3.6-flash")
         self.assertEqual(auditor["risk_class"], "independent_review")
 
     def test_coding_roles_keep_the_coding_model_on_cloudflare(self):

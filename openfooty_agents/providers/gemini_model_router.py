@@ -328,6 +328,7 @@ def generate_gemini_with_model_fallback(
     max_tokens: int = 2048,
     response_mime_type: str | None = None,
     response_schema: dict | None = None,
+    preferred_model: str | None = None,
 ) -> ModelResponse:
     """Generate with free models, using short cooldowns unless RPD is explicit.
 
@@ -340,7 +341,7 @@ def generate_gemini_with_model_fallback(
     candidates = tuple(free_models if free_models is not None else configured_free_models())
     # Honour the model explicitly selected for this run when it is supported
     # and allowlisted; only then use task-ranked free fallbacks.
-    preferred_model = os.environ.get("GEMINI_MODEL", "").strip()
+    preferred_model = (preferred_model or os.environ.get("GEMINI_MODEL", "")).strip()
     if not candidates:
         raise ProviderError("gemini", FailureKind.CONFIGURATION)
     config_env = dict(os.environ)

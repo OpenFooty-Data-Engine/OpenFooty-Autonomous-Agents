@@ -1,0 +1,103 @@
+# Provider qualification record
+
+Every claim here comes from a workflow run, not from a vendor's free-tier label.
+Re-run the matrix before trusting it: quotas and account access change.
+
+Rule: a provider or model is usable only if a run below shows `"status": "success"`
+for the capability its role needs. `skipped` and "not configured" are not passes.
+
+## Platform connectivity
+
+`controlled-live-provider-smoke.yml`, `mode=ping`, one bounded call each, synthetic
+prompt, 2026-12-13.
+
+| Provider | Result | Evidence | Note |
+| --- | --- | --- | --- |
+| gemini | pass | run 49083921944 | one earlier attempt failed `transient` (run 49083580146); it succeeded on retry |
+| cloudflare | pass | run 49083750636 | |
+| nvidia | blocked | run 49083770638 | `NVIDIA_FREE_DATA_POLICY_CONFIRMED` is unset, so the adapter fails closed at configuration |
+| openrouter | blocked | run 49083806566 | HTTP 429 `transient`; no free-model quota available right now |
+| runcrate | blocked | run 49083880067 | HTTP 503 `transient` |
+| ai_sdk | blocked | run 49083901905 | `AI_SDK_BASE_URL` and `AI_SDK_MODEL` are unset |
+| kilo | not dispatchable | — | the workflow offers no `kilo` choice, so it cannot be qualified this way |
+
+Two of the seven platforms answer: **gemini** and **cloudflare**. That matches the
+roster's existing behaviour, and it is now a measured fact rather than an assumption.
+
+## Model capability
+
+A provider that answers a ping is not a provider that can produce a constrained
+response. These runs send the real schema and validate with the production parser.
+
+| Model | Capability | Result | Evidence |
+| --- | --- | --- | --- |
+| `@cf/google/gemma-4-26b-a4b-it` | reviewer JSON schema | pass | run 49037910906 |
+| `@cf/google/gemma-4-26b-a4b-it` | two-lane high-risk review | pass | PR #601 attestation |
+| `gemini-3.6-flash` | two-lane high-risk review | pass | PR #601 attestation |
+| `gemini-3.8-flash` | reviewer lane | pass | PR #597 review |
+| `gemini-3.8-flash` | engineering patch | 4/4 | runs 49084628539, 49085425649, 49085493449, 49085562917 |
+| `@cf/google/gemma-4-26b-a4b-it` | engineering patch | 3/3 | runs 49086408919, 49086440045, 49086470392 |
+| `@cf/zai-org/glm-4.7-flash` | engineering patch | 3/3 | runs 49086507635, 49086541028, 49086558989 |
+| `@cf/google/gemma-4-26b-a4b-it` | correction patch | 2/3 | runs 49085365920, 49085395648, 49085334955 |
+
+### The prompt was the bottleneck, not the model
+
+The first pass sent a short prompt and every Cloudflare model failed: Gemma 1/3 on
+engineering, GLM 0/3. The replies were valid JSON with a `patch` string that lacked
+`diff --git`/`---`/`+++` headers, or a `tests` array holding non-string items.
+
+Naming the literal header lines and the test-list shape changed the result to 3/3 and
+3/3 without touching the models. So the "weak model" reading was wrong; the contract
+was underspecified. Production now carries the same wording, and
+`tests/test_code_patch_agent.py` fails if it is removed.
+
+A format failure and a reasoning failure look identical in the logs. Report the shape
+of the rejected reply (type names only, never content) so the two can be told apart.
+
+The Gemini-hosted Gemma models (`gemma-4-31b-it`, `gemma-4-26b-a4b-it` via the Gemini
+API) stay out of `TASK_MODEL_ORDER["evidence_review"]`: they reject the response
+schema with HTTP 400. The Cloudflare-hosted copy of the same family accepts it. Same
+weights, different API surface, different answer, so the model id alone is not the
+qualification.
+
+## Allocation
+
+The roster is authoritative. `openfooty_agents/providers/model_allocation.py` derives
+the per-role model order from it and refuses any model that is not on the provider's
+`$0` allowlist, so two roles can now use two different Cloudflare models even though
+the adapter has one `CLOUDFLARE_MODEL` variable.
+
+| Role | Primary | Fallback | Why |
+| --- | --- | --- | --- |
+| auditor | cloudflare `@cf/google/gemma-4-26b-a4b-it` | gemini `gemini-3.6-flash` | review must not run on the model that writes the code |
+| evidence_review | cloudflare `@cf/google/gemma-4-26b-a4b-it` | gemini `gemini-3.8-flash` | same lane, different seat |
+| engineering | gemini `gemini-3.8-flash` | cloudflare `@cf/zai-org/glm-4.7-flash` | both clean on patches; Gemini's quota, not its quality, is the limit |
+| engineering2 | gemini `gemini-3.8-flash` | cloudflare `@cf/zai-org/glm-4.7-flash`, `gemini-3.6-flash` | a second opinion that is not the same call |
+| testing_recovery | cloudflare `@cf/zai-org/glm-4.7-flash` | gemini `gemini-3.8-flash` | cheap, fast, tool-oriented |
+| data_validation | cloudflare `@cf/google/gemma-4-26b-a4b-it` | gemini `gemini-3.8-flash` | reasoning over structured data |
+
+The auditor's Gemini fallback is deliberately `gemini-3.6-flash`, not the
+`gemini-3.8-flash` that engineering writes with. When the Cloudflare lane is down the
+review still must not be performed by the author's model.
+
+## One source of truth
+
+`CLOUDFLARE_AUDITOR_MODEL` in `independent-review-dispatch.yml` existed to give the
+auditor a different Cloudflare model from engineering. The roster now does that, and
+the auditor path passes the roster's choice as an explicit override, so the roster
+wins over that variable. Changing the auditor model means changing the roster, which
+is validated against the `$0` allowlist and covered by tests. The variable still sets
+the base provider config; it no longer decides the auditor's model.
+
+## Quota reality
+
+Free-tier quota, not code, is what stops reviews:
+
+- `gemini-3.8-flash` reaches its daily cap on most working days; the router walks
+  `TASK_MODEL_ORDER["evidence_review"]` down to `gemini-3.6-flash`.
+- When every Gemini candidate is cooling the dispatch reports
+  `auditor_provider_unavailable_gemini_cooldown` and retries next cycle. It does not
+  degrade a high-risk review to one provider.
+- Cloudflare's 10,000 Neurons/day is shared across models, so a Gemma-primary auditor
+  spends the same daily allowance that engineering fallbacks draw on. Watch it if
+  review volume rises.
