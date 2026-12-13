@@ -48,6 +48,15 @@ patch applied, and the test passed afterwards. A reply that parses but does not
 apply is now reported as `unqualified` and fails the job, so the pass rate means
 finished patches rather than well-formed text.
 
+`round_trip` mode closes the gap that a single round leaves. It drives
+engineering → review → correction → tests → re-review against that fixture with
+real provider calls, and scores four things separately: the patch applied, the
+trusted tests passed, the reviewer rejected a deliberately broken diff, and the
+final review was clean. `qualified` requires all four, because a loop that cannot
+spot a planted defect has not reviewed anything. The apply-and-test stages use
+the production `prepare_patch_in_checkout` and `run_trusted_tests_on_prepared_checkout`
+code, so the benchmark fails the way execution would.
+
 The fixture is deliberately small: one planted defect in `sample/ratio.py`, two
 trusted tests, `git apply` for applicability. That is enough to separate "wrote a
 working diff" from "wrote something that looks like one". It does not measure
