@@ -35,7 +35,7 @@ response. These runs send the real schema and validate with the production parse
 | `@cf/google/gemma-4-26b-a4b-it` | two-lane high-risk review | pass | PR #601 attestation |
 | `gemini-3.6-flash` | two-lane high-risk review | pass | PR #601 attestation |
 | `gemini-3.8-flash` | reviewer lane | pass | PR #597 review |
-| `gemini-3.8-flash` | engineering patch | 5/5 | runs 49084628539, 49085425649, 49085493449, 49085562917 |
+| `gemini-3.8-flash` | engineering patch | 4/4 | runs 49084628539, 49085425649, 49085493449, 49085562917 |
 | `@cf/google/gemma-4-26b-a4b-it` | engineering patch | 3/3 | runs 49086408919, 49086440045, 49086470392 |
 | `@cf/zai-org/glm-4.7-flash` | engineering patch | 3/3 | runs 49086507635, 49086541028, 49086558989 |
 | `@cf/google/gemma-4-26b-a4b-it` | correction patch | 2/3 | runs 49085365920, 49085395648, 49085334955 |
@@ -71,7 +71,7 @@ the adapter has one `CLOUDFLARE_MODEL` variable.
 | --- | --- | --- | --- |
 | auditor | cloudflare `@cf/google/gemma-4-26b-a4b-it` | gemini `gemini-3.6-flash` | review must not run on the model that writes the code |
 | evidence_review | cloudflare `@cf/google/gemma-4-26b-a4b-it` | gemini `gemini-3.8-flash` | same lane, different seat |
-| engineering | gemini `gemini-3.8-flash` | cloudflare `@cf/zai-org/glm-4.7-flash` | both 3/3+ on patches; Gemini's quota, not its quality, is the limit |
+| engineering | gemini `gemini-3.8-flash` | cloudflare `@cf/zai-org/glm-4.7-flash` | both clean on patches; Gemini's quota, not its quality, is the limit |
 | engineering2 | gemini `gemini-3.8-flash` | cloudflare `@cf/zai-org/glm-4.7-flash`, `gemini-3.6-flash` | a second opinion that is not the same call |
 | testing_recovery | cloudflare `@cf/zai-org/glm-4.7-flash` | gemini `gemini-3.8-flash` | cheap, fast, tool-oriented |
 | data_validation | cloudflare `@cf/google/gemma-4-26b-a4b-it` | gemini `gemini-3.8-flash` | reasoning over structured data |
