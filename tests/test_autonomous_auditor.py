@@ -236,7 +236,10 @@ class AutonomousAuditorTests(unittest.TestCase):
             {"provider": "nvidia", "configured": True},
             {"provider": "openrouter", "configured": False},
         ]
-        with patch(
+        with patch.dict(
+            os.environ,
+            {"OPENFOOTY_AUDITOR_FALLBACK_PROVIDERS": "nvidia"},
+        ), patch(
             "openfooty_agents.coordinator.autonomous_auditor.qualification_pairs",
             return_value=readiness,
         ), patch(
@@ -257,6 +260,20 @@ class AutonomousAuditorTests(unittest.TestCase):
             [call.args[1] for call in review.call_args_list],
             ["gemini", "nvidia"],
         )
+
+    def test_high_risk_lane_requires_explicit_fallback_qualification_allowlist(self):
+        from openfooty_agents.coordinator.autonomous_auditor import _qualified_auditor_fallbacks
+
+        readiness = [{"provider": "nvidia", "configured": True}]
+        with patch.dict(os.environ, {}, clear=False), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.qualification_pairs",
+            return_value=readiness,
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini", "nvidia"),
+        ):
+            os.environ.pop("OPENFOOTY_AUDITOR_FALLBACK_PROVIDERS", None)
+            self.assertEqual(_qualified_auditor_fallbacks(("cloudflare", "gemini")), ())
 
     def test_high_risk_lane_does_not_fail_over_to_other_mandatory_lane(self):
         from openfooty_agents.coordinator.autonomous_auditor import _required_lane
