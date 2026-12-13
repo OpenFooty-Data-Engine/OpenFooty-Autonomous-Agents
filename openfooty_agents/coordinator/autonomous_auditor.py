@@ -434,7 +434,15 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
                 cooldown_ledger=cooldown_ledger,
                 model_overrides=_auditor_model_overrides(),
             )
-            return response.model, _parse_review(response.text)
+            try:
+                review = _parse_review(response.text)
+            except ValueError:
+                # A provider can return HTTP 200 with malformed or incomplete
+                # review JSON. Treat that as an invalid model response so the
+                # configured fallback lane can recover; do not let the parser's
+                # ValueError escape as an orchestration/provider crash.
+                raise ProviderError(provider, FailureKind.INVALID_OUTPUT) from None
+            return response.model, review
         except ProviderError as exc:
             last_error = exc
             raw_kind = getattr(exc, "kind", None)
