@@ -49,7 +49,9 @@ Reopen conditions and the earlier evidence are in `docs/OPENCODE_MOCK_ACCEPTANCE
 
 
 def _gh(*args: str) -> str:
-    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(
+        ["gh", *args], check=True, capture_output=True, text=True, timeout=60,
+    ).stdout
 
 
 def main() -> int:

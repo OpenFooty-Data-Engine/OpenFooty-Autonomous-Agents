@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from scripts.opencode_release_watch import newer_stable, release_version
+from scripts.opencode_release_watch import _gh, newer_stable, release_version
 
 
 class OpenCodeReleaseWatchTests(unittest.TestCase):
@@ -30,6 +32,12 @@ class OpenCodeReleaseWatchTests(unittest.TestCase):
         ]
         newest = newer_stable(releases, "v2.5.1")
         self.assertEqual(newest["tag_name"], "v2.6.2")
+
+    def test_gh_calls_are_time_bounded(self):
+        with patch("scripts.opencode_release_watch.subprocess.run") as run:
+            run.return_value = SimpleNamespace(stdout="[]")
+            self.assertEqual(_gh("api", "repos/owner/repo/releases"), "[]")
+        self.assertEqual(run.call_args.kwargs["timeout"], 60)
 
 
 if __name__ == "__main__":
