@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES
+from openfooty_agents.contracts.role_contract import is_allowed_repository
 
 
 class StaleReviewCheckpointError(RuntimeError):
@@ -72,7 +72,7 @@ def completion_evidence_errors(evidence: CompletionEvidence | None) -> tuple[str
     if not isinstance(evidence, CompletionEvidence):
         return ("A verified PR completion evidence packet is required",)
     errors = []
-    if evidence.repository not in ALLOWED_REPOSITORIES:
+    if not is_allowed_repository(evidence.repository):
         errors.append("Repository is outside the approved project scope")
     if isinstance(evidence.pull_request, bool) or not isinstance(evidence.pull_request, int) or evidence.pull_request < 1:
         errors.append("Pull request number is invalid")

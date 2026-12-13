@@ -80,6 +80,43 @@ class TaskIntakeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "access policy"):
             enqueue_task(MemoryStore(), denied)
 
+    def test_accepts_new_organization_repositories_through_intake(self):
+        actions = Task(
+            task_id="actions-task",
+            repository="OpenFooty-Data-Engine/OpenFooty-Agent-Actions",
+            title="Exercise the actions tests",
+            priority=2,
+            work_items=(WorkItem(
+                "actions-test", "Update action tests",
+                ("tests/test_actions.py",), ("Focused tests pass",),
+            ),),
+            acceptance_criteria=("Only the approved action test changes",),
+        )
+        result = enqueue_task(MemoryStore(), actions)
+        self.assertTrue(result.created)
+
+        future = Task(
+            task_id="future-task",
+            repository="OpenFooty-Data-Engine/future-repository",
+            title="Exercise a future repository",
+            priority=2,
+            work_items=(WorkItem(
+                "future-test", "Add a future test",
+                ("tests/test_future.py",), ("Focused tests pass",),
+            ),),
+            acceptance_criteria=("Only safe paths enter intake",),
+        )
+        self.assertTrue(enqueue_task(MemoryStore(), future).created)
+
+        external = Task(
+            task_id="external-task", repository="external/repository",
+            title="Attempt an external repository", priority=2,
+            work_items=(WorkItem("external", "Unsafe", ("tests/test_x.py",), ("safe",)),),
+            acceptance_criteria=("Rejected",),
+        )
+        with self.assertRaisesRegex(ValueError, "approved project scope"):
+            enqueue_task(MemoryStore(), external)
+
     def test_splits_bulk_task_into_small_queued_chunks_and_persists(self):
         store = MemoryStore()
         result = enqueue_task(store, make_task(count=5), max_items_per_task=2)
@@ -182,6 +219,22 @@ class TaskIntakeTests(unittest.TestCase):
         self.assertEqual({task.task_id for task in store.snapshot.tasks},
                          {"other-worker-task", "new-task"})
         self.assertEqual(store.saves, 1)
+
+
+    def test_rejects_tasks_for_the_review_only_control_plane(self):
+        task = Task(
+            task_id="control-plane-intake",
+            repository="OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
+            title="Attempt control-plane intake",
+            priority=1,
+            work_items=(WorkItem(
+                "control-plane", "Change control plane",
+                ("openfooty_agents/coordinator/intake.py",), ("Rejected",),
+            ),),
+            acceptance_criteria=("Rejected",),
+        )
+        with self.assertRaisesRegex(ValueError, "Review-only"):
+            enqueue_task(MemoryStore(), task)
 
 
 if __name__ == "__main__":

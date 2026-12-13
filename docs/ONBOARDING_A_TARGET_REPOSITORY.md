@@ -1,13 +1,14 @@
 # Onboarding a target repository
 
 Execution targets are owner data. No Python change is needed for a repository
-that is already in `role_contract.ALLOWED_REPOSITORIES`.
+in the `OpenFooty-Data-Engine` organization.
 
 ## 1. Confirm the repository is eligible
 
-The repository must be listed in `ALLOWED_REPOSITORIES` and must not be in
-`REVIEW_ONLY_REPOSITORIES`. The control-plane repository is review-only and can
-never execute.
+`ALLOWED_ORGANIZATIONS` admits every repository in
+`OpenFooty-Data-Engine`; `ALLOWED_REPOSITORIES` records the repositories that
+are already onboarded. The control-plane repository is in
+`REVIEW_ONLY_REPOSITORIES` and can never execute.
 
 ## 2. Add a reviewed policy block
 
@@ -70,6 +71,21 @@ A work item with no contract gets no semantic check. That is deliberate: the
 contract covers what can be stated mechanically, and pretending to grade prose
 would be worse than saying nothing. Declare one wherever the acceptance
 criteria name a file, a test, or an expression.
+
+### Merge policy and review intake
+
+`config/merge_policy.json` admits the whole organization through
+`"OpenFooty-Data-Engine/*"`. `required_checks_by_repository` accepts an exact
+repository entry or the `"OpenFooty-Data-Engine/*"` default. The default is
+`test`; add an exact entry when a repository uses a different check name.
+Without a matching entry the merge gate stays closed.
+
+Add the repository to `review_intake_repositories` to receive independent
+exact-head reviews. Review intake is a separate, curated list because it scans
+open pull requests on every dispatch; the current list covers the control plane
+and the sandbox. Future repositories still need an entry here even though task
+intake already admits them through `ALLOWED_ORGANIZATIONS`, and the publisher
+and auditor tokens must grant access to the repository first.
 
 ## 3. Widen the credentials
 

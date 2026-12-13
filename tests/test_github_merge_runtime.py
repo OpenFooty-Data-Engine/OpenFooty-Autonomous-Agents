@@ -737,5 +737,19 @@ class GitHubMergeRuntimeSafetyTests(unittest.TestCase):
                 load_policy(str(path), "OpenFooty-Data-Engine/football-prediction-app")
 
 
+    def test_org_wildcard_policy_covers_new_repositories(self):
+        actions = load_policy(
+            "config/merge_policy.json",
+            "OpenFooty-Data-Engine/OpenFooty-Agent-Actions",
+        )
+        self.assertEqual(actions.required_checks, ("test",))
+        future = load_policy(
+            "config/merge_policy.json", "OpenFooty-Data-Engine/new-repository",
+        )
+        self.assertEqual(future.required_checks, ("test",))
+        with self.assertRaisesRegex(ValueError, "not allowlisted"):
+            load_policy("config/merge_policy.json", "external/new-repository")
+
+
 if __name__ == "__main__":
     unittest.main()

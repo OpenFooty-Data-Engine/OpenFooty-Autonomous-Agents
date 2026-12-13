@@ -150,8 +150,9 @@ illustrative names/commands with values verified from each target repository):
 `execution_targets` is the owner-controlled list of repositories that may run
 tasks. A policy that names more than one repository must set it explicitly;
 otherwise dispatch fails closed. `allowed_paths` is an optional exact-file
-allowlist per repository; omitting it keeps the reviewed built-in profile for
-that repository.
+allowlist per repository; omitting it keeps the reviewed built-in profile for a
+known repository. A new organization repository has no built-in profile, so its
+policy must set `allowed_paths` or execution fails closed.
 
 Only include a target after its real required check names and trusted test
 commands have been confirmed. The example command is illustrative, not an

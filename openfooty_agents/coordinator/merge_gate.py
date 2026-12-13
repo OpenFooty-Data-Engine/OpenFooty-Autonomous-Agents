@@ -115,6 +115,28 @@ def _is_high_risk(paths: tuple[str, ...], policy: MergePolicy) -> bool:
             return True
     return False
 
+def repository_matches_allowlist(repository: str, allowed) -> bool:
+    """Match an exact repository or an ``owner/*`` organization pattern."""
+    if not isinstance(repository, str):
+        return False
+    owner, separator, name = repository.partition("/")
+    if (
+        not separator or not owner or not name or "/" in name
+        or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", owner) is None
+        or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", name) is None
+        or name in {".", ".."}
+    ):
+        return False
+    for pattern in allowed:
+        if not isinstance(pattern, str):
+            continue
+        if pattern == repository:
+            return True
+        if pattern.endswith("/*") and pattern[:-2].casefold() == owner.casefold():
+            return True
+    return False
+
+
 def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecision:
     """Evaluate evidence; any merge action is delegated to the guarded runtime adapter."""
     if not isinstance(evidence, MergeEvidence) or not isinstance(policy, MergePolicy):
@@ -124,7 +146,7 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
     if policy.enabled is not True: errors.append("Unattended merging is not enabled by owner policy")
     if not isinstance(policy.dry_run, bool): errors.append("Dry-run policy must be an explicit boolean")
     if policy.merge_method not in _METHODS: errors.append("Merge method is not allowlisted")
-    if evidence.repository not in policy.allowed_repositories: errors.append("Repository is not allowlisted")
+    if not repository_matches_allowlist(evidence.repository, policy.allowed_repositories): errors.append("Repository is not allowlisted")
     if evidence.base_branch not in policy.allowed_base_branches: errors.append("Base branch is not allowlisted")
     if evidence.state != "open" or evidence.is_draft or evidence.merged:
         errors.append("PR must be open, non-draft and not already merged")

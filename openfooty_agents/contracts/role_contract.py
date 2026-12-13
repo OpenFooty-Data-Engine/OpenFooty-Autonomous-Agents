@@ -83,17 +83,51 @@ ROLE_ACTIONS = {
 ALLOWED_REPOSITORIES = frozenset({
     "OpenFooty-Data-Engine/football-prediction-app",
     "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
+    "OpenFooty-Data-Engine/OpenFooty-Agent-Actions",
     "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
     # Review-only intake scope; no executor access profile is defined for this repo.
     "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
 })
+
+# Every repository in this organization is eligible for autonomous work.
+# Execution still requires an owner-reviewed runtime policy block with trusted
+# tests and an explicit path allowlist; this set only removes the code-level
+# per-repository gate.
+ALLOWED_ORGANIZATIONS = frozenset({"OpenFooty-Data-Engine"})
+_ALLOWED_ORGANIZATION_KEYS = frozenset(org.casefold() for org in ALLOWED_ORGANIZATIONS)
 
 # Repositories in this set may be inspected for exact-head review evidence only.
 # They must never receive a runtime execution profile or enter repair dispatch.
 REVIEW_ONLY_REPOSITORIES = frozenset({
     "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
 })
+_REVIEW_ONLY_KEYS = frozenset(repo.casefold() for repo in REVIEW_ONLY_REPOSITORIES)
 _SHA = re.compile(r"^[0-9a-f]{40}$")
+_OWNER_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}\Z")
+_REPOSITORY_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\Z")
+
+
+def is_allowed_repository(repository: str) -> bool:
+    """Return whether a repository is in the approved project scope."""
+    if not isinstance(repository, str):
+        return False
+    owner, separator, name = repository.partition("/")
+    if (
+        not separator or not owner or not name or "/" in name
+        or _OWNER_PART.fullmatch(owner) is None
+        or _REPOSITORY_PART.fullmatch(name) is None
+        or name in {".", ".."}
+    ):
+        return False
+    return (
+        repository in ALLOWED_REPOSITORIES
+        or owner.casefold() in _ALLOWED_ORGANIZATION_KEYS
+    )
+
+
+def is_review_only_repository(repository: str) -> bool:
+    """Return whether a repository is restricted to exact-head review evidence."""
+    return isinstance(repository, str) and repository.casefold() in _REVIEW_ONLY_KEYS
 
 
 def permits(role: Role | str, action: Action | str) -> bool:
@@ -121,7 +155,7 @@ class HandoffManifest:
         changed_files: Iterable[str],
     ) -> "HandoffManifest":
         files = tuple(changed_files)
-        if repository not in ALLOWED_REPOSITORIES:
+        if not is_allowed_repository(repository):
             raise ValueError("Repository is outside the approved project scope")
         if isinstance(pull_request, bool) or not isinstance(pull_request, int) or pull_request < 1:
             raise ValueError("Pull request number must be a positive integer")

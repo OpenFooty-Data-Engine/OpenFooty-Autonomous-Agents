@@ -6,7 +6,9 @@
     "OpenFooty-Data-Engine/football-prediction-app",
     "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
     "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
-    "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+    "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
+    "OpenFooty-Data-Engine/OpenFooty-Agent-Actions",
+    "OpenFooty-Data-Engine/*"
   ],
   "allowed_base_branches": [
     "main"
@@ -24,6 +26,12 @@
     "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents": [
       "unit-tests",
       "offline-runtime-acceptance"
+    ],
+    "OpenFooty-Data-Engine/OpenFooty-Agent-Actions": [
+      "test"
+    ],
+    "OpenFooty-Data-Engine/*": [
+      "test"
     ]
   },
   "auditor_logins": [
