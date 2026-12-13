@@ -7,6 +7,7 @@ import json
 
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, split_task, validate_task
+from openfooty_agents.contracts.role_contract import is_review_only_repository
 from openfooty_agents.policies.access_policy import (
     ACTIONS_PROFILE,
     APP_PROFILE,
@@ -109,6 +110,8 @@ def parse_task_definition(raw: str) -> Task:
 
 def _validate_new_task(task: Task) -> None:
     validate_task(task)
+    if is_review_only_repository(task.repository):
+        raise ValueError("Review-only repositories cannot accept tasks")
     if task.status is not TaskStatus.QUEUED:
         raise ValueError("New tasks must enter the ledger in queued state")
     if (

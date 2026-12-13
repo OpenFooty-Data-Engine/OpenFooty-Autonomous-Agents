@@ -6,7 +6,7 @@ import json
 import re
 from typing import Protocol
 
-from openfooty_agents.contracts.role_contract import Role, is_allowed_repository
+from openfooty_agents.contracts.role_contract import Role, is_allowed_repository, is_review_only_repository
 from openfooty_agents.coordinator.completion import (
     StaleReviewCheckpointError, completion_evidence_errors,
 )
@@ -337,6 +337,8 @@ def _root_task_id(task: Task, tasks: dict[str, Task]) -> str:
 
 def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks: dict[str, Task]) -> Task:
     validate_task(task)
+    if is_review_only_repository(task.repository):
+        raise ValueError("Review-only repositories cannot enter repair dispatch")
     validate_review_checkpoint(checkpoint)
     if (
         not is_allowed_repository(task.repository)

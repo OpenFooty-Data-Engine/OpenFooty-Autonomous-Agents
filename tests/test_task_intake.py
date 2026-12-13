@@ -221,5 +221,21 @@ class TaskIntakeTests(unittest.TestCase):
         self.assertEqual(store.saves, 1)
 
 
+    def test_rejects_tasks_for_the_review_only_control_plane(self):
+        task = Task(
+            task_id="control-plane-intake",
+            repository="OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
+            title="Attempt control-plane intake",
+            priority=1,
+            work_items=(WorkItem(
+                "control-plane", "Change control plane",
+                ("openfooty_agents/coordinator/intake.py",), ("Rejected",),
+            ),),
+            acceptance_criteria=("Rejected",),
+        )
+        with self.assertRaisesRegex(ValueError, "Review-only"):
+            enqueue_task(MemoryStore(), task)
+
+
 if __name__ == "__main__":
     unittest.main()
