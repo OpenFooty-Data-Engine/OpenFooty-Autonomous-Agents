@@ -1,6 +1,7 @@
 """Read-only GitHub evidence collector for exact-PR completion and repair gates."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from urllib.error import HTTPError, URLError
@@ -191,6 +192,48 @@ class GitHubCompletionEvidenceReader:
             if run.get("status") != "completed":
                 return True
         return False
+
+    def verdict_digest(
+        self, *, repository: str, pull_request: int,
+    ) -> str | None:
+        """Fingerprint everything that could change a settlement verdict.
+
+        Two reads replace the full evidence read while nothing has moved: the
+        pull request itself (state, head, ``updated_at``, which GitHub bumps for
+        new reviews and comments) and the check runs on that head (whose
+        conclusions change on a rerun without touching the pull request).
+        Returns None when the answer cannot be trusted, and the caller then
+        falls back to a full read.
+        """
+        if repository not in ALLOWED_REPOSITORIES:
+            raise ValueError("Repository is outside the approved project scope")
+        if isinstance(pull_request, bool) or not isinstance(pull_request, int) or pull_request < 1:
+            raise ValueError("Pull request number must be positive")
+        owner, name = repository.split("/", 1)
+        pull = self._request(f"/repos/{quote(owner)}/{quote(name)}/pulls/{pull_request}")
+        if not isinstance(pull, dict):
+            return None
+        head = (pull.get("head") or {}).get("sha")
+        if not isinstance(head, str) or not _SHA.fullmatch(head):
+            return None
+        payload = self._request(
+            f"/repos/{quote(owner)}/{quote(name)}/commits/{head}/check-runs?per_page=100",
+        )
+        if not isinstance(payload, dict) or not isinstance(payload.get("check_runs"), list):
+            return None
+        runs = sorted(
+            (str(item.get("name", "")), str(item.get("status", "")),
+             str(item.get("conclusion") or ""))
+            for item in payload["check_runs"] if isinstance(item, dict)
+        )
+        fingerprint = json.dumps({
+            "state": pull.get("state"),
+            "head": head,
+            "updated_at": pull.get("updated_at"),
+            "merged_at": pull.get("merged_at"),
+            "checks": runs,
+        }, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()
 
     def read(
         self,
