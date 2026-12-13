@@ -436,6 +436,22 @@ def _register_external_review_candidates(
     if not repositories:
         return []
     results: list[dict[str, Any]] = []
+    blocked_review_prs: dict[str, set[int]] = {}
+    if include_merged:
+        # Merged-PR intake exists only to repair already-recorded blocked or
+        # failed review history. Read the ledger once so the per-PR GitHub
+        # inventory does not spend the whole request budget on PRs with
+        # nothing to reconcile.
+        for prior in store.load().snapshot.tasks:
+            if prior.status not in (TaskStatus.BLOCKED, TaskStatus.FAILED) or not prior.checkpoint:
+                continue
+            try:
+                prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
+            except ValueError:
+                continue
+            blocked_review_prs.setdefault(prior_checkpoint.repository, set()).add(
+                prior_checkpoint.pull_request
+            )
     for repository in repositories:
         try:
             policy = load_merge_policy(str(policy_path), repository)
@@ -449,6 +465,14 @@ def _register_external_review_candidates(
             for listed in pull_requests:
                 number = listed.get("number")
                 if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+                    continue
+                if include_merged and number not in blocked_review_prs.get(repository, set()):
+                    # Only merged PRs are candidates for this repair-only pass.
+                    if listed.get("state") == "closed" and listed.get("merged_at") is not None:
+                        results.append({
+                            "repository": repository, "pull_request": number,
+                            "status": "no_blocked_history_to_reconcile",
+                        })
                     continue
                 stage = "pull_request_snapshot"
                 try:
@@ -572,31 +596,6 @@ def _register_external_review_candidates(
                     if not is_merged and pr.get("mergeable") is False:
                         continue
                     existing = store.load().snapshot
-                    if include_merged:
-                        has_blocked_history = False
-                        for prior in existing.tasks:
-                            if (
-                                prior.repository != repository
-                                or prior.status not in (TaskStatus.BLOCKED, TaskStatus.FAILED)
-                                or not prior.checkpoint
-                            ):
-                                continue
-                            try:
-                                prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
-                            except ValueError:
-                                continue
-                            if (
-                                prior_checkpoint.repository == repository
-                                and prior_checkpoint.pull_request == number
-                            ):
-                                has_blocked_history = True
-                                break
-                        if not has_blocked_history:
-                            results.append({
-                                "repository": repository, "pull_request": number,
-                                "status": "no_blocked_history_to_reconcile",
-                            })
-                            continue
                     matching = []
                     for task in existing.tasks:
                         if (
@@ -1409,14 +1408,18 @@ def main(argv: list[str] | None = None) -> int:
             governor = GitHubRequestGovernor()
             review_api = GitHubAPI(read_token, governor=governor, identity_label="merge")
             policy_path = Path(__file__).resolve().parents[2] / "config" / "merge_policy.json"
+            evidence_reader = GitHubCompletionEvidenceReader(
+                read_token, governor=governor, identity_label="merge",
+            )
+            # Settle existing exact-head evidence before scanning merged PR
+            # history. Intake can consume the whole merge-identity request
+            # budget, which previously left already-recorded review tasks
+            # pending even though their evidence was complete.
+            result = reconcile_review_once(store, evidence_reader, repositories=repositories)
             intake = _register_external_review_candidates(
                 store, review_api, policy_path,
                 include_merged=True, allow_branch_update=False,
             )
-            evidence_reader = GitHubCompletionEvidenceReader(
-                read_token, governor=governor, identity_label="merge",
-            )
-            result = reconcile_review_once(store, evidence_reader, repositories=repositories)
             print(json.dumps({
                 "ok": True, "mode": "auditor_review_reconciliation_only",
                 "intake": intake,
