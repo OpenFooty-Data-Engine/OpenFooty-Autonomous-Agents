@@ -42,6 +42,39 @@ _FIXTURE_STATUSES = frozenset({
 _SCORE_FIELDS = frozenset({
     "home_score", "away_score", "half_time_home_score", "half_time_away_score",
 })
+_TYPED_DATASET_FIELDS = {
+    "teams": frozenset({"canonical_name", "country", "competition_id"}),
+    "team_aliases": frozenset({"team_id", "source_team_id", "alias"}),
+    "standings": frozenset({
+        "position", "points", "played", "goal_difference", "goals_for",
+        "goals_against", "standings_as_of",
+    }),
+    "match_statistics": frozenset({
+        "shots", "shots_on_target", "possession", "passes", "pass_accuracy",
+    }),
+    "team_performance": frozenset({
+        "matches", "wins", "draws", "losses", "goals_for", "goals_against",
+        "points_per_game",
+    }),
+    "player_availability": frozenset({
+        "player_id", "team_id", "status", "importance", "observed_at_utc",
+    }),
+    "tactical_observations": frozenset({
+        "team_id", "formation", "pressing", "build_up", "observed_at_utc",
+    }),
+    "tactical_assessments": frozenset({
+        "team_id", "formula_version", "rules_version", "score", "as_of_utc",
+    }),
+}
+_TYPED_INTEGER_FIELDS = frozenset({
+    "position", "points", "played", "goal_difference", "goals_for", "goals_against",
+    "shots", "passes", "matches", "wins", "draws", "losses",
+})
+_TYPED_PERCENT_FIELDS = frozenset({"possession", "pass_accuracy", "importance", "score"})
+_AVAILABILITY_STATUSES = frozenset({
+    "available", "out", "suspended", "doubtful", "probable",
+    "bench_regular", "starter_on_bench", "in_xi", "unverified_rumour",
+})
 
 DEFAULT_ALLOWED_HOSTS = frozenset({
     "www.premierleague.com", "www.bundesliga.com", "www.laliga.com",
@@ -177,6 +210,52 @@ def _reject_record(
     }
 
 
+def _typed_reasons(
+    dataset: str,
+    field_name: str,
+    value: str,
+    envelope: Mapping[str, Any],
+) -> list[str]:
+    if field_name not in _TYPED_DATASET_FIELDS[dataset]:
+        return ["UNSUPPORTED_TYPED_FIELD"]
+    reasons: list[str] = []
+    if field_name in _TYPED_INTEGER_FIELDS:
+        if not _ASCII_INTEGER.fullmatch(value):
+            reasons.append("TYPED_VALUE_MUST_BE_NON_NEGATIVE_INTEGER")
+        elif field_name == "position" and int(value) < 1:
+            reasons.append("POSITION_MUST_BE_AT_LEAST_ONE")
+    elif field_name in _TYPED_PERCENT_FIELDS:
+        try:
+            numeric = float(value)
+        except ValueError:
+            reasons.append("TYPED_VALUE_MUST_BE_NUMERIC")
+        else:
+            if not 0 <= numeric <= 100:
+                reasons.append("PERCENT_OUT_OF_RANGE")
+    elif field_name == "points_per_game":
+        try:
+            numeric = float(value)
+        except ValueError:
+            reasons.append("TYPED_VALUE_MUST_BE_NUMERIC")
+        else:
+            if numeric < 0:
+                reasons.append("POINTS_PER_GAME_MUST_NOT_BE_NEGATIVE")
+    elif field_name == "status" and dataset == "player_availability":
+        if value.casefold() not in _AVAILABILITY_STATUSES:
+            reasons.append("UNKNOWN_AVAILABILITY_STATUS")
+    elif field_name in {"observed_at_utc", "standings_as_of", "as_of_utc"}:
+        try:
+            _utc(value)
+        except ValueError:
+            reasons.append("TYPED_TIMESTAMP_MUST_BE_TIMEZONE_AWARE")
+    if dataset == "tactical_assessments":
+        if not str(envelope.get("formula_version") or "").strip():
+            reasons.append("FORMULA_VERSION_REQUIRED")
+        if not str(envelope.get("rules_version") or "").strip():
+            reasons.append("RULES_VERSION_REQUIRED")
+    return reasons
+
+
 def validate_candidate(
     item: Mapping[str, Any],
     envelope: Mapping[str, Any],
@@ -239,7 +318,10 @@ def validate_candidate(
 
     reasons: list[str] = []
     field_name = str(item.get("field_name") or "")
-    if field_name == "kickoff_timezone":
+    dataset = str(item.get("dataset") or "")
+    if dataset in _TYPED_DATASET_FIELDS:
+        reasons.extend(_typed_reasons(dataset, field_name, value, envelope))
+    elif field_name == "kickoff_timezone":
         try:
             ZoneInfo(value)
         except (ZoneInfoNotFoundError, ValueError):

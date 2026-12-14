@@ -71,6 +71,29 @@ jobs:
           }, indent=2, sort_keys=True))
           PY
 
+      - name: Build the prediction-critical completion queue
+        env:
+          COMPLETION_SEASON: ${{ github.event.inputs.season || '2026-27' }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from openfooty.completion_prediction import (
+              build_prediction_completion_queue_from_store,
+              write_prediction_completion_queue,
+          )
+          from openfooty.csv_store import CsvStore
+
+          queue = build_prediction_completion_queue_from_store(
+              CsvStore("engine/data/processed"),
+          )
+          path = write_prediction_completion_queue(queue, "completion-run")
+          print(json.dumps({
+              "queue": str(path),
+              "queue_sha256": queue["queue_sha256"],
+              "summary": queue["summary"],
+          }, indent=2, sort_keys=True))
+          PY
+
       - name: Investigate queued fields with grounded Gemini
         env:
           PYTHONPATH: ${{ github.workspace }}
@@ -135,6 +158,7 @@ jobs:
           name: agent-completion-candidates-${{ github.run_id }}
           path: |
             completion-run/completion_queue_*.json
+            completion-run/completion_prediction_queue_*.json
             completion-run/completion_candidates.json
             completion-run/completion_candidates_*.json
             completion-run/completion_report_*.json
