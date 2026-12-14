@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
+import unittest
 from pathlib import Path
-
-import pytest
+from unittest import mock
 
 from openfooty_agents.execution.completion_scheduler import (
     CompletionPolicyError,
@@ -16,10 +18,10 @@ from openfooty_agents.execution.completion_scheduler import (
 )
 
 
-def _pin(policy, tmp_path):
+def _pin(policy, directory: Path):
     body = {key: value for key, value in policy.items() if key != "policy_sha256"}
-    path = tmp_path / "decisions.json"
-    pin = tmp_path / "decisions.pin.json"
+    path = directory / "decisions.json"
+    pin = directory / "decisions.pin.json"
     path.write_text(json.dumps(policy), encoding="utf-8")
     pin.write_text(json.dumps({
         "sha256": hashlib.sha256(
@@ -48,86 +50,100 @@ def _worker(items, investigate, **kwargs):
     return {"summary": {"items": len(list(items))}, "candidates": []}
 
 
-def test_default_policy_does_not_activate_scheduling():
-    assert scheduled_state(_policy()) == {
-        "enabled": False,
-        "reason": "scheduled_live_disabled",
-    }
+class CompletionSchedulerTests(unittest.TestCase):
+    def test_default_policy_does_not_activate_scheduling(self):
+        self.assertEqual(scheduled_state(_policy()), {
+            "enabled": False,
+            "reason": "scheduled_live_disabled",
+        })
+
+    def test_g1c_and_threshold_and_kpi_are_all_required(self):
+        self.assertEqual(
+            scheduled_state(_policy(scheduled_live_enabled=True))["reason"],
+            "g1c_not_approved",
+        )
+        self.assertEqual(
+            scheduled_state(_policy(
+                scheduled_live_enabled=True, g1c_status="APPROVED", activation={}
+            ))["reason"],
+            "approved_threshold_record_missing",
+        )
+        self.assertEqual(
+            scheduled_state(_policy(
+                scheduled_live_enabled=True,
+                g1c_status="APPROVED",
+                activation={"approved_threshold_record": "thresholds-v1"},
+            ))["reason"],
+            "kpi_report_missing",
+        )
+        self.assertTrue(scheduled_state(_policy(
+            scheduled_live_enabled=True,
+            g1c_status="APPROVED",
+            activation={"approved_threshold_record": "thresholds-v1", "kpi_report": {"report": "kpi-v1"}},
+        ))["enabled"])
+
+    def test_scheduled_trigger_returns_not_activated_and_does_not_call_worker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path, pin = _pin(_policy(), Path(directory))
+            called = []
+            result = run_scheduled_completion(
+                [{"dataset": "standings", "field_name": "points"}],
+                lambda prompt: None,
+                policy_path=path,
+                pin_path=pin,
+                worker=lambda *args, **kwargs: called.append(args) or {},
+            )
+            self.assertEqual(result["status"], "NOT_ACTIVATED")
+            self.assertEqual(result["reason"], "scheduled_live_disabled")
+            self.assertFalse(result["scheduled_live_enabled"])
+            self.assertEqual(called, [])
+
+    def test_environment_variable_cannot_open_the_gate(self):
+        with mock.patch.dict(os.environ, {"SCHEDULED_LIVE_ENABLED": "true"}):
+            with tempfile.TemporaryDirectory() as directory:
+                path, pin = _pin(_policy(), Path(directory))
+                result = run_scheduled_completion(
+                    [], lambda prompt: None, policy_path=path, pin_path=pin, worker=_worker
+                )
+                self.assertEqual(result["status"], "NOT_ACTIVATED")
+
+    def test_operator_and_activated_scheduled_trigger_share_one_worker(self):
+        calls = []
+
+        def worker(items, investigate, **kwargs):
+            calls.append(list(items))
+            return {"summary": {"items": len(list(items))}, "candidates": []}
+
+        operator = run_operator_completion([{"field_name": "points"}], lambda prompt: None, worker=worker)
+        self.assertEqual(operator["status"], "OPERATOR_RUN")
+        self.assertEqual(operator["trigger"], "operator")
+
+        with tempfile.TemporaryDirectory() as directory:
+            path, pin = _pin(_policy(
+                scheduled_live_enabled=True,
+                g1c_status="APPROVED",
+                activation={"approved_threshold_record": "thresholds-v1", "kpi_report": {"report": "kpi-v1"}},
+            ), Path(directory))
+            scheduled = run_scheduled_completion(
+                [{"field_name": "points"}], lambda prompt: None,
+                policy_path=path, pin_path=pin, worker=worker,
+            )
+            self.assertEqual(scheduled["status"], "SCHEDULED_RUN")
+            self.assertTrue(scheduled["scheduled_live_enabled"])
+            self.assertEqual(len(calls), 2)
+
+    def test_missing_pin_and_tampered_policy_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(CompletionPolicyError, "pin is missing"):
+                load_release_decisions(root / "decisions.json", pin_path=root / "missing.pin.json")
+            policy = _policy()
+            path, pin = _pin(policy, root)
+            policy["gemini_live"]["scheduled_live_enabled"] = True
+            path.write_text(json.dumps(policy), encoding="utf-8")
+            with self.assertRaisesRegex(CompletionPolicyError, "does not match its pin"):
+                load_release_decisions(path, pin_path=pin)
 
 
-def test_g1c_and_threshold_and_kpi_are_all_required(tmp_path):
-    assert scheduled_state(_policy(scheduled_live_enabled=True))["reason"] == "g1c_not_approved"
-    assert scheduled_state(_policy(
-        scheduled_live_enabled=True, g1c_status="APPROVED", activation={}
-    ))["reason"] == "approved_threshold_record_missing"
-    assert scheduled_state(_policy(
-        scheduled_live_enabled=True,
-        g1c_status="APPROVED",
-        activation={"approved_threshold_record": "thresholds-v1"},
-    ))["reason"] == "kpi_report_missing"
-    assert scheduled_state(_policy(
-        scheduled_live_enabled=True,
-        g1c_status="APPROVED",
-        activation={"approved_threshold_record": "thresholds-v1", "kpi_report": {"report": "kpi-v1"}},
-    ))["enabled"] is True
-
-
-def test_scheduled_trigger_returns_not_activated_and_does_not_call_worker(tmp_path):
-    path, pin = _pin(_policy(), tmp_path)
-    called = []
-    result = run_scheduled_completion(
-        [{"dataset": "standings", "field_name": "points"}],
-        lambda prompt: None,
-        policy_path=path,
-        pin_path=pin,
-        worker=lambda *args, **kwargs: called.append(args) or {},
-    )
-    assert result["status"] == "NOT_ACTIVATED"
-    assert result["reason"] == "scheduled_live_disabled"
-    assert result["scheduled_live_enabled"] is False
-    assert called == []
-
-
-def test_environment_variable_cannot_open_the_gate(tmp_path, monkeypatch):
-    monkeypatch.setenv("SCHEDULED_LIVE_ENABLED", "true")
-    path, pin = _pin(_policy(), tmp_path)
-    result = run_scheduled_completion(
-        [], lambda prompt: None, policy_path=path, pin_path=pin, worker=_worker
-    )
-    assert result["status"] == "NOT_ACTIVATED"
-
-
-def test_operator_and_activated_scheduled_trigger_share_one_worker(tmp_path):
-    calls = []
-
-    def worker(items, investigate, **kwargs):
-        calls.append(list(items))
-        return {"summary": {"items": len(list(items))}, "candidates": []}
-
-    operator = run_operator_completion([{"field_name": "points"}], lambda prompt: None, worker=worker)
-    assert operator["status"] == "OPERATOR_RUN"
-    assert operator["trigger"] == "operator"
-
-    path, pin = _pin(_policy(
-        scheduled_live_enabled=True,
-        g1c_status="APPROVED",
-        activation={"approved_threshold_record": "thresholds-v1", "kpi_report": {"report": "kpi-v1"}},
-    ), tmp_path)
-    scheduled = run_scheduled_completion(
-        [{"field_name": "points"}], lambda prompt: None,
-        policy_path=path, pin_path=pin, worker=worker,
-    )
-    assert scheduled["status"] == "SCHEDULED_RUN"
-    assert scheduled["scheduled_live_enabled"] is True
-    assert len(calls) == 2
-
-
-def test_missing_pin_and_tampered_policy_fail_closed(tmp_path):
-    with pytest.raises(CompletionPolicyError, match="pin is missing"):
-        load_release_decisions(tmp_path / "decisions.json", pin_path=tmp_path / "missing.pin.json")
-    policy = _policy()
-    path, pin = _pin(policy, tmp_path)
-    policy["gemini_live"]["scheduled_live_enabled"] = True
-    path.write_text(json.dumps(policy), encoding="utf-8")
-    with pytest.raises(CompletionPolicyError, match="does not match its pin"):
-        load_release_decisions(path, pin_path=pin)
+if __name__ == "__main__":
+    unittest.main()
