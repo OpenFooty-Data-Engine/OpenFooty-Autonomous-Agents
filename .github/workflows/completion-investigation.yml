@@ -71,10 +71,93 @@ jobs:
           }, indent=2, sort_keys=True))
           PY
 
+      - name: Build the prediction-critical completion queue
+        id: prediction_queue
+        env:
+          COMPLETION_SEASON: ${{ github.event.inputs.season || '2026-27' }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from openfooty.completion_prediction import (
+              build_prediction_completion_queue_from_store,
+              write_prediction_completion_queue,
+          )
+          from openfooty.csv_store import CsvStore
+
+          queue = build_prediction_completion_queue_from_store(
+              CsvStore("engine/data/processed"),
+          )
+          path = write_prediction_completion_queue(queue, "completion-run")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"path={path}\n")
+              output.write(f"sha256={queue['queue_sha256']}\n")
+          print(json.dumps({
+              "queue": str(path),
+              "queue_sha256": queue["queue_sha256"],
+              "summary": queue["summary"],
+          }, indent=2, sort_keys=True))
+          PY
+
+      - name: Combine prediction-critical and fixture completion queues
+        id: combined_queue
+        env:
+          STANDARD_QUEUE_PATH: ${{ steps.queue.outputs.path }}
+          PREDICTION_QUEUE_PATH: ${{ steps.prediction_queue.outputs.path }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from openfooty.completion_queue import canonical_sha256
+
+          def load(path):
+              return json.loads(Path(path).read_text(encoding="utf-8"))
+
+          standard = load(os.environ["STANDARD_QUEUE_PATH"])
+          prediction = load(os.environ["PREDICTION_QUEUE_PATH"])
+          prediction_items = [
+              item for item in prediction.get("items", [])
+              if isinstance(item, dict) and item.get("investigable")
+          ]
+          combined = []
+          seen = set()
+          for item in prediction_items + list(standard.get("items", [])):
+              if not isinstance(item, dict):
+                  continue
+              identity = (
+                  str(item.get("dataset") or ""),
+                  str(item.get("entity_key") or ""),
+                  str(item.get("field_name") or ""),
+              )
+              if identity in seen:
+                  continue
+              seen.add(identity)
+              combined.append(item)
+          body = {
+              "queue_version": "completion-investigation-queue-v1",
+              "items": combined,
+          }
+          payload = {**body, "queue_sha256": canonical_sha256(body)}
+          path = Path("completion-run/completion_investigation_queue.json")
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.write_text(
+              json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+              encoding="utf-8",
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"path={path}\n")
+              output.write(f"sha256={payload['queue_sha256']}\n")
+          print(json.dumps({
+              "path": str(path),
+              "items": len(combined),
+              "prediction_items": len(prediction_items),
+              "queue_sha256": payload["queue_sha256"],
+          }, indent=2, sort_keys=True))
+          PY
+
       - name: Investigate queued fields with grounded Gemini
         env:
           PYTHONPATH: ${{ github.workspace }}
-          QUEUE_PATH: ${{ steps.queue.outputs.path }}
+          QUEUE_PATH: ${{ steps.combined_queue.outputs.path }}
           COMPLETION_MAX_ITEMS: ${{ github.event.inputs.max_items || '20' }}
           COMPLETION_MAX_REQUESTS: "20"
           COMPLETION_MAX_TOKENS: "20000"
@@ -119,12 +202,12 @@ jobs:
       - name: Validate candidates against the evidence contract
         run: |
           openfooty completion-validate completion-run/completion_candidates.json \
-            --queue "${{ steps.queue.outputs.path }}" --output completion-run
+            --queue "${{ steps.combined_queue.outputs.path }}" --output completion-run
 
       - name: Report the completeness delta
         run: |
           openfooty completion-report \
-            --queue "${{ steps.queue.outputs.path }}" \
+            --queue "${{ steps.combined_queue.outputs.path }}" \
             --candidates "$(ls -t completion-run/completion_candidates_*.json | head -1)" \
             --output completion-run
 
@@ -135,6 +218,8 @@ jobs:
           name: agent-completion-candidates-${{ github.run_id }}
           path: |
             completion-run/completion_queue_*.json
+            completion-run/completion_prediction_queue_*.json
+            completion-run/completion_investigation_queue.json
             completion-run/completion_candidates.json
             completion-run/completion_candidates_*.json
             completion-run/completion_report_*.json

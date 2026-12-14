@@ -178,5 +178,61 @@ class CompletionWorkerTests(unittest.TestCase):
             parse_json_object("no json here")
 
 
+class TypedCompletionWorkerTests(unittest.TestCase):
+    def test_typed_standings_value_is_accepted(self):
+        result = run_completion_worker(
+            [_item(dataset="standings", field_name="points")],
+            _responder(_envelope(proposed_value="30", quoted_evidence="Points: 30")),
+        )
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "ACCEPT")
+
+    def test_availability_status_uses_the_availability_vocabulary(self):
+        result = run_completion_worker(
+            [_item(dataset="player_availability", field_name="status")],
+            _responder(_envelope(proposed_value="out", quoted_evidence="Status: out")),
+        )
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "ACCEPT")
+
+    def test_typed_percentage_out_of_range_is_rejected(self):
+        result = run_completion_worker(
+            [_item(dataset="match_statistics", field_name="possession")],
+            _responder(_envelope(proposed_value="150", quoted_evidence="Possession: 150%")),
+        )
+        self.assertIn("PERCENT_OUT_OF_RANGE", result["candidates"][0]["validator_reason"])
+
+    def test_tactical_assessment_needs_formula_and_rules_versions(self):
+        result = run_completion_worker(
+            [_item(dataset="tactical_assessments", field_name="score")],
+            _responder(_envelope(proposed_value="70", quoted_evidence="Score: 70")),
+        )
+        reason = result["candidates"][0]["validator_reason"]
+        self.assertIn("FORMULA_VERSION_REQUIRED", reason)
+        self.assertIn("RULES_VERSION_REQUIRED", reason)
+
+    def test_negative_goal_difference_is_accepted(self):
+        result = run_completion_worker(
+            [_item(dataset="standings", field_name="goal_difference")],
+            _responder(_envelope(proposed_value="-5", quoted_evidence="Goal difference: -5")),
+        )
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "ACCEPT")
+
+    def test_shots_on_target_must_be_a_non_negative_integer(self):
+        result = run_completion_worker(
+            [_item(dataset="match_statistics", field_name="shots_on_target")],
+            _responder(_envelope(proposed_value="many", quoted_evidence="Shots on target: many")),
+        )
+        self.assertIn(
+            "TYPED_VALUE_MUST_BE_NON_NEGATIVE_INTEGER",
+            result["candidates"][0]["validator_reason"],
+        )
+
+    def test_unknown_typed_metric_is_not_proxied(self):
+        result = run_completion_worker(
+            [_item(dataset="match_statistics", field_name="xg")],
+            _responder(_envelope(proposed_value="1.2", quoted_evidence="xG: 1.2")),
+        )
+        self.assertIn("UNSUPPORTED_TYPED_FIELD", result["candidates"][0]["validator_reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

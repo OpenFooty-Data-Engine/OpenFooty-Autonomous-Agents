@@ -9,26 +9,38 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from openfooty_agents.execution.completion_worker import (
-    build_investigation_prompt,
-    parse_json_object,
-    validate_candidate,
-)
+from openfooty_agents.execution.completion_scheduler import run_operator_completion
+from openfooty_agents.execution.completion_worker import parse_json_object
 from openfooty_agents.providers.gemini_model_router import QuotaLedger
+from openfooty_agents.providers.investigation_budget import InvestigationBudget
 from openfooty_agents.providers.live_api import generate_live_text
-
-
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _validate_json(text: str) -> None:
     parse_json_object(text)
+
+
+def _live_investigator(
+    *,
+    model: str | None,
+    environ: Mapping[str, str] | None,
+    ledger,
+):
+    def investigate(prompt: str):
+        return asyncio.run(generate_live_text(
+            prompt,
+            model=model,
+            environ=environ,
+            ledger=ledger,
+            grounding=True,
+            validate=_validate_json,
+        ))
+
+    return investigate
 
 
 def investigate_item(
@@ -38,24 +50,21 @@ def investigate_item(
     environ: Mapping[str, str] | None = None,
     ledger=None,
 ) -> dict[str, Any]:
-    """Run one grounded Live turn and return a locally validated candidate."""
-    prompt = build_investigation_prompt(item)
-    response = asyncio.run(generate_live_text(
-        prompt,
-        model=model,
-        environ=environ,
-        ledger=ledger or QuotaLedger("completion-run/live_quota_ledger.json"),
-        grounding=True,
-        validate=_validate_json,
-    ))
-    envelope = parse_json_object(response.text)
-    return validate_candidate(
-        item,
-        envelope,
-        model_id=response.model,
-        prompt_sha256=_sha256(prompt),
-        response_sha256=_sha256(response.text),
+    """Run one grounded Live turn through the shared bounded worker."""
+    result = run_operator_completion(
+        [item],
+        _live_investigator(
+            model=model,
+            environ=environ,
+            ledger=ledger or QuotaLedger("completion-run/live_quota_ledger.json"),
+        ),
+        budget=InvestigationBudget(max_requests=1, max_tokens=20_000),
+        model_id=model or "gemini-3.8-flash",
     )
+    candidates = result.get("candidates") or []
+    if not candidates:
+        raise RuntimeError("the completion worker returned no candidate")
+    return candidates[0]
 
 
 def main(argv: list[str] | None = None) -> None:
