@@ -35,6 +35,7 @@ DEFAULT_THRESHOLDS = {
     "max_completion_latency_seconds": 120.0,
     "min_provider_disagreement_resolution_rate": 0.80,
 }
+REQUIRED_THRESHOLD_KEYS = tuple(DEFAULT_THRESHOLDS)
 ACTIVATION_CRITERIA = (
     "demonstrated_missing_data_completion_improvement",
     "verified_evidence_for_completed_fields",
@@ -144,6 +145,14 @@ def build_kpi_report(
     return {**body, "report_sha256": _canonical_sha256(body)}
 
 
+def _report_hash_valid(report: Mapping[str, Any]) -> bool:
+    digest = report.get("report_sha256")
+    if not isinstance(digest, str) or len(digest) != 64:
+        return False
+    body = {key: value for key, value in report.items() if key != "report_sha256"}
+    return _canonical_sha256(body) == digest
+
+
 def _thresholds(activation: Mapping[str, Any]) -> tuple[dict[str, Any] | None, str]:
     record = activation.get("approved_threshold_record")
     if not isinstance(record, Mapping):
@@ -153,6 +162,13 @@ def _thresholds(activation: Mapping[str, Any]) -> tuple[dict[str, Any] | None, s
     thresholds = record.get("thresholds")
     if not isinstance(thresholds, Mapping) or thresholds.get("status") != "APPROVED":
         return None, "THRESHOLDS_NOT_APPROVED"
+    if any(
+        not isinstance(thresholds.get(key), (int, float))
+        or isinstance(thresholds.get(key), bool)
+        or thresholds[key] < 0
+        for key in REQUIRED_THRESHOLD_KEYS
+    ):
+        return None, "THRESHOLDS_MALFORMED"
     return dict(thresholds), ""
 
 
@@ -180,8 +196,11 @@ def evaluate_activation(
     checks["threshold_record"] = threshold_reason or "APPROVED"
 
     approved_report = activation.get("kpi_report")
+    report_hash_valid = _report_hash_valid(report)
+    checks["kpi_report_hash_valid"] = report_hash_valid
     report_matches = (
-        isinstance(approved_report, Mapping)
+        report_hash_valid
+        and isinstance(approved_report, Mapping)
         and approved_report.get("report_sha256") == report.get("report_sha256")
     )
     checks["kpi_report_matches"] = report_matches
@@ -191,30 +210,46 @@ def evaluate_activation(
     approved_period = activation.get("evaluation_period")
     checks["evaluation_period_matches"] = (
         isinstance(approved_period, Mapping)
-        and dict(approved_period) == dict(report.get("evaluation_period") or {})
+        and isinstance(report.get("evaluation_period"), Mapping)
+        and dict(approved_period) == dict(report["evaluation_period"])
     )
     if not checks["evaluation_period_matches"]:
         reasons.append("THRESHOLD_RECORD_MISSING_OR_OUTDATED")
 
-    competitions = report.get("competitions") or []
-    observations = int(report.get("observations") or 0)
-    counts = report.get("counts") or {}
-    kpis = report.get("kpis") or {}
-    minimum_competitions = int((thresholds or DEFAULT_THRESHOLDS)["min_competitions"])
-    minimum_observations = int((thresholds or DEFAULT_THRESHOLDS)["min_observations"])
-    minimum_verified = int((thresholds or DEFAULT_THRESHOLDS)["min_verified_fields"])
+    competitions = report.get("competitions")
+    if not isinstance(competitions, list):
+        competitions = []
+    observations = report.get("observations")
+    if isinstance(observations, bool) or not isinstance(observations, int):
+        observations = 0
+    counts = report.get("counts")
+    if not isinstance(counts, Mapping):
+        counts = {}
+    kpis = report.get("kpis")
+    if not isinstance(kpis, Mapping):
+        kpis = {}
+    limits = thresholds or DEFAULT_THRESHOLDS
+    minimum_competitions = int(limits["min_competitions"])
+    minimum_observations = int(limits["min_observations"])
+    minimum_verified = int(limits["min_verified_fields"])
 
     checks["competition_count"] = len(competitions)
-    if len(competitions) < minimum_competitions:
+    checks["minimum_competitions"] = minimum_competitions
+    checks["competition_coverage_passed"] = len(competitions) >= minimum_competitions
+    if not checks["competition_coverage_passed"]:
         reasons.append("PILOT_ONLY_EVALUATION")
     checks["observations"] = observations
     if observations < minimum_observations:
         reasons.append("INSUFFICIENT_OBSERVATIONS")
-    checks["verified_fields"] = int(counts.get("verified_fields") or 0)
+    verified_fields = counts.get("verified_fields")
+    checks["verified_fields"] = (
+        int(verified_fields)
+        if isinstance(verified_fields, int) and not isinstance(verified_fields, bool)
+        else 0
+    )
     if checks["verified_fields"] < minimum_verified:
         reasons.append("INSUFFICIENT_EVIDENCE_COVERAGE")
 
-    limits = thresholds or DEFAULT_THRESHOLDS
     metric_checks = {
         "missing_field_recovery_rate": (
             "min_missing_field_recovery_rate", ">=",
@@ -261,10 +296,9 @@ def activation_criteria(report: Mapping[str, Any], decision: Mapping[str, Any]) 
             and metric_passed("completion_latency_seconds")
         ),
         "reliable_retry_timeout_and_failure_handling": metric_passed("provider_disagreement_resolution_rate"),
-        "auditable_investigation_and_completion_records": bool(report.get("report_sha256"))
-        and bool(decision.get("checks") is not None),
-        "successful_evaluation_across_representative_competitions": int(checks.get("competition_count") or 0)
-        >= 2,
+        "auditable_investigation_and_completion_records": checks.get("kpi_report_hash_valid") is True
+        and checks.get("kpi_report_matches") is True,
+        "successful_evaluation_across_representative_competitions": checks.get("competition_coverage_passed") is True,
     }
 
 
@@ -296,9 +330,12 @@ def write_activation_record(record: Mapping[str, Any], output_dir: str | Path) -
     digest = str(record.get("record_sha256") or "")
     if len(digest) != 64:
         raise CompletionKPIError("record_sha256 is required")
+    body = {key: value for key, value in record.items() if key != "record_sha256"}
+    if _canonical_sha256(body) != digest:
+        raise CompletionKPIError("record_sha256 does not match the activation record body")
     directory = Path(output_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"completion_activation_{digest[:16]}.json"
+    path = directory / f"completion_activation_{digest}.json"
     payload = json.dumps(dict(record), indent=2, sort_keys=True, ensure_ascii=False) + "\n"
     if path.exists():
         if path.read_text(encoding="utf-8") != payload:

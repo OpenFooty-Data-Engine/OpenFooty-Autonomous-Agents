@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from openfooty_agents.execution.completion_kpi import CompletionKPIError, evaluate_activation
 from openfooty_agents.execution.completion_worker import run_completion_worker
 from openfooty_agents.providers.investigation_budget import InvestigationBudget
 
@@ -72,11 +73,20 @@ def scheduled_state(policy: Mapping[str, Any]) -> dict[str, Any]:
     activation = live.get("activation")
     if not isinstance(activation, Mapping):
         return {"enabled": False, "reason": "activation_record_missing"}
-    if not activation.get("approved_threshold_record"):
+    if not isinstance(activation.get("approved_threshold_record"), Mapping):
         return {"enabled": False, "reason": "approved_threshold_record_missing"}
-    if not isinstance(activation.get("kpi_report"), Mapping):
+    report = activation.get("kpi_report")
+    if not isinstance(report, Mapping):
         return {"enabled": False, "reason": "kpi_report_missing"}
-    return {"enabled": True, "reason": "approved"}
+    try:
+        decision = evaluate_activation(report, policy)
+    except CompletionKPIError:
+        return {"enabled": False, "reason": "activation_evidence_malformed"}
+    if not decision.get("activated"):
+        reasons = decision.get("reasons") or ["activation_evidence_invalid"]
+        reason = "KPI_REPORT_MISMATCH" if "KPI_REPORT_MISMATCH" in reasons else reasons[0]
+        return {"enabled": False, "reason": reason, "reasons": reasons}
+    return {"enabled": True, "reason": "approved", "decision": decision}
 
 
 def run_completion(
@@ -123,6 +133,7 @@ def run_scheduled_completion(
             "trigger": "scheduled",
             "status": "NOT_ACTIVATED",
             "reason": state["reason"],
+            "reasons": state.get("reasons", [state["reason"]]),
             "scheduled_live_enabled": False,
             "worker_result": None,
         }

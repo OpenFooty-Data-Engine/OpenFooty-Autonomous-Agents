@@ -9,6 +9,8 @@ from pathlib import Path
 from openfooty_agents.execution.completion_kpi import (
     ACTIVATION_CRITERIA,
     SEVEN_KPIS,
+    CompletionKPIError,
+    activation_criteria,
     build_activation_record,
     build_kpi_report,
     evaluate_activation,
@@ -133,9 +135,42 @@ class CompletionKPITests(unittest.TestCase):
         self.assertEqual(decision["reasons"], [])
 
         tampered = copy.deepcopy(report)
+        tampered["counts"]["verified_fields"] = 1
+        decision = evaluate_activation(tampered, _approved_policy(report))
+        self.assertIn("KPI_REPORT_MISMATCH", decision["reasons"])
+
+        tampered = copy.deepcopy(report)
         tampered["report_sha256"] = "0" * 64
         decision = evaluate_activation(tampered, _approved_policy(report))
         self.assertIn("KPI_REPORT_MISMATCH", decision["reasons"])
+
+    def test_malformed_thresholds_are_named_instead_of_crashing(self):
+        report = build_kpi_report(_runs(), evaluation_period={"start": "2026-11-01", "end": "2026-12-01"})
+        policy = _approved_policy(report)
+        del policy["gemini_live"]["activation"]["approved_threshold_record"]["thresholds"]["min_observations"]
+        decision = evaluate_activation(report, policy)
+        self.assertIn("THRESHOLDS_MALFORMED", decision["reasons"])
+
+    def test_competition_criterion_uses_the_approved_minimum(self):
+        report = build_kpi_report(
+            _runs(competition_count=3),
+            evaluation_period={"start": "2026-11-01", "end": "2026-12-01"},
+        )
+        policy = _approved_policy(report)
+        policy["gemini_live"]["activation"]["approved_threshold_record"]["thresholds"]["min_competitions"] = 4
+        decision = evaluate_activation(report, policy)
+        self.assertFalse(decision["checks"]["competition_coverage_passed"])
+        self.assertFalse(
+            activation_criteria(report, decision)["successful_evaluation_across_representative_competitions"]
+        )
+
+    def test_activation_record_rejects_a_forged_digest(self):
+        report = build_kpi_report(_runs(), evaluation_period={"start": "2026-11-01", "end": "2026-12-01"})
+        record = build_activation_record(report, _approved_policy(report))
+        forged = {**record, "record_sha256": "0" * 64}
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(CompletionKPIError, "does not match"):
+                write_activation_record(forged, Path(directory))
 
     def test_activation_record_contains_counts_and_is_immutable(self):
         report = build_kpi_report(_runs(), evaluation_period={"start": "2026-11-01", "end": "2026-12-01"})

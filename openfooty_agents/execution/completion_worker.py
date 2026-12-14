@@ -32,6 +32,7 @@ _OFFSET = re.compile(
 )
 _DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _ASCII_INTEGER = re.compile(r"^[0-9]+$")
+_ASCII_SIGNED_INTEGER = re.compile(r"^-?[0-9]+$")
 _RESULT_STATUSES = frozenset({
     "completed", "final", "postponed", "cancelled", "abandoned",
     "scheduled", "live", "unknown",
@@ -67,9 +68,10 @@ _TYPED_DATASET_FIELDS = {
     }),
 }
 _TYPED_INTEGER_FIELDS = frozenset({
-    "position", "points", "played", "goal_difference", "goals_for", "goals_against",
-    "shots", "passes", "matches", "wins", "draws", "losses",
+    "position", "points", "played", "goals_for", "goals_against",
+    "shots", "shots_on_target", "passes", "matches", "wins", "draws", "losses",
 })
+_TYPED_SIGNED_INTEGER_FIELDS = frozenset({"goal_difference"})
 _TYPED_PERCENT_FIELDS = frozenset({"possession", "pass_accuracy", "importance", "score"})
 _AVAILABILITY_STATUSES = frozenset({
     "available", "out", "suspended", "doubtful", "probable",
@@ -219,7 +221,10 @@ def _typed_reasons(
     if field_name not in _TYPED_DATASET_FIELDS[dataset]:
         return ["UNSUPPORTED_TYPED_FIELD"]
     reasons: list[str] = []
-    if field_name in _TYPED_INTEGER_FIELDS:
+    if field_name in _TYPED_SIGNED_INTEGER_FIELDS:
+        if not _ASCII_SIGNED_INTEGER.fullmatch(value):
+            reasons.append("TYPED_VALUE_MUST_BE_INTEGER")
+    elif field_name in _TYPED_INTEGER_FIELDS:
         if not _ASCII_INTEGER.fullmatch(value):
             reasons.append("TYPED_VALUE_MUST_BE_NON_NEGATIVE_INTEGER")
         elif field_name == "position" and int(value) < 1:

@@ -1,6 +1,7 @@
 """Tests for the scheduler-ready completion activation gate."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from openfooty_agents.execution.completion_kpi import build_kpi_report
 from openfooty_agents.execution.completion_scheduler import (
     CompletionPolicyError,
     load_release_decisions,
@@ -16,6 +18,60 @@ from openfooty_agents.execution.completion_scheduler import (
     run_scheduled_completion,
     scheduled_state,
 )
+
+
+def _report():
+    runs = [
+        {
+            "competition_id": f"competition-{index % 2}",
+            "fixture_id": f"fixture-{index}",
+            "queued_fields": 10,
+            "accepted_fields": 6,
+            "verified_fields": 6,
+            "incorrect_fields": 0,
+            "identity_candidates": 2,
+            "identity_conflicts": 0,
+            "requests": 4,
+            "tokens": 1000,
+            "latency_seconds": 30,
+            "provider_disagreements": 1,
+            "resolved_disagreements": 1,
+        }
+        for index in range(60)
+    ]
+    return build_kpi_report(
+        runs,
+        evaluation_period={"start": "2026-11-01", "end": "2026-12-01"},
+    )
+
+
+def _threshold_record():
+    return {
+        "status": "APPROVED",
+        "approved_by": "owner",
+        "approved_at_utc": "2026-12-14T00:00:00Z",
+        "thresholds": {
+            "status": "APPROVED",
+            "min_observations": 50,
+            "min_competitions": 2,
+            "min_verified_fields": 100,
+            "min_missing_field_recovery_rate": 0.5,
+            "min_evidence_verification_rate": 0.9,
+            "max_incorrect_completion_rate": 0.02,
+            "max_canonical_identity_conflict_rate": 0.05,
+            "max_requests_per_completed_fixture": 5.0,
+            "max_completion_latency_seconds": 120.0,
+            "min_provider_disagreement_resolution_rate": 0.8,
+        },
+    }
+
+
+def _activation(report):
+    return {
+        "approved_threshold_record": _threshold_record(),
+        "evaluation_period": {"start": "2026-11-01", "end": "2026-12-01"},
+        "kpi_report": report,
+    }
 
 
 def _pin(policy, directory: Path):
@@ -58,6 +114,7 @@ class CompletionSchedulerTests(unittest.TestCase):
         })
 
     def test_g1c_and_threshold_and_kpi_are_all_required(self):
+        report = _report()
         self.assertEqual(
             scheduled_state(_policy(scheduled_live_enabled=True))["reason"],
             "g1c_not_approved",
@@ -74,13 +131,44 @@ class CompletionSchedulerTests(unittest.TestCase):
                 g1c_status="APPROVED",
                 activation={"approved_threshold_record": "thresholds-v1"},
             ))["reason"],
+            "approved_threshold_record_missing",
+        )
+        self.assertEqual(
+            scheduled_state(_policy(
+                scheduled_live_enabled=True,
+                g1c_status="APPROVED",
+                activation={"approved_threshold_record": _threshold_record()},
+            ))["reason"],
             "kpi_report_missing",
+        )
+        self.assertEqual(
+            scheduled_state(_policy(
+                scheduled_live_enabled=True,
+                g1c_status="APPROVED",
+                activation={
+                    "approved_threshold_record": _threshold_record(),
+                    "kpi_report": {"report": "kpi-v1"},
+                },
+            ))["reason"],
+            "KPI_REPORT_MISMATCH",
         )
         self.assertTrue(scheduled_state(_policy(
             scheduled_live_enabled=True,
             g1c_status="APPROVED",
-            activation={"approved_threshold_record": "thresholds-v1", "kpi_report": {"report": "kpi-v1"}},
+            activation=_activation(report),
         ))["enabled"])
+
+    def test_tampered_report_hash_does_not_activate_scheduling(self):
+        report = _report()
+        tampered = copy.deepcopy(report)
+        tampered["counts"]["verified_fields"] = 1
+        state = scheduled_state(_policy(
+            scheduled_live_enabled=True,
+            g1c_status="APPROVED",
+            activation=_activation(tampered),
+        ))
+        self.assertFalse(state["enabled"])
+        self.assertEqual(state["reason"], "KPI_REPORT_MISMATCH")
 
     def test_scheduled_trigger_returns_not_activated_and_does_not_call_worker(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -122,7 +210,7 @@ class CompletionSchedulerTests(unittest.TestCase):
             path, pin = _pin(_policy(
                 scheduled_live_enabled=True,
                 g1c_status="APPROVED",
-                activation={"approved_threshold_record": "thresholds-v1", "kpi_report": {"report": "kpi-v1"}},
+                activation=_activation(_report()),
             ), Path(directory))
             scheduled = run_scheduled_completion(
                 [{"field_name": "points"}], lambda prompt: None,
