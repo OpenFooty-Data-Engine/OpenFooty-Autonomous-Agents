@@ -151,6 +151,12 @@ class CompletionKPITests(unittest.TestCase):
         decision = evaluate_activation(report, policy)
         self.assertIn("THRESHOLDS_MALFORMED", decision["reasons"])
 
+        for key, value in (("min_observations", float("nan")), ("min_competitions", 2.9)):
+            policy = _approved_policy(report)
+            policy["gemini_live"]["activation"]["approved_threshold_record"]["thresholds"][key] = value
+            decision = evaluate_activation(report, policy)
+            self.assertIn("THRESHOLDS_MALFORMED", decision["reasons"])
+
     def test_competition_criterion_uses_the_approved_minimum(self):
         report = build_kpi_report(
             _runs(competition_count=3),

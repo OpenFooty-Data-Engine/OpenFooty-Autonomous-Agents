@@ -170,6 +170,17 @@ class CompletionSchedulerTests(unittest.TestCase):
         self.assertFalse(state["enabled"])
         self.assertEqual(state["reason"], "KPI_REPORT_MISMATCH")
 
+    def test_malformed_thresholds_fail_closed(self):
+        activation = _activation(_report())
+        activation["approved_threshold_record"]["thresholds"]["min_observations"] = float("nan")
+        state = scheduled_state(_policy(
+            scheduled_live_enabled=True,
+            g1c_status="APPROVED",
+            activation=activation,
+        ))
+        self.assertFalse(state["enabled"])
+        self.assertEqual(state["reason"], "THRESHOLDS_MALFORMED")
+
     def test_scheduled_trigger_returns_not_activated_and_does_not_call_worker(self):
         with tempfile.TemporaryDirectory() as directory:
             path, pin = _pin(_policy(), Path(directory))

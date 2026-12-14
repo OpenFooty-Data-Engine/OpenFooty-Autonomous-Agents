@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
@@ -36,6 +37,7 @@ DEFAULT_THRESHOLDS = {
     "min_provider_disagreement_resolution_rate": 0.80,
 }
 REQUIRED_THRESHOLD_KEYS = tuple(DEFAULT_THRESHOLDS)
+COUNT_THRESHOLD_KEYS = frozenset({"min_observations", "min_competitions", "min_verified_fields"})
 ACTIVATION_CRITERIA = (
     "demonstrated_missing_data_completion_improvement",
     "verified_evidence_for_completed_fields",
@@ -165,7 +167,9 @@ def _thresholds(activation: Mapping[str, Any]) -> tuple[dict[str, Any] | None, s
     if any(
         not isinstance(thresholds.get(key), (int, float))
         or isinstance(thresholds.get(key), bool)
+        or not math.isfinite(thresholds[key])
         or thresholds[key] < 0
+        or (key in COUNT_THRESHOLD_KEYS and not float(thresholds[key]).is_integer())
         for key in REQUIRED_THRESHOLD_KEYS
     ):
         return None, "THRESHOLDS_MALFORMED"

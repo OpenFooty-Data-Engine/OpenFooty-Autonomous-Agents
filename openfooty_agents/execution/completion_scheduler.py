@@ -80,7 +80,7 @@ def scheduled_state(policy: Mapping[str, Any]) -> dict[str, Any]:
         return {"enabled": False, "reason": "kpi_report_missing"}
     try:
         decision = evaluate_activation(report, policy)
-    except CompletionKPIError:
+    except (CompletionKPIError, KeyError, TypeError, ValueError, OverflowError):
         return {"enabled": False, "reason": "activation_evidence_malformed"}
     if not decision.get("activated"):
         reasons = decision.get("reasons") or ["activation_evidence_invalid"]
