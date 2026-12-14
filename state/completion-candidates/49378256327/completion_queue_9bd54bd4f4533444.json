@@ -1,0 +1,16 @@
+{
+  "current_season": "2026-27",
+  "generated_at_utc": "2026-12-14T19:54:47.707904Z",
+  "items": [],
+  "queue_sha256": "9bd54bd4f4533444e9100f41bf490afbd7a02e686a468e370cfddf23de0b59ec",
+  "queue_version": "completion-queue-v1",
+  "summary": {
+    "by_dataset": {},
+    "by_field": {},
+    "by_state": {},
+    "current_season_fixtures": 0,
+    "current_season_results": 0,
+    "note": "MISSING means the canonical field is empty in this snapshot. UNVERIFIED means a value is present without a row-level source_url. Neither state asserts that any provider offers a replacement value, and no value is inferred.",
+    "total_items": 0
+  }
+}
