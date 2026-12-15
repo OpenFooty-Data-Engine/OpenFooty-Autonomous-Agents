@@ -15,6 +15,7 @@ Two roles therefore may pin two different Cloudflare models, which the single
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Mapping
@@ -39,17 +40,24 @@ def _roster_payload(roster: Mapping | None = None) -> Mapping:
     return json.loads(ROSTER_PATH.read_text(encoding="utf-8"))
 
 
+_ROUTABLE_STATUS = re.compile(r"^(candidate_for_[a-z_]+|verified_live_\d{4}_\d{2}_\d{2})$")
+
+
 def _roster_allowlist(provider: str, roster: Mapping) -> frozenset[str]:
     """Return the models a roster provider declares as allocatable.
 
-    A model whose measured status starts with ``unavailable`` cannot be served
-    by the endpoint, so it is recorded for the next sweep but never allocated.
+    Only two statuses are routable: a candidate awaiting its smoke test, and a
+    model verified live on a stated date. A qualified status such as
+    ``verified_live_patch_only`` or ``verified_live_slow`` records a measured
+    limitation, and ``unavailable_*`` records a failed endpoint. Both stay in the
+    roster for the next sweep and neither can be allocated, so an unknown status
+    fails closed.
     """
     models = ((roster.get("providers") or {}).get(provider) or {}).get("free_models") or []
     return frozenset(
         entry["model_id"] for entry in models
         if isinstance(entry, dict) and entry.get("model_id")
-        and not str(entry.get("status", "")).startswith("unavailable")
+        and _ROUTABLE_STATUS.match(str(entry.get("status", "")))
     )
 
 

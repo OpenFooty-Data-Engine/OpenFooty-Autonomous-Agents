@@ -55,9 +55,10 @@ Two adapter facts came out of the sweep and are now encoded in code:
 models are recorded in `config/agent_roster.json` with the measured reason, so a
 future sweep can re-test them without re-deriving why they are out.
 
-The provider stays last in every role's provider order, and NVIDIA is never part
-of `_HIGH_RISK_LANES`, so it cannot stand in for either lane of a two-lane
-high-risk review.
+The provider is last in every roster seat list and third in the shared free-gateway
+tail, after the verified Gemini and Cloudflare routes. NVIDIA is never part of
+`_HIGH_RISK_LANES`, so it cannot stand in for either lane of a two-lane high-risk
+review.
 
 ## Model capability
 

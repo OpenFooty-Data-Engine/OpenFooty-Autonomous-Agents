@@ -75,6 +75,19 @@ class ConfigurationConsistencyTests(unittest.TestCase):
             _validate(Role.ENGINEERING, "nvidia", "nvidia/nemotron-3.5-bolt-e4b", roster)
         _validate(Role.ENGINEERING, "nvidia", "thinkingmachines/inkling-2-mini", roster)
 
+    def test_a_qualified_roster_status_cannot_be_allocated(self):
+        from openfooty_agents.providers.model_allocation import AllocationError, _validate
+
+        roster = json.loads(Path(ROSTER_PATH).read_text(encoding="utf-8"))
+        for model in (
+            "thinkingmachines/inkling-2-small",
+            "minimaxai/minimax-m3.1-flash",
+            "z-ai/glm-5.3-flash",
+            "moonshotai/kimi-k3.1-pro",
+        ):
+            with self.assertRaises(AllocationError, msg=model):
+                _validate(Role.ENGINEERING, "nvidia", model, roster)
+
 
 if __name__ == "__main__":
     unittest.main()
