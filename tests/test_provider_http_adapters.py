@@ -479,6 +479,9 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertGreaterEqual(payload["max_tokens"], 4096)
         # A 9.5k-character review prompt spent the whole budget on reasoning and
         # returned empty content, so JSON calls ask for the answer only.
+        # Pin the wire value, then tie it to the constant the roster names, so
+        # neither side can drift without a failure.
+        self.assertEqual(payload["chat_template_kwargs"], {"enable_thinking": False})
         self.assertEqual(payload["chat_template_kwargs"], NVIDIA_NO_THINKING["chat_template_kwargs"])
         self.assertTrue(result.json_mode)
         self.assertTrue(result.schema_passed)
