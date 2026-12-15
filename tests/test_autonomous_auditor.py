@@ -473,11 +473,40 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertEqual(result["decision"], "changes_requested")
         self.assertEqual(reviewer_api.calls[0][2]["event"], "REQUEST_CHANGES")
         body = reviewer_api.calls[0][2]["body"]
-        self.assertIn("decider scored this merge as unsafe", body)
+        self.assertIn("Decider: unsafe to merge without a human", body)
         # The probability, not just the phrase: a stub that never produced an
         # assessment would fail here.
         self.assertIn("p=0.004", body)
+        self.assertIn("The approval is withheld", body)
+        self.assertEqual(result["decider"], "unsafe")
         self.assertEqual(decider.call_count, 1)
+
+    def test_an_unknown_reading_is_recorded_so_off_and_unknown_differ(self):
+        read_api = FakeAPI(login="merge-actor", files=self.HIGH_RISK_FILES)
+        reviewer_api = FakeAPI()
+        clean = {"decision": "approve", "summary": "No defects", "findings": []}
+        unknown = RiskAssessment("unknown", detail="endpoint returned 503")
+        with patch(
+            "openfooty_agents.providers.nvidia_decisions.enabled",
+            return_value=True,
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[("cf-model", clean), ("gemini-model", clean)],
+        ), patch(
+            "openfooty_agents.providers.nvidia_decisions.assess",
+            return_value=unknown,
+        ):
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+            )
+        body = reviewer_api.calls[0][2]["body"]
+        self.assertIn("Decider: no verdict (endpoint returned 503)", body)
+        self.assertEqual(result["decision"], "approved")
+        self.assertEqual(result["decider"], "unknown")
 
     def test_a_raising_decider_leaves_the_approval_alone(self):
         read_api = FakeAPI(login="merge-actor", files=self.HIGH_RISK_FILES)

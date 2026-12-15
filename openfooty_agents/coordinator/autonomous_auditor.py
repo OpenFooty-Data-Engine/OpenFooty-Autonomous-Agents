@@ -648,6 +648,24 @@ def _degraded_independence_approved() -> bool:
     ).strip().casefold() in {"1", "true", "yes"}
 
 
+def _decider_note(assessment) -> str:
+    """Say what the decider answered, in a form a reader can check."""
+    if assessment.probability is not None:
+        reading = f"p={assessment.probability:.3f}"
+        if assessment.detail:
+            reading += f", {assessment.detail}"
+    else:
+        reading = assessment.detail or "no reading"
+    if assessment.verdict == "unsafe":
+        return (
+            f"Decider: unsafe to merge without a human ({reading}). "
+            "The approval is withheld."
+        )
+    if assessment.verdict == "safe":
+        return f"Decider: safe to merge without a human ({reading})."
+    return f"Decider: no verdict ({reading}); the model outcome stands."
+
+
 def _decider_state(pr: dict, files: list[dict], head_sha: str) -> str:
     """Describe the proposed merge the way the decider's question expects it."""
     if not isinstance(pr, dict):
@@ -819,18 +837,19 @@ def audit_and_submit_review(
     # leaves the deterministic outcome exactly as it was.
     # ``approved`` means every required lane returned approve, so a high-risk
     # change reaches the decider only after both lanes have cleared it.
+    decider_verdict = None
     if approved and high_risk and nvidia_decisions.enabled():
         try:
             assessment = nvidia_decisions.assess(_decider_state(pr, files, head_sha))
         except Exception as error:  # noqa: BLE001 - an advisory call must not break review
             assessment = nvidia_decisions.RiskAssessment(
                 "unknown", detail=f"assess raised {type(error).__name__}")
+        decider_verdict = assessment.verdict
         if assessment.unsafe:
             approved = False
-            summary += (
-                "\n\nThe decider scored this merge as unsafe to run without a human "
-                f"review (p={assessment.probability:.3f}), so the approval is withheld."
-            )
+        # Every reading is recorded, not only the one that changed the outcome. A
+        # gate that leaves no trace of its advisory input cannot be audited.
+        summary += "\n\n" + _decider_note(assessment)
     event = "APPROVE" if approved else "REQUEST_CHANGES"
     # An approval that says nothing is not evidence a human can act on, so a
     # body is required before the review leaves the process.
@@ -850,6 +869,7 @@ def audit_and_submit_review(
         "providers": [provider for provider, _, _ in model_reviews],
         "independence_degraded": independence_degraded,
         "finding_count": len(findings),
+        "decider": decider_verdict,
         # A count, never the text: it lets a later run show whether the body was
         # sent when the review that landed carries none.
         "body_bytes": len(summary.encode("utf-8")),
