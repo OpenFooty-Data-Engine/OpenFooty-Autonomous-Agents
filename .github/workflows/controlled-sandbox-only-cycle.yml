@@ -54,6 +54,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REPOSITORY_READ_TOKEN: ${{ secrets.TARGET_REPOSITORY_READ_TOKEN }}
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
+          # High-risk reviews fail closed when both passes come from one provider.
+          # The owner restores the degraded path by setting this variable.
+          OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED: ${{ vars.OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED }}
         run: python -m openfooty_agents.coordinator.production_cycle --reconcile-sandbox-reviews-only
       - name: Validate the one-task sandbox boundary and $0 provider
         id: preflight
@@ -330,6 +333,9 @@ jobs:
         id: queue
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # High-risk reviews fail closed when both passes come from one provider.
+          # The owner restores the degraded path by setting this variable.
+          OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED: ${{ vars.OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED }}
         run: python -m openfooty_agents.coordinator.production_cycle --check-queued
       - name: Set up cached Docker builder
         if: steps.preflight.outputs.task_available == 'true' && steps.queue.outputs.needs_executor == 'true'
