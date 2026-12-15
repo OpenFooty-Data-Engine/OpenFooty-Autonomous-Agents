@@ -81,7 +81,7 @@ below was re-measured with.
 **Reasoning was eating the review budget, and the adapter now turns it off.** On that
 real prompt, `nvidia/nemotron-3.5-super-vl-120b-a12b` returned 4096 reasoning tokens
 and no content at `max_tokens=4096`, and valid JSON only at 8192 in 50.2s. The same
-model with `chat_template_kwargs: {"enable_thinking": false}` returned a schema-valid
+model with `http_adapters.NVIDIA_NO_THINKING`, which is `chat_template_kwargs: {"enable_thinking": false}` returned a schema-valid
 review in 1.9s with zero reasoning tokens. The NVIDIA JSON path now sends that flag:
 the auditor's fallback lane went from `nvidia_invalid_output` to a passing review in
 2.9s and 4.5s on the same prompt. Models that ignore the flag are unaffected, which

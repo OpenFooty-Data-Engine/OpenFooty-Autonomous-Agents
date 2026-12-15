@@ -464,7 +464,7 @@
             "coordination",
             "research"
           ],
-          "evidence": "earlier on 2026-12-15 it passed a reviewer schema in 24.3s and a patch proposal in 46.9s, then every attempt hung past 100s, which was recorded as an endpoint timeout; the hang was reasoning spending the whole output budget, and http_adapters.generate_with_fallback sends chat_template_kwargs enable_thinking=false for the nvidia JSON path, so with that switch it passes the real 9.5k-character review prompt 4 of 4 times in 3.5s, 4.1s, 4.9s, and 6.9s"
+          "evidence": "earlier on 2026-12-15 it passed a reviewer schema in 24.3s and a patch proposal in 46.9s, then every attempt hung past 100s, which was recorded as an endpoint timeout; the hang was reasoning spending the whole output budget, and the nvidia JSON path sends http_adapters.NVIDIA_NO_THINKING, so with that switch it passes the real 9.5k-character review prompt 4 of 4 times in 3.5s, 4.1s, 4.9s, and 6.9s"
         },
         {
           "model_id": "thinkingmachines/inkling-2-mini",
@@ -536,7 +536,7 @@
             "evidence_review",
             "code_patch"
           ],
-          "evidence": "an earlier reviewer attempt ended in invalid JSON after 138s and a 16-token chat request did not answer inside 240s, which was recorded as an endpoint timeout; Laguna is a Poolside model served through the NVIDIA-hosted endpoint, so the nvidia provider path and its enable_thinking=false switch apply to it too, so with that switch it passes the real 9.5k-character review prompt 4 of 4 times in 2.2s, 2.3s, 6.0s, and 6.4s, and a plain text chat answers in 0.5s"
+          "evidence": "an earlier reviewer attempt ended in invalid JSON after 138s and a 16-token chat request did not answer inside 240s, which was recorded as an endpoint timeout; Laguna is a Poolside model served through the NVIDIA-hosted endpoint, so so it goes through the same nvidia JSON path and the same NVIDIA_NO_THINKING switch, so with that switch it passes the real 9.5k-character review prompt 4 of 4 times in 2.2s, 2.3s, 6.0s, and 6.4s, and a plain text chat answers in 0.5s"
         }
       ]
     },
