@@ -1,0 +1,22 @@
+{
+  "budget": {
+    "max_requests": 20,
+    "max_tokens": 20000,
+    "requests": 0,
+    "requests_remaining": 20,
+    "tokens": 0,
+    "tokens_remaining": 20000
+  },
+  "errors": [],
+  "generated_at_utc": "2026-12-15T23:41:22.413874Z",
+  "queue_sha256": "fe4e044c17ba91105e6af37e4060b0b08c8747fa4434cb8e968474aeca0c117c",
+  "summary": {
+    "abstained": 0,
+    "accepted": 0,
+    "errors": 0,
+    "processed": 0,
+    "queue_items": 0,
+    "rejected": 0
+  },
+  "worker_version": "completion-worker-v1"
+}
