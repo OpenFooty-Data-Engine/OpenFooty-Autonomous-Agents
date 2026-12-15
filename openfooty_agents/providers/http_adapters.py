@@ -556,15 +556,23 @@ def generate(
         headers = {}
     elif name == "openrouter":
         url = (selected.base_url or "").rstrip("/") + "/chat/completions"
+        # Muse Ember 1.1 spends part of its completion budget on mandatory
+        # reasoning. A tiny max_tokens value can be consumed entirely by
+        # reasoning, leaving message.content null. Reserve at least 2048
+        # completion tokens for this exact model; keep other models' budgets
+        # unchanged and retain the pinned free-only provider route.
+        output_budget = max_tokens
+        if selected.model == "meta/muse-ember-1.1:free":
+            output_budget = max(output_budget, 2048)
         payload = {
             "model": selected.model,
             "messages": [{"role": "user", "content": prompt}],
-            "max_tokens": max_tokens,
-            # Pin the selected free model; the gateway must not substitute a
-            # paid or alternate upstream provider.
+            "max_tokens": output_budget,
             "provider": {"allow_fallbacks": False},
             "temperature": 0,
         }
+        if selected.model == "meta/muse-ember-1.1:free":
+            payload["reasoning"] = {"effort": "minimal"}
         if response_mime_type == "application/json":
             if response_schema is None:
                 payload["response_format"] = {"type": "json_object"}
