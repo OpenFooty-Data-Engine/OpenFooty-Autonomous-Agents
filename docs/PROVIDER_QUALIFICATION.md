@@ -116,11 +116,15 @@ switched off, `nvidia/nemotron-3-ultra-550b-a55b` and `poolside/laguna-xs-2.1` b
 the real review prompt four times out of four, in 3.5s, 4.1s, 4.9s and 6.9s, and in
 2.2s, 2.3s, 6.0s and 6.4s. Laguna is a Poolside model, but it is served through the
 NVIDIA-hosted endpoint, so it is reached by the same `nvidia` provider path and the same
-`enable_thinking` switch as the Nemotron models. Both had earlier hung past every timeout, and that was the
-same budget problem seen on Super VL: a model that thinks until the budget runs out
-looks exactly like a model that never answers. The lesson generalises — before
+`enable_thinking` switch as the Nemotron models. The earlier timeout record came from
+the same budget problem seen on Super VL: a model that thinks until the budget runs
+out looks exactly like a model that never answers. The lesson generalises — before
 recording a timeout, check whether the reply was reasoning rather than silence, because
 a timeout record is otherwise permanent and wrong.
+
+The `reasoning` seat on both models names an agent role, not a request mode. The
+switch rides only on JSON calls, so the seat says what the model is asked to do,
+never how much it is allowed to think.
 
 `NVIDIA_FREE_MODELS`, a repository variable rather than a file, lists the four routable
 models: Super VL, Nemotron 3 Ultra 550B, Inkling 2 Mini, and Laguna XS 2.1. Step 5
