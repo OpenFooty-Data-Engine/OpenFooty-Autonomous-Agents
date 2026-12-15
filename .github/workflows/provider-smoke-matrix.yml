@@ -69,8 +69,12 @@ jobs:
           jobs = capability_matrix(os.environ)
           configured = sum(1 for job in jobs if job["configured"])
           print(json.dumps({"jobs": jobs}, sort_keys=True))
+          # The attestation flags are the literal string "true", so a boolean
+          # `configured` makes GitHub treat the whole matrix as secret-bearing
+          # and drop it. Emit 1/0 instead, which no attestation value matches.
+          include = [dict(job, configured=int(job["configured"])) for job in jobs]
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
-              handle.write("matrix=" + json.dumps({"include": jobs}) + "\n")
+              handle.write("matrix=" + json.dumps({"include": include}) + "\n")
               handle.write("configured=" + str(configured) + "\n")
           PY
 
@@ -139,7 +143,7 @@ jobs:
           model = os.environ.get("LIVE_MODEL", "").strip()
           # `skipped` is not a pass: an unconfigured provider prints why and the
           # job stays green only because nothing was claimed for it.
-          if os.environ.get("LIVE_CONFIGURED") != "True" or not model:
+          if os.environ.get("LIVE_CONFIGURED") != "1" or not model:
               print(json.dumps({
                   "status": "skipped", "provider": provider, "model": model,
                   "reason": os.environ.get("LIVE_SKIP_REASON") or "not_configured",
