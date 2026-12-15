@@ -55,7 +55,7 @@ class AgentRosterConfigTests(unittest.TestCase):
 
 
     def test_assigned_routes_use_runtime_adapter_ids_and_no_disabled_provider(self):
-        allowed = {"gemini", "cloudflare"}
+        allowed = {"gemini", "cloudflare", "openrouter"}
         for agent in self.data["agents"]:
             self.assertIn(agent["primary"]["provider"], allowed)
             for fallback in agent["fallbacks"]:
@@ -82,6 +82,26 @@ class AgentRosterConfigTests(unittest.TestCase):
         self.assertIn("@cf/zai-org/glm-4.7-flash", model_ids)
         self.assertIn("@cf/google/gemma-4-26b-a4b-it", model_ids)
         self.assertEqual(cloudflare["free_allowance"]["neurons_per_day"], 10000)
+
+    def test_openrouter_is_allocated_only_to_non_independent_review_seats(self):
+        agents = {agent["id"]: agent for agent in self.data["agents"]}
+        expected = {
+            "coordinator": "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "engineering": "meta/muse-ember-1.1:free",
+            "engineering2": "meta/muse-ember-1.1:free",
+            "testing_recovery": "recursive/flint-v1.1:free",
+            "research_docs": "nvidia/nemotron-3-ultra-550b-a55b:free",
+        }
+        for role, model in expected.items():
+            routes = [route for route in agents[role]["fallbacks"] if route["provider"] == "openrouter"]
+            self.assertEqual(len(routes), 1, role)
+            self.assertEqual(routes[0]["model_id"], model, role)
+        for role in ("auditor", "evidence_review", "data_completion"):
+            self.assertFalse(
+                any(route["provider"] == "openrouter"
+                    for route in [agents[role]["primary"], *agents[role]["fallbacks"]]),
+                role,
+            )
 
     def test_data_completion_investigates_with_gemini_and_cannot_write_canonical_data(self):
         agents = {agent["id"]: agent for agent in self.data["agents"]}

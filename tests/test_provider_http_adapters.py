@@ -420,12 +420,12 @@ class ProviderAdapterTests(unittest.TestCase):
 
     def test_openrouter_pins_the_free_model_and_blocks_gateway_fallbacks(self):
         cfg = ProviderConfig(
-            "openrouter", "secret", "openai/gpt-oss-20b:free",
+            "openrouter", "secret", "meta/muse-ember-1.1:free",
             base_url="https://openrouter.ai/api/v1", zero_cost_confirmed=True,
         )
         with patch.dict(os.environ, {
             "OPENROUTER_ZERO_COST_CONFIRMED": "true",
-            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+            "OPENROUTER_FREE_MODELS": "meta/muse-ember-1.1:free",
         }), patch(
             "openfooty_agents.providers.http_adapters._post",
             return_value={"choices": [{"message": {"content": "Hello"}}]},
@@ -433,19 +433,19 @@ class ProviderAdapterTests(unittest.TestCase):
             result = generate("openrouter", "Say hello", config=cfg)
         self.assertEqual(result.text, "Hello")
         payload = post.call_args.args[1]
-        self.assertEqual(payload["model"], "openai/gpt-oss-20b:free")
+        self.assertEqual(payload["model"], "meta/muse-ember-1.1:free")
         self.assertEqual(payload["provider"], {"allow_fallbacks": False})
         self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
 
     def test_openrouter_json_schema_request_shape(self):
         cfg = ProviderConfig(
-            "openrouter", "secret", "openai/gpt-oss-20b:free",
+            "openrouter", "secret", "meta/muse-ember-1.1:free",
             base_url="https://openrouter.ai/api/v1", zero_cost_confirmed=True,
         )
         schema = {"type": "object", "properties": {"summary": {"type": "string"}}}
         with patch.dict(os.environ, {
             "OPENROUTER_ZERO_COST_CONFIRMED": "true",
-            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+            "OPENROUTER_FREE_MODELS": "meta/muse-ember-1.1:free",
         }), patch(
             "openfooty_agents.providers.http_adapters._post",
             return_value={"choices": [{"message": {"content": '{"summary":"ok"}'}}]},
@@ -515,9 +515,9 @@ class ProviderAdapterTests(unittest.TestCase):
         openrouter = load_provider_config("openrouter", {
             "OPENROUTER_API_KEY": "secret",
             "OPENROUTER_ZERO_COST_CONFIRMED": "true",
-            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+            "OPENROUTER_FREE_MODELS": "meta/muse-ember-1.1:free",
         })
-        self.assertEqual(openrouter.model, "openai/gpt-oss-20b:free")
+        self.assertEqual(openrouter.model, "meta/muse-ember-1.1:free")
         self.assertEqual(openrouter.base_url, "https://openrouter.ai/api/v1")
 
         ai_sdk = load_provider_config("ai_sdk", {

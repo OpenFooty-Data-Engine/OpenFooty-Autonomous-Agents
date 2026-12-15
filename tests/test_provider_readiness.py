@@ -58,7 +58,7 @@ class ProviderReadinessTests(unittest.TestCase):
     def test_free_gateways_need_an_allowlist_and_attestation(self):
         values = {
             "OPENROUTER_API_KEY": "secret",
-            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b:free",
+            "OPENROUTER_FREE_MODELS": "meta/muse-ember-1.1:free",
             "OPENROUTER_ZERO_COST_CONFIRMED": "true",
             "RUNCRATE_API_KEY": "secret",
             "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash",
@@ -72,14 +72,14 @@ class ProviderReadinessTests(unittest.TestCase):
             self.assertTrue(result["providers"][name]["ready"], name)
         self.assertEqual(
             result["providers"]["openrouter"]["selected_model"],
-            "openai/gpt-oss-20b:free",
+            "meta/muse-ember-1.1:free",
         )
         self.assertNotIn("secret", str(result))
 
     def test_openrouter_rejects_a_model_without_the_free_suffix(self):
         result = inspect_provider_readiness({
             "OPENROUTER_API_KEY": "secret",
-            "OPENROUTER_FREE_MODELS": "openai/gpt-oss-20b",
+            "OPENROUTER_FREE_MODELS": "meta/muse-ember-1.1",
             "OPENROUTER_ZERO_COST_CONFIRMED": "true",
         })
         self.assertFalse(result["providers"]["openrouter"]["ready"])

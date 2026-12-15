@@ -43,6 +43,11 @@
           "provider": "cloudflare",
           "model_family": "GLM-4.7 Flash (Workers AI free)",
           "model_id": "@cf/zai-org/glm-4.7-flash"
+        },
+        {
+          "provider": "openrouter",
+          "model_family": "Nemotron 3 Ultra (OpenRouter free)",
+          "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free"
         }
       ],
       "risk_class": "coordination",
@@ -50,7 +55,7 @@
     },
     {
       "id": "engineering",
-      "name": "Engineering 1 \u2014 New Development",
+      "name": "Engineering 1 — New Development",
       "responsibilities": [
         "take newly approved engineering tasks from the general queue",
         "implement one bounded new work item at a time",
@@ -73,6 +78,11 @@
           "provider": "cloudflare",
           "model_family": "GLM-4.7 Flash (Workers AI free)",
           "model_id": "@cf/zai-org/glm-4.7-flash"
+        },
+        {
+          "provider": "openrouter",
+          "model_family": "Muse Ember 1.1 (OpenRouter free)",
+          "model_id": "meta/muse-ember-1.1:free"
         }
       ],
       "risk_class": "code_generation",
@@ -80,7 +90,7 @@
     },
     {
       "id": "engineering2",
-      "name": "Engineering 2 \u2014 Reviewer Feedback Repair",
+      "name": "Engineering 2 — Reviewer Feedback Repair",
       "responsibilities": [
         "consume only durable reviewer-feedback repair tasks created from trusted exact-head review findings",
         "analyse each reviewer finding and map it to its permitted source path",
@@ -104,6 +114,11 @@
           "provider": "gemini",
           "model_family": "Gemini Flash",
           "model_id": "gemini-3.6-flash"
+        },
+        {
+          "provider": "openrouter",
+          "model_family": "Muse Ember 1.1 (OpenRouter free)",
+          "model_id": "meta/muse-ember-1.1:free"
         }
       ],
       "risk_class": "code_generation",
@@ -181,6 +196,11 @@
           "provider": "gemini",
           "model_family": "Gemini Flash",
           "model_id": "gemini-3.8-flash"
+        },
+        {
+          "provider": "openrouter",
+          "model_family": "Flint 1.1 (OpenRouter free)",
+          "model_id": "recursive/flint-v1.1:free"
         }
       ],
       "risk_class": "testing",
@@ -258,6 +278,11 @@
           "provider": "gemini",
           "model_family": "Gemini Flash",
           "model_id": "gemini-3.6-flash"
+        },
+        {
+          "provider": "openrouter",
+          "model_family": "Nemotron 3 Ultra (OpenRouter free)",
+          "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free"
         }
       ],
       "risk_class": "research",
@@ -369,10 +394,38 @@
       "zero_cost_confirmation_env": "OPENROUTER_ZERO_COST_CONFIRMED",
       "free_model_allowlist_env": "OPENROUTER_FREE_MODELS",
       "free_tier_candidate": true,
-      "quota_policy": "only model IDs ending in :free; 20 RPM and 50 RPD on the free pool; never use the dynamic openrouter/free alias",
+      "quota_policy": "pinned :free model IDs only; free-tier pool currently limited to 20 requests/minute and 50 requests/day unless account eligibility changes; no dynamic router, no paid fallback, pause on quota exhaustion",
       "must_block_paid_overage": true,
       "enabled": true,
-      "status": "candidate_requires_free_model_allowlist_and_smoke_test"
+      "status": "candidate_requires_free_model_allowlist_and_smoke_test",
+      "free_models": [
+        {
+          "model_id": "meta/muse-ember-1.1:free",
+          "model_family": "Muse Ember 1.1",
+          "status": "candidate_for_live_smoke_test",
+          "roles": [
+            "engineering",
+            "engineering2"
+          ]
+        },
+        {
+          "model_id": "recursive/flint-v1.1:free",
+          "model_family": "Flint 1.1",
+          "status": "candidate_for_live_smoke_test",
+          "roles": [
+            "testing_recovery"
+          ]
+        },
+        {
+          "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+          "model_family": "Nemotron 3 Ultra",
+          "status": "candidate_for_live_smoke_test",
+          "roles": [
+            "coordinator",
+            "research_docs"
+          ]
+        }
+      ]
     },
     "runcrate": {
       "display_name": "Runcrate Inference API",
