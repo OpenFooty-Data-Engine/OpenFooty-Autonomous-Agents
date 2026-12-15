@@ -456,9 +456,15 @@
         {
           "model_id": "nvidia/nemotron-3-ultra-550b-a55b",
           "model_family": "Nemotron 3 Ultra 550B A55B",
-          "status": "unavailable_endpoint_timeout",
-          "roles": [],
-          "evidence": "reviewer schema pass 24.3s and patch proposal pass 46.9s earlier on 2026-12-15, then every attempt hung: two 180s reviewer attempts in CI, two 180s attempts locally, and a 16-token chat request that exceeded 100s"
+          "status": "verified_live_2026_12_15",
+          "roles": [
+            "reasoning",
+            "evidence_review",
+            "code_patch",
+            "coordination",
+            "research"
+          ],
+          "evidence": "earlier on 2026-12-15 it passed a reviewer schema in 24.3s and a patch proposal in 46.9s, then every attempt hung past 100s, which was recorded as an endpoint timeout; the hang was reasoning spending the whole output budget, and with enable_thinking=false it passes the real 9.5k-character review prompt 4 of 4 times in 3.5s, 4.1s, 4.9s, and 6.9s"
         },
         {
           "model_id": "thinkingmachines/inkling-2-mini",
@@ -524,9 +530,13 @@
         {
           "model_id": "poolside/laguna-xs-2.1",
           "model_family": "Laguna XS 2.1",
-          "status": "unavailable_endpoint_timeout",
-          "roles": [],
-          "evidence": "reviewer schema attempt ended in invalid JSON after 138s, and a plain text chat request did not answer inside 240s"
+          "status": "verified_live_2026_12_15",
+          "roles": [
+            "reasoning",
+            "evidence_review",
+            "code_patch"
+          ],
+          "evidence": "an earlier reviewer attempt ended in invalid JSON after 138s and a 16-token chat request did not answer inside 240s, which was recorded as an endpoint timeout; with enable_thinking=false it passes the real 9.5k-character review prompt 4 of 4 times in 2.2s, 2.3s, 6.0s, and 6.4s, and a plain text chat answers in 0.5s"
         }
       ]
     },
