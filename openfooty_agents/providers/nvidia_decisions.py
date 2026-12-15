@@ -97,7 +97,7 @@ def assess(
     *,
     values: Mapping[str, str] | None = None,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
-    post: Callable[[str, dict, dict, float], dict] | None = None,
+    post: Callable[[str, dict, dict, float], object] | None = None,
 ) -> RiskAssessment:
     """Return what the decider says about running ``state`` without a human.
 
@@ -132,6 +132,10 @@ def assess(
         "Accept": "application/json",
         "Content-Type": "application/json",
     }
+    # urlopen reads None as "no timeout", which would hang a gate; a caller that
+    # passes it gets the documented budget instead.
+    if timeout_seconds is None:
+        timeout_seconds = DEFAULT_TIMEOUT_SECONDS
     send = post or _post
     started = time.time()
     try:

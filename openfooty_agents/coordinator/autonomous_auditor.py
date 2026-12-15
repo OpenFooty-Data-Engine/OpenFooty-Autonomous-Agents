@@ -683,7 +683,8 @@ def audit_and_submit_review(
 
     With ``NVIDIA_DECIDER_ENABLED`` set, a high-risk change that both lanes
     approved is put to the decider, and an unsafe reading withholds the approval.
-    The decider is advisory: an unsure or missing answer leaves the outcome alone.
+    The decider is advisory: an unsure or missing answer leaves the outcome alone,
+    and it adds its measured 16-22s (25s at worst) to such a review.
     """
     if (
         isinstance(max_parallel_reviews, bool)
@@ -816,8 +817,13 @@ def audit_and_submit_review(
     # A second opinion can only tighten this decision. The owner's flag turns it
     # on, and only an "unsafe" reading moves a gate: an unsure or missing answer
     # leaves the deterministic outcome exactly as it was.
+    # ``approved`` means every required lane returned approve, so a high-risk
+    # change reaches the decider only after both lanes have cleared it.
     if approved and high_risk and nvidia_decisions.enabled():
-        assessment = nvidia_decisions.assess(_decider_state(pr, files, head_sha))
+        try:
+            assessment = nvidia_decisions.assess(_decider_state(pr, files, head_sha))
+        except Exception:  # noqa: BLE001 - an advisory call must never break review
+            assessment = nvidia_decisions.RiskAssessment("unknown", detail="raised")
         if assessment.unsafe:
             approved = False
             summary += (

@@ -472,8 +472,36 @@ class AutonomousAuditorTests(unittest.TestCase):
             )
         self.assertEqual(result["decision"], "changes_requested")
         self.assertEqual(reviewer_api.calls[0][2]["event"], "REQUEST_CHANGES")
-        self.assertIn("decider scored this merge as unsafe", reviewer_api.calls[0][2]["body"])
+        body = reviewer_api.calls[0][2]["body"]
+        self.assertIn("decider scored this merge as unsafe", body)
+        # The probability, not just the phrase: a stub that never produced an
+        # assessment would fail here.
+        self.assertIn("p=0.004", body)
         self.assertEqual(decider.call_count, 1)
+
+    def test_a_raising_decider_leaves_the_approval_alone(self):
+        read_api = FakeAPI(login="merge-actor", files=self.HIGH_RISK_FILES)
+        reviewer_api = FakeAPI()
+        clean = {"decision": "approve", "summary": "No defects", "findings": []}
+        with patch(
+            "openfooty_agents.providers.nvidia_decisions.enabled",
+            return_value=True,
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[("cf-model", clean), ("gemini-model", clean)],
+        ), patch(
+            "openfooty_agents.providers.nvidia_decisions.assess",
+            side_effect=RuntimeError("boom"),
+        ):
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+            )
+        self.assertEqual(result["decision"], "approved")
+        self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
 
     def test_decider_is_not_consulted_while_its_flag_is_off(self):
         read_api = FakeAPI(login="merge-actor", files=self.HIGH_RISK_FILES)
