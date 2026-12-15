@@ -72,6 +72,27 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             "auditor_provider_unavailable_gemini_quota_exhausted_429"
         ))
 
+    def test_merge_reconciliation_error_keeps_fixed_messages_and_drops_response_text(self):
+        from openfooty_agents.coordinator.production_cycle import _safe_merge_reconciliation_error
+
+        self.assertEqual(
+            _safe_merge_reconciliation_error(RuntimeError("github_api_transport_error")),
+            "RuntimeError_github_api_transport_error",
+        )
+        self.assertEqual(
+            _safe_merge_reconciliation_error(RuntimeError(
+                "A unique awaiting-review task-ledger checkpoint is required"
+            )),
+            "RuntimeError_A_unique_awaiting_review_task_ledger_checkpoint_is_required",
+        )
+        for hostile in (
+            "HTTP 502 from https://api.github.com/repos/x/y: rate_limit_remaining=0",
+            "token=abc123",
+            "Validation Failed: {\"message\": \"Not Found\"}",
+        ):
+            with self.subTest(hostile=hostile):
+                self.assertEqual(_safe_merge_reconciliation_error(RuntimeError(hostile)), "RuntimeError")
+
     def test_safe_auditor_failure_code_preserves_provider_and_category_only(self):
         self.assertEqual(
             _safe_auditor_provider_failure_code(
@@ -92,10 +113,25 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             "gemini_live_transient",
         )
 
+    def test_safe_auditor_failure_code_keeps_the_lane_that_reported_another_provider(self):
+        self.assertEqual(
+            _safe_auditor_provider_failure_code(
+                "auditor_provider_unavailable_gemini_transient_503_nvidia_via_gemini_transient"
+            ),
+            "gemini_transient_503_nvidia_via_gemini_transient",
+        )
+        self.assertEqual(
+            _safe_auditor_provider_failure_code(
+                "auditor_provider_unavailable_nvidia_transient_503"
+            ),
+            "nvidia_transient_503",
+        )
+
     def test_safe_auditor_failure_code_rejects_untrusted_or_unrecognized_text(self):
         for detail in (
             "auditor_provider_unavailable_gemini_transient_secret=token",
             "auditor_provider_unavailable_unknown_transient",
+            "auditor_provider_unavailable_unknown_via_gemini_transient",
             "provider timeout: api_key=secret",
             "auditor_model_unavailable_gemini_transient",
         ):

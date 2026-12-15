@@ -38,6 +38,8 @@ It will not silently delegate approval to an unverified bot identity.
 - If the standard Gemini text-review route fails with a transient service failure or a model-specific 404, the auditor may try the owner-allowlisted Gemini Live text models in bounded order through the separately configured adapter. This is still the Gemini provider lane, not a second independent reviewer.
 - The Live fallback is allowed only for the exact models in the owner's `GEMINI_FREE_MODELS` allowlist and only when zero-cost use is explicitly confirmed. A 429 from the standard Gemini text route, permission/authentication errors, refusals, and unknown failures do not trigger it. If a Live candidate itself returns 429, that model is cooled in the shared ledger before the next allowlisted Live candidate is considered.
 - Live output is parsed through the same strict review schema. Invalid or incomplete JSON fails closed. High-risk reviews still require both Cloudflare and Gemini passes; Live can only satisfy the Gemini pass.
+- Live is available to the Cloudflare and Gemini lanes only. A distinct provider such as NVIDIA exists to be a different reviewer, so its lane never borrows a Google endpoint: doing so would satisfy an independence check with the provider it was meant to be independent from.
+- When a lane reports a failure belonging to another provider, the auditor's failure code names both (`<lane>_via_<provider>_<kind>`), so a rescued or misrouted attempt cannot read as the primary provider failing twice.
 
 The model review is not the merge authority. The guarded merge gate separately
 checks the task-ledger checkpoint, exact-head required checks, tested/published
