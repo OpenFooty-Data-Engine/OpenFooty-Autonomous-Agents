@@ -51,8 +51,8 @@
         },
         {
           "provider": "nvidia",
-          "model_family": "Nemotron 3 Ultra 550B A55B",
-          "model_id": "nvidia/nemotron-3-ultra-550b-a55b"
+          "model_family": "Nemotron 3.5 Super VL 120B A12B",
+          "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b"
         }
       ],
       "risk_class": "coordination",
@@ -189,8 +189,8 @@
         },
         {
           "provider": "nvidia",
-          "model_family": "Nemotron 3 Ultra 550B A55B",
-          "model_id": "nvidia/nemotron-3-ultra-550b-a55b"
+          "model_family": "Nemotron 3.5 Super VL 120B A12B",
+          "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b"
         }
       ],
       "risk_class": "independent_review",
@@ -326,8 +326,8 @@
         },
         {
           "provider": "nvidia",
-          "model_family": "Nemotron 3 Ultra 550B A55B",
-          "model_id": "nvidia/nemotron-3-ultra-550b-a55b"
+          "model_family": "Nemotron 3.5 Super VL 120B A12B",
+          "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b"
         }
       ],
       "risk_class": "research",
@@ -448,22 +448,19 @@
             "evidence_review",
             "code_patch",
             "vision",
-            "ocr_evidence"
+            "ocr_evidence",
+            "coordination",
+            "research",
+            "documentation"
           ],
           "evidence": "reviewer schema pass 29.0s; patch proposal pass 26.4s; image text extraction pass 1.4s"
         },
         {
           "model_id": "nvidia/nemotron-3-ultra-550b-a55b",
           "model_family": "Nemotron 3 Ultra 550B A55B",
-          "status": "verified_live_2026_12_15",
-          "roles": [
-            "reasoning",
-            "evidence_review",
-            "code_patch",
-            "coordination",
-            "research"
-          ],
-          "evidence": "reviewer schema pass 24.3s; patch proposal pass 46.9s"
+          "status": "unavailable_endpoint_timeout",
+          "roles": [],
+          "evidence": "reviewer schema pass 24.3s and patch proposal pass 46.9s earlier on 2026-12-15, then every attempt hung: two 180s reviewer attempts in CI, two 180s attempts locally, and a 16-token chat request that exceeded 100s"
         },
         {
           "model_id": "thinkingmachines/inkling-2-mini",
