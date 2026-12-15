@@ -66,9 +66,9 @@ jobs:
       CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL }}
       CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      OPENROUTER_MODEL: ${{ secrets.OPENROUTER_MODEL }}
-      OPENROUTER_FREE_MODELS: ${{ secrets.OPENROUTER_FREE_MODELS }}
-      OPENROUTER_ZERO_COST_CONFIRMED: ${{ secrets.OPENROUTER_ZERO_COST_CONFIRMED }}
+      OPENROUTER_MODEL: ${{ secrets.OPENROUTER_MODEL || vars.OPENROUTER_MODEL || 'meta/muse-ember-1.1:free' }}
+      OPENROUTER_FREE_MODELS: ${{ secrets.OPENROUTER_FREE_MODELS || vars.OPENROUTER_FREE_MODELS || 'meta/muse-ember-1.1:free,recursive/flint-v1.1:free,nvidia/nemotron-3-ultra-550b-a55b:free' }}
+      OPENROUTER_ZERO_COST_CONFIRMED: ${{ secrets.OPENROUTER_ZERO_COST_CONFIRMED || vars.OPENROUTER_ZERO_COST_CONFIRMED }}
       RUNCRATE_API_KEY: ${{ secrets.RUNCRATE_API_KEY }}
       RUNCRATE_MODEL: ${{ secrets.RUNCRATE_MODEL }}
       RUNCRATE_FREE_MODELS: ${{ secrets.RUNCRATE_FREE_MODELS }}
@@ -95,6 +95,7 @@ jobs:
           case "$LIVE_PROVIDER" in
             gemini) echo "GEMINI_MODEL=$MODEL_OVERRIDE" >> "$GITHUB_ENV" ;;
             cloudflare) echo "CLOUDFLARE_MODEL=$MODEL_OVERRIDE" >> "$GITHUB_ENV" ;;
+            openrouter) echo "OPENROUTER_MODEL=$MODEL_OVERRIDE" >> "$GITHUB_ENV" ;;
             *) echo "No model override supported for $LIVE_PROVIDER"; exit 1 ;;
           esac
       - name: Make exactly one bounded provider call
