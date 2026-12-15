@@ -339,6 +339,45 @@ def _extract_text(provider: str, model: str, payload: dict, *, json_mode: bool =
                     value = message.get("content") if isinstance(message, dict) else None
                 else:
                     value = None
+        elif provider == "openrouter":
+            # OpenRouter can return provider errors inside an HTTP 200 JSON
+            # envelope. Treat those as provider failures, not malformed model
+            # text, so routing can make a bounded retry or use an explicit
+            # configured fallback. Never include upstream messages in logs.
+            error = payload.get("error")
+            choices = payload.get("choices")
+            if not isinstance(error, dict) and isinstance(choices, list) and choices:
+                first_choice = choices[0]
+                error = first_choice.get("error") if isinstance(first_choice, dict) else None
+            if isinstance(error, dict):
+                raw_code = error.get("code")
+                status_code = None
+                if isinstance(raw_code, int) and not isinstance(raw_code, bool):
+                    status_code = raw_code
+                elif isinstance(raw_code, str) and raw_code.isdigit():
+                    status_code = int(raw_code)
+                raw_message = error.get("message", "")
+                message_text = raw_message if isinstance(raw_message, str) else ""
+                kind = classify_failure(status_code, message_text)
+                if kind is FailureKind.UNKNOWN:
+                    # An unclassified upstream error is a configuration issue
+                    # only when it carries a stable client-side status.
+                    kind = FailureKind.CONFIGURATION if status_code and status_code < 500 else FailureKind.TRANSIENT
+                raise ProviderError(provider, kind, status_code)
+            if not isinstance(choices, list) or not choices:
+                raise ValueError("missing OpenRouter choices")
+            first_choice = choices[0]
+            message = first_choice.get("message") if isinstance(first_choice, dict) else None
+            finish_reason = first_choice.get("finish_reason") if isinstance(first_choice, dict) else None
+            value = message.get("content") if isinstance(message, dict) else None
+            if isinstance(value, list):
+                # Accept OpenAI-compatible text content parts without treating
+                # non-text image/audio parts as answer text.
+                value = "".join(
+                    part.get("text", "")
+                    for part in value
+                    if isinstance(part, dict) and isinstance(part.get("text"), str)
+                )
         else:
             message = payload["choices"][0]["message"]
             value = message.get("content") if isinstance(message, dict) else None
