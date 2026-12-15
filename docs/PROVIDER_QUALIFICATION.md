@@ -43,7 +43,7 @@ Two adapter facts came out of the sweep and are now encoded in code:
 | Model | Reviewer schema | Code patch | Routed to a seat |
 | --- | --- | --- | --- |
 | `nvidia/nemotron-3.5-super-vl-120b-a12b` | pass, 29.0s | pass, 26.4s | yes: evidence, review, validation, completion |
-| `nvidia/nemotron-3-ultra-550b-a55b` | pass, 24.3s | pass, 46.9s | no; every later attempt hung, including a 16-token chat request |
+| `nvidia/nemotron-3-ultra-550b-a55b` | pass, 24.3s | pass, 46.9s | yes, after requalification: 4 of 4 passes in 3.5-6.9s with reasoning off |
 | `thinkingmachines/inkling-2-mini` | pass, 43.6s | pass, 6.1s | yes: engineering, testing recovery |
 | `moonshotai/kimi-k3.1-pro` | pass, 30.1s | pass, 35.8s | no; answered HTTP 503 on 3 of 6 live attempts, so it is recorded but not allowlisted |
 | `thinkingmachines/inkling-2-small` | failed: no reply inside the 240s bound | pass, 23.7s | no, patch capability only |
@@ -65,7 +65,7 @@ text chat request, and a vision request carrying a local PNG as a data URL.
 | `moonshotai/kimi-k3.1-pro` | pass 35.3s, then `transient` | pass, 18.1s | no reply inside 240s | `unavailable_capacity_flakes`, unchanged |
 | `z-ai/glm-5.3-flash` | not reached | no reply inside 240s | not reached | `verified_live_slow_patch`, unchanged |
 | `nvidia/nemotron-3.5-bolt-e4b` | not reached | HTTP 400 `DEGRADED function cannot be invoked` | not reached | `unavailable_endpoint_degraded`, unchanged |
-| `poolside/laguna-xs-2.1` | invalid JSON after 138s | no reply inside 240s | not reached | `unavailable_endpoint_timeout` |
+| `poolside/laguna-xs-2.1` | invalid JSON after 138s | no reply inside 240s | yes, after requalification: 4 of 4 passes in 2.2-6.4s | `verified_live_2026_12_15` |
 
 Two results matter beyond the table.
 
@@ -81,12 +81,14 @@ below was re-measured with.
 **Reasoning was eating the review budget, and the adapter now turns it off.** On that
 real prompt, `nvidia/nemotron-3.5-super-vl-120b-a12b` returned 4096 reasoning tokens
 and no content at `max_tokens=4096`, and valid JSON only at 8192 in 50.2s. The same
-model with `chat_template_kwargs: {"enable_thinking": false}` returned a schema-valid
-review in 1.9s with zero reasoning tokens. The NVIDIA JSON path now sends that flag:
+model with `http_adapters.NVIDIA_NO_THINKING`, a constant holding
+`chat_template_kwargs: {"enable_thinking": false}`, returned a schema-valid review
+in 1.9s with zero reasoning tokens. The NVIDIA JSON path now sends that flag:
 the auditor's fallback lane went from `nvidia_invalid_output` to a passing review in
 2.9s and 4.5s on the same prompt. Models that ignore the flag are unaffected, which
-`thinkingmachines/inkling-2-mini` demonstrates — it still spends its budget on
-reasoning, so it stays off the review lane and keeps its engineering seats.
+`thinkingmachines/inkling-2-mini` demonstrates: it still spends its budget on
+reasoning, so it reaches a schema-valid review in 43.6s rather than seconds and
+its seats are engineering-first.
 
 **No vision lane exists on this account yet.** Every model given an image — including
 the two whose family name says vision — accepted the request and then never answered
@@ -111,14 +113,32 @@ destructive `delete_rows` scenario returned HTTP 503
 authorisation: the deterministic permission rules stay authoritative, and nothing in
 this repository should treat its score as consent.
 
-`NVIDIA_FREE_MODELS` lists the two routable models,
-`nvidia/nemotron-3.5-super-vl-120b-a12b` and `thinkingmachines/inkling-2-mini`. Step 5
+**Two models recorded as endpoint timeouts were not out of capacity.** With reasoning
+switched off, `nvidia/nemotron-3-ultra-550b-a55b` and `poolside/laguna-xs-2.1` both pass
+the real review prompt four times out of four, in 3.5s, 4.1s, 4.9s and 6.9s, and in
+2.2s, 2.3s, 6.0s and 6.4s. Laguna is a Poolside model, but it is served through the
+NVIDIA-hosted endpoint, so it is reached by the same `nvidia` provider path and the same
+`enable_thinking` switch as the Nemotron models. The earlier timeout record came from
+the same budget problem seen on Super VL: a model that thinks until the budget runs
+out looks exactly like a model that never answers. The second-sweep table keeps
+those failing measurements rather than overwriting them, because the record of what
+the prompt did without the switch is why this section exists; the requalification
+column and the roster status are what the router reads. The lesson generalises — before
+recording a timeout, check whether the reply was reasoning rather than silence, because
+a timeout record is otherwise permanent and wrong.
+
+The `reasoning` seat on both models names an agent role, not a request mode. The
+switch rides only on JSON calls, so the seat says what the model is asked to do,
+never how much it is allowed to think.
+
+`NVIDIA_FREE_MODELS`, a repository variable rather than a file, lists the four routable
+models: Super VL, Nemotron 3 Ultra 550B, Inkling 2 Mini, and Laguna XS 2.1. Step 5
 Preview was allowlisted briefly and then removed: the nightly matrix scores it as
 qualified because the probe prompt is short, while the roster records that it returns
 empty content on a real review prompt. A model that only passes the probe would make
-the matrix report a capability the router cannot use. The slower and unavailable
-models are recorded in `config/agent_roster.json` with the measured reason, so a
-future sweep can re-test them without re-deriving why they are out.
+the matrix report a capability the router cannot use. The slower and unavailable models
+are recorded in `config/agent_roster.json` with the measured reason, so a future sweep
+can re-test them without re-deriving why they are out.
 
 The provider is last in every roster seat list and third in the shared free-gateway
 tail, after the verified Gemini and Cloudflare routes. NVIDIA is never part of

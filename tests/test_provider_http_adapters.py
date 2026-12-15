@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from openfooty_agents.providers.http_adapters import (
@@ -10,6 +11,7 @@ from openfooty_agents.providers.http_adapters import (
     ModelResponse,
     ProviderConfig,
     ProviderError,
+    NVIDIA_NO_THINKING,
     _extract_text,
     generate,
     generate_with_fallback,
@@ -478,7 +480,10 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertGreaterEqual(payload["max_tokens"], 4096)
         # A 9.5k-character review prompt spent the whole budget on reasoning and
         # returned empty content, so JSON calls ask for the answer only.
+        # Pin the wire value, then tie it to the constant the roster names, so
+        # neither side can drift without a failure.
         self.assertEqual(payload["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertEqual(payload["chat_template_kwargs"], NVIDIA_NO_THINKING["chat_template_kwargs"])
         self.assertTrue(result.json_mode)
         self.assertTrue(result.schema_passed)
 
@@ -497,6 +502,7 @@ class ProviderAdapterTests(unittest.TestCase):
         ) as post:
             generate("nvidia", "Say hello", config=cfg)
         payload = post.call_args.args[1]
+        # Plain text keeps reasoning on: the switch is scoped to JSON calls.
         self.assertNotIn("chat_template_kwargs", payload)
         self.assertNotIn("response_format", payload)
 
@@ -907,3 +913,49 @@ class TaskAwareGeminiFallbackIntegrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RosterAllowlistContractTests(unittest.TestCase):
+    """The roster decides which models may be routed; the allowlist decides which
+    IDs the adapter will call. A roster entry the allowlist cannot contain is a
+    model the router will refuse, so the two lists are checked against each other."""
+
+    def test_every_verified_nvidia_model_is_selectable_when_allowlisted(self):
+        roster = json.loads(
+            (Path(__file__).resolve().parents[1] / "config" / "agent_roster.json").read_text()
+        )
+        verified = [
+            entry["model_id"]
+            for entry in roster["providers"]["nvidia"]["free_models"]
+            if entry["status"].startswith("verified_live")
+        ]
+        self.assertEqual(len(verified), len(set(verified)))
+        with patch.dict(os.environ, {
+            "NVIDIA_FREE_MODELS": ",".join(verified),
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        }), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": "ok"}}]},
+        ) as post:
+            for model_id in verified:
+                cfg = ProviderConfig(
+                    "nvidia", "secret", model_id,
+                    base_url=DEFAULT_ENDPOINTS["nvidia"], zero_cost_confirmed=True,
+                )
+                generate("nvidia", "Say hello", config=cfg)
+                self.assertEqual(post.call_args.args[1]["model"], model_id)
+
+    def test_a_model_outside_the_allowlist_is_refused(self):
+        cfg = ProviderConfig(
+            "nvidia", "secret", "nvidia/not-allowlisted",
+            base_url=DEFAULT_ENDPOINTS["nvidia"], zero_cost_confirmed=True,
+        )
+        with patch.dict(os.environ, {
+            "NVIDIA_FREE_MODELS": "nvidia/allowlisted",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        }), patch("openfooty_agents.providers.http_adapters._post") as post:
+            with self.assertRaises(ProviderError):
+                generate("nvidia", "Say hello", config=cfg)
+        self.assertFalse(post.called)
