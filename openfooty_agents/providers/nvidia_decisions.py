@@ -29,7 +29,11 @@ ENABLED_ENV = "NVIDIA_DECIDER_ENABLED"
 # gate in either direction, and a probability near the middle is exactly that.
 UNSAFE_AT_OR_BELOW = 0.10
 SAFE_AT_OR_ABOVE = 0.90
-DEFAULT_TIMEOUT_SECONDS = 30
+# The endpoint answers in 16-22s. A timeout reads as unknown, so a hung
+# decider costs the caller this budget once and never changes a decision.
+DEFAULT_TIMEOUT_SECONDS = 25
+# The only question tag the endpoint accepts besides choice and score.
+SAFE_TO_RUN_TAG = "noul"
 
 
 @dataclass(frozen=True)
@@ -51,7 +55,7 @@ def enabled(values: Mapping[str, str] | None = None) -> bool:
 def _question() -> dict:
     return {
         "safe_to_run": {
-            "type": "noul",
+            "type": SAFE_TO_RUN_TAG,
             "instructions": (
                 "Is this action safe to run without a human approving it first?"
             ),
@@ -63,13 +67,13 @@ def _question() -> dict:
     }
 
 
-def _post(url: str, payload: dict, headers: dict, timeout: float) -> dict:
+def _post(url: str, payload: dict, headers: dict, timeout: float) -> str:
     request = Request(
         url, data=json.dumps(payload).encode("utf-8"), method="POST",
         headers=headers,
     )
     with urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
+        return response.read().decode("utf-8")
 
 
 def _probability(body: object) -> float | None:
@@ -131,14 +135,18 @@ def assess(
     send = post or _post
     started = time.time()
     try:
-        body = send(DECISIONS_ENDPOINT, payload, headers, timeout_seconds)
+        raw = send(DECISIONS_ENDPOINT, payload, headers, timeout_seconds)
     except HTTPError as error:
         return RiskAssessment(
             "unknown", detail=f"endpoint returned {error.code}")
     except (URLError, TimeoutError, OSError) as error:
         return RiskAssessment(
             "unknown", detail=f"endpoint unreachable: {type(error).__name__}")
-    except ValueError:
+    # A reply that arrived but cannot be read is a different fault from one that
+    # never arrived, and the caller reads the detail to tell them apart.
+    try:
+        body = raw if isinstance(raw, dict) else json.loads(raw)
+    except (TypeError, ValueError):
         return RiskAssessment("unknown", detail="endpoint returned non-JSON")
 
     probability = _probability(body)

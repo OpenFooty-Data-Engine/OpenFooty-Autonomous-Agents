@@ -26,7 +26,7 @@ does.
 
 ## What is wired, and what is not
 
-**Decider is wired, advisory, and off by default.** `nvidia_decisions.assess`
+**Decider is wired, advisory, and off by default.** It is `perplexity-ai/pplx-decider-v1.3`, and `nvidia_decisions.assess`
 asks one question - whether a merge is safe to run without a human approving it -
 and returns a verdict, not an authorisation. The auditor consults it only when a
 high-risk change has already been approved by both model lanes, and only an

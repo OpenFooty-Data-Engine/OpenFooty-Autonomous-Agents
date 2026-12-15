@@ -453,7 +453,10 @@ class AutonomousAuditorTests(unittest.TestCase):
         reviewer_api = FakeAPI()
         clean = {"decision": "approve", "summary": "No defects", "findings": []}
         unsafe = RiskAssessment("unsafe", 0.004, "answered in 16.6s")
-        with patch.dict(os.environ, {"NVIDIA_DECIDER_ENABLED": "true"}, clear=False), patch(
+        with patch(
+            "openfooty_agents.providers.nvidia_decisions.enabled",
+            return_value=True,
+        ), patch(
             "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
             return_value=("cloudflare", "gemini"),
         ), patch(
@@ -476,7 +479,10 @@ class AutonomousAuditorTests(unittest.TestCase):
         read_api = FakeAPI(login="merge-actor", files=self.HIGH_RISK_FILES)
         reviewer_api = FakeAPI()
         clean = {"decision": "approve", "summary": "No defects", "findings": []}
-        with patch.dict(os.environ, {}, clear=False), patch(
+        with patch(
+            "openfooty_agents.providers.nvidia_decisions.enabled",
+            return_value=False,
+        ) as flag, patch(
             "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
             return_value=("cloudflare", "gemini"),
         ), patch(
@@ -485,12 +491,12 @@ class AutonomousAuditorTests(unittest.TestCase):
         ), patch(
             "openfooty_agents.providers.nvidia_decisions.assess",
         ) as decider:
-            os.environ.pop("NVIDIA_DECIDER_ENABLED", None)
             result = audit_and_submit_review(
                 read_api, reviewer_api, "owner/repo", 7, policy(),
                 expected_auditor_login="CyGhJa002", executor_login="task-publisher",
             )
         self.assertEqual(result["decision"], "approved")
+        self.assertTrue(flag.called)
         self.assertFalse(decider.called)
 
     def test_high_risk_does_not_approve_if_either_model_finds_a_defect(self):

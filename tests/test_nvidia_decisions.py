@@ -108,6 +108,17 @@ class ReadingTests(unittest.TestCase):
         result, _ = self.assess_with(URLError("no route"))
         self.assertEqual(result.verdict, "unknown")
 
+    def test_a_body_that_is_not_json_is_reported_as_such(self):
+        # A reply that arrived and cannot be read is not the same fault as an
+        # endpoint that never answered, and the detail says which.
+        result, _ = self.assess_with("<html>gateway</html>")
+        self.assertEqual(result.verdict, "unknown")
+        self.assertEqual(result.detail, "endpoint returned non-JSON")
+
+    def test_a_json_string_body_is_parsed(self):
+        result, _ = self.assess_with(json.dumps(reply(0.01)))
+        self.assertEqual(result.verdict, "unsafe")
+
     def test_a_reply_without_a_probability_is_unknown(self):
         for body in ({}, {"answers": {}}, {"answers": {"safe_to_run": {}}},
                      {"answers": {"safe_to_run": {"noul": "high"}}}, []):
@@ -132,6 +143,13 @@ class AuditorHookTests(unittest.TestCase):
         self.assertIn("#7", state)
         self.assertIn("config/agent_roster.json", state)
         self.assertIn("merge commit abc", state)
+
+    def test_a_missing_pr_mapping_does_not_raise(self):
+        from openfooty_agents.coordinator import autonomous_auditor as auditor
+
+        state = auditor._decider_state(None, [{"filename": "config/x.json"}], "abc")
+        self.assertIn("merge commit abc", state)
+        self.assertIn("config/x.json", state)
 
     def test_only_unsafe_changes_a_gate(self):
         self.assertTrue(RiskAssessment("unsafe", 0.01).unsafe)

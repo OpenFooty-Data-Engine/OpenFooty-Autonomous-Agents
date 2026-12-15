@@ -650,6 +650,8 @@ def _degraded_independence_approved() -> bool:
 
 def _decider_state(pr: dict, files: list[dict], head_sha: str) -> str:
     """Describe the proposed merge the way the decider's question expects it."""
+    if not isinstance(pr, dict):
+        pr = {}
     paths = ", ".join(sorted({item["filename"] for item in files})[:20])
     return (
         f"Task: approve and merge pull request #{pr.get('number')} "
@@ -678,6 +680,10 @@ def audit_and_submit_review(
     require both configured reviewer lanes. During the temporary resilience
     window either lane may fall back to Gemini Live; when that happens the
     result explicitly records that provider independence was degraded.
+
+    With ``NVIDIA_DECIDER_ENABLED`` set, a high-risk change that both lanes
+    approved is put to the decider, and an unsafe reading withholds the approval.
+    The decider is advisory: an unsure or missing answer leaves the outcome alone.
     """
     if (
         isinstance(max_parallel_reviews, bool)
