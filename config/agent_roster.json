@@ -515,6 +515,22 @@
             "fallback_only"
           ],
           "evidence": "patch proposal pass 226.3s; reviewer schema call exceeded the 240s bound, so it is not a review lane"
+        },
+        {
+          "model_id": "stepfun-ai/step-5-preview",
+          "model_family": "Step 5 Preview",
+          "status": "verified_live_2026_12_15",
+          "roles": [
+            "evidence_review"
+          ],
+          "evidence": "reviewer schema pass 30.4s and 20.5s on two attempts; a text reply arrived in 20.9s; an image request did not answer inside 240s"
+        },
+        {
+          "model_id": "poolside/laguna-xs-2.1",
+          "model_family": "Laguna XS 2.1",
+          "status": "unavailable_endpoint_timeout",
+          "roles": [],
+          "evidence": "reviewer schema attempt ended in invalid JSON after 138s, and a plain text chat request did not answer inside 240s"
         }
       ]
     },

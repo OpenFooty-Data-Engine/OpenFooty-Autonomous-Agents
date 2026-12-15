@@ -51,6 +51,40 @@ Two adapter facts came out of the sweep and are now encoded in code:
 | `z-ai/glm-5.3-flash` | failed: no reply inside the 240s bound | pass, 226.3s | no, too slow for a bounded lane |
 | `nvidia/nemotron-3.5-bolt-e4b` | failed: HTTP 400 `DEGRADED` | failed: HTTP 400 `DEGRADED` | no, endpoint cannot be invoked |
 
+## NVIDIA second sweep (2026-12-15, local adapter run)
+
+The same two contracts, re-run against the models the owner supplied afterwards.
+Each model got the reviewer contract through `generate_with_fallback`, and a plain
+text chat request, and a vision request carrying a local PNG as a data URL.
+
+| Model | Reviewer schema | Text chat | Image input | Recorded as |
+| --- | --- | --- | --- | --- |
+| `stepfun-ai/step-5-preview` | pass, 30.4s and 20.5s | pass, 20.9s | no reply inside 240s | `verified_live_2026_12_15`, review lane only |
+| `nvidia/nemotron-3.5-super-vl-120b-a12b` | pass, 11.0s | pass, 3.9s | no reply inside 240s | already routable, confirmed again |
+| `minimaxai/minimax-m3.1-flash` | pass, 88.4s | pass, 57.0s | no reply inside 240s | `verified_live_slow`, unchanged |
+| `moonshotai/kimi-k3.1-pro` | pass 35.3s, then `transient` | pass, 18.1s | no reply inside 240s | `unavailable_capacity_flakes`, unchanged |
+| `z-ai/glm-5.3-flash` | not reached | no reply inside 240s | not reached | `verified_live_slow_patch`, unchanged |
+| `nvidia/nemotron-3.5-bolt-e4b` | not reached | HTTP 400 `DEGRADED function cannot be invoked` | not reached | `unavailable_endpoint_degraded`, unchanged |
+| `poolside/laguna-xs-2.1` | invalid JSON after 138s | no reply inside 240s | not reached | `unavailable_endpoint_timeout` |
+
+Two results matter beyond the table.
+
+**No vision lane exists on this account yet.** Every model given an image — including
+the two whose family name says vision — accepted the request and then never answered
+inside 240s, with a hosted image URL and with a local data URL, streaming and
+non-streaming. The adapter has no image path today, and this is why one was not
+added: the endpoints accept the shape and hang. Until an image request returns, the
+reviewer lane is text only, and an evidence task that arrives as a screenshot stays
+unreadable rather than being silently guessed at.
+
+**`pplx-decider-v1.3` answers, but not as a reviewer.** `POST /v1/decisions` with a
+harmless state returned HTTP 200 in 40.1s and a calibrated probability
+(`safe_to_run: 0.989`), so `noul` is a real question type. The same call against a
+destructive `delete_rows` scenario returned HTTP 503
+`content safety screening is temporarily unavailable`. It is a second opinion, not an
+authorisation: the deterministic permission rules stay authoritative, and nothing in
+this repository should treat its score as consent.
+
 `NVIDIA_FREE_MODELS` holds the two routable models. The slower and unavailable
 models are recorded in `config/agent_roster.json` with the measured reason, so a
 future sweep can re-test them without re-deriving why they are out.
