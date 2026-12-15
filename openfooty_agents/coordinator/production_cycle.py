@@ -799,6 +799,20 @@ _AUDITOR_FAILURE_CODE = re.compile(
 )
 
 
+def _safe_merge_reconciliation_error(exc: Exception) -> str:
+    """Name the merge-reconciliation failure without echoing an API response.
+
+    Reporting only the exception class made every outage look identical. The
+    merge runtime raises fixed snake-case messages, so keep those and reduce
+    anything carrying response text to the class name.
+    """
+    name = type(exc).__name__
+    text = str(exc).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_ -]{1,64}", text):
+        return name
+    return name + "_" + re.sub(r"[ -]+", "_", text)
+
+
 def _safe_auditor_provider_failure_code(detail: str) -> str:
     """Retain the normalized failing provider/category without exposing payloads.
 
@@ -1415,8 +1429,11 @@ def main(argv: list[str] | None = None) -> int:
                 "review_order_failures": [item["status"] for item in review_order_failures],
             }, sort_keys=True))
             return 1 if failed else 0
-        except Exception as exc:  # noqa: BLE001 - emit only safe exception class
-            print(json.dumps({"ok": False, "error": f"merge_reconciliation_failed_{type(exc).__name__}"}))
+        except Exception as exc:  # noqa: BLE001 - emit only a fixed diagnostic
+            print(json.dumps({
+                "ok": False,
+                "error": "merge_reconciliation_failed_" + _safe_merge_reconciliation_error(exc),
+            }))
             return 1
     if arguments == ["--reconcile-reviews-only"]:
         ledger_token = os.environ.get("GITHUB_TOKEN", "").strip()
