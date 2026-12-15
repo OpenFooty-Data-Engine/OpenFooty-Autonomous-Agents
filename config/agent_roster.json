@@ -447,13 +447,11 @@
             "reasoning",
             "evidence_review",
             "code_patch",
-            "vision",
-            "ocr_evidence",
             "coordination",
             "research",
             "documentation"
           ],
-          "evidence": "reviewer schema pass 29.0s; patch proposal pass 26.4s; image text extraction pass 1.4s"
+          "evidence": "reviewer schema pass 29.0s and 11.0s, then 2.9s and 4.5s on a real 9.5k-character prompt with reasoning off; patch proposal pass 26.4s; an image text extraction pass of 1.4s was recorded earlier on 2026-12-15, but a later re-measurement on five models, two image URL forms, streaming and non-streaming, produced no image reply inside 240s, so the vision and ocr_evidence roles are withdrawn until an image request answers"
         },
         {
           "model_id": "nvidia/nemotron-3-ultra-550b-a55b",

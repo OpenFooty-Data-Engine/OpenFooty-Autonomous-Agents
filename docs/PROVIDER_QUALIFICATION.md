@@ -96,6 +96,13 @@ added: the endpoints accept the shape and hang. Until an image request returns, 
 reviewer lane is text only, and an evidence task that arrives as a screenshot stays
 unreadable rather than being silently guessed at.
 
+The first sweep recorded an image text extraction pass of 1.4s for
+`nvidia/nemotron-3.5-super-vl-120b-a12b` and gave it the `vision` and `ocr_evidence`
+roles on that basis. That result is superseded: it cannot be reproduced on any of the
+five models tried afterwards, so the two roles are withdrawn from the roster until an
+image request answers again. A capability that worked once and cannot be repeated is
+not a capability the router can rely on.
+
 **`pplx-decider-v1.3` answers, but not as a reviewer.** `POST /v1/decisions` with a
 harmless state returned HTTP 200 in 40.1s and a calibrated probability
 (`safe_to_run: 0.989`), so `noul` is a real question type. The same call against a
@@ -104,7 +111,10 @@ destructive `delete_rows` scenario returned HTTP 503
 authorisation: the deterministic permission rules stay authoritative, and nothing in
 this repository should treat its score as consent.
 
-`NVIDIA_FREE_MODELS` holds the two routable models. The slower and unavailable
+`NVIDIA_FREE_MODELS` lists three models — `nvidia/nemotron-3.5-super-vl-120b-a12b`,
+`thinkingmachines/inkling-2-mini`, and `stepfun-ai/step-5-preview` — but only the first
+two are routable. Step 5 Preview is allowlisted so the nightly matrix keeps measuring
+it while the roster records why it cannot hold a seat. The slower and unavailable
 models are recorded in `config/agent_roster.json` with the measured reason, so a
 future sweep can re-test them without re-deriving why they are out.
 
