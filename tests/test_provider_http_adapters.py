@@ -437,6 +437,37 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(payload["provider"], {"allow_fallbacks": False})
         self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
 
+    def test_openrouter_http_200_top_level_error_is_classified(self):
+        with self.assertRaises(ProviderError) as caught:
+            _extract_text("openrouter", "model", {
+                "error": {"code": 404, "message": "model not found"}
+            })
+        self.assertEqual(caught.exception.kind, FailureKind.CONFIGURATION)
+        self.assertEqual(caught.exception.status_code, 404)
+
+    def test_openrouter_per_choice_error_is_classified(self):
+        with self.assertRaises(ProviderError) as caught:
+            _extract_text("openrouter", "model", {
+                "choices": [{"error": {"code": 503, "message": "temporarily unavailable"}}]
+            })
+        self.assertEqual(caught.exception.kind, FailureKind.TRANSIENT)
+        self.assertEqual(caught.exception.status_code, 503)
+
+    def test_openrouter_accepts_text_content_parts(self):
+        result = _extract_text("openrouter", "model", {
+            "choices": [{"message": {"content": [
+                {"type": "text", "text": "OPENFOOTY_"},
+                {"type": "text", "text": "OK"},
+                {"type": "image_url", "image_url": {"url": "ignored"}},
+            ]}}]
+        })
+        self.assertEqual(result.text, "OPENFOOTY_OK")
+
+    def test_openrouter_missing_choices_remains_invalid_output(self):
+        with self.assertRaises(ProviderError) as caught:
+            _extract_text("openrouter", "model", {"id": "response-without-choices"})
+        self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
+
     def test_openrouter_json_schema_request_shape(self):
         cfg = ProviderConfig(
             "openrouter", "secret", "meta/muse-ember-1.1:free",
