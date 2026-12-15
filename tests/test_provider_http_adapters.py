@@ -435,6 +435,8 @@ class ProviderAdapterTests(unittest.TestCase):
         payload = post.call_args.args[1]
         self.assertEqual(payload["model"], "meta/muse-ember-1.1:free")
         self.assertEqual(payload["provider"], {"allow_fallbacks": False})
+        self.assertEqual(payload["max_tokens"], 2048)
+        self.assertEqual(payload["reasoning"], {"effort": "minimal"})
         self.assertEqual(post.call_args.args[2]["Authorization"], "Bearer secret")
 
     def test_openrouter_http_200_top_level_error_is_classified(self):
