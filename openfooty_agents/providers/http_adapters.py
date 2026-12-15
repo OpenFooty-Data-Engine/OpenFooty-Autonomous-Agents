@@ -57,7 +57,9 @@ class ProviderError(RuntimeError):
         *, retry_after_seconds: float | None = None,
         daily_quota_exhausted: bool = False,
         transient_cooldown: bool = False,
+        response_shape: dict | None = None,
     ):
+        self.response_shape = response_shape
         self.provider = provider
         self.kind = kind
         self.status_code = status_code
@@ -365,11 +367,33 @@ def _extract_text(provider: str, model: str, payload: dict, *, json_mode: bool =
                     kind = FailureKind.CONFIGURATION if status_code and status_code < 500 else FailureKind.TRANSIENT
                 raise ProviderError(provider, kind, status_code)
             if not isinstance(choices, list) or not choices:
-                raise ValueError("missing OpenRouter choices")
+                shape = {
+                    "top_level_keys": sorted(str(key) for key in payload.keys())[:24],
+                    "choices_type": type(choices).__name__,
+                    "error_type": type(payload.get("error")).__name__,
+                }
+                for field in ("data", "result", "response", "output"):
+                    nested = payload.get(field)
+                    if isinstance(nested, dict):
+                        shape[field + "_keys"] = sorted(str(key) for key in nested.keys())[:24]
+                    elif nested is not None:
+                        shape[field + "_type"] = type(nested).__name__
+                raise ProviderError(provider, FailureKind.INVALID_OUTPUT, response_shape=shape)
             first_choice = choices[0]
             message = first_choice.get("message") if isinstance(first_choice, dict) else None
             finish_reason = first_choice.get("finish_reason") if isinstance(first_choice, dict) else None
             value = message.get("content") if isinstance(message, dict) else None
+            if not isinstance(value, str) and not isinstance(value, list):
+                shape = {
+                    "top_level_keys": sorted(str(key) for key in payload.keys())[:24],
+                    "choice_keys": sorted(str(key) for key in first_choice.keys())[:24]
+                    if isinstance(first_choice, dict) else [],
+                    "message_type": type(message).__name__,
+                    "message_keys": sorted(str(key) for key in message.keys())[:24]
+                    if isinstance(message, dict) else [],
+                    "content_type": type(value).__name__,
+                }
+                raise ProviderError(provider, FailureKind.INVALID_OUTPUT, response_shape=shape)
             if isinstance(value, list):
                 # Accept OpenAI-compatible text content parts without treating
                 # non-text image/audio parts as answer text.
