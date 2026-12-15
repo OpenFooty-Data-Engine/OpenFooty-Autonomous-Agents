@@ -128,6 +128,7 @@ jobs:
                   "http_status": exc.status_code,
                   "daily_quota_exhausted": exc.daily_quota_exhausted,
                   "retry_after_seconds": exc.retry_after_seconds,
+                  "response_shape": exc.response_shape,
                   "provider_error_body_logged": False,
                   "credentials_logged": False,
               }, sort_keys=True))
