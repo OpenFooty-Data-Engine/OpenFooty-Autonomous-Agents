@@ -111,10 +111,12 @@ destructive `delete_rows` scenario returned HTTP 503
 authorisation: the deterministic permission rules stay authoritative, and nothing in
 this repository should treat its score as consent.
 
-`NVIDIA_FREE_MODELS` lists three models — `nvidia/nemotron-3.5-super-vl-120b-a12b`,
-`thinkingmachines/inkling-2-mini`, and `stepfun-ai/step-5-preview` — but only the first
-two are routable. Step 5 Preview is allowlisted so the nightly matrix keeps measuring
-it while the roster records why it cannot hold a seat. The slower and unavailable
+`NVIDIA_FREE_MODELS` lists the two routable models,
+`nvidia/nemotron-3.5-super-vl-120b-a12b` and `thinkingmachines/inkling-2-mini`. Step 5
+Preview was allowlisted briefly and then removed: the nightly matrix scores it as
+qualified because the probe prompt is short, while the roster records that it returns
+empty content on a real review prompt. A model that only passes the probe would make
+the matrix report a capability the router cannot use. The slower and unavailable
 models are recorded in `config/agent_roster.json` with the measured reason, so a
 future sweep can re-test them without re-deriving why they are out.
 
