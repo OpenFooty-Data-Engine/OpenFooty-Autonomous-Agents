@@ -27,6 +27,9 @@ jobs:
     permissions:
       contents: read
     env:
+      # The Gemini router keeps its quota and cooldown ledger in this repository
+      # and fails closed without a token.
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
       GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
