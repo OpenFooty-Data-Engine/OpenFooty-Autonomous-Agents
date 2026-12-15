@@ -45,13 +45,13 @@ Two adapter facts came out of the sweep and are now encoded in code:
 | `nvidia/nemotron-3.5-super-vl-120b-a12b` | pass, 29.0s | pass, 26.4s | yes: evidence, review, validation, completion |
 | `nvidia/nemotron-3-ultra-550b-a55b` | pass, 24.3s | pass, 46.9s | yes: coordinator, research, auditor fallback |
 | `thinkingmachines/inkling-2-mini` | pass, 43.6s | pass, 6.1s | yes: engineering, testing recovery |
-| `moonshotai/kimi-k3.1-pro` | pass, 30.1s | pass, 35.8s | allowlisted; answered HTTP 503 on roughly half of the attempts, so it is retry-tolerant only |
+| `moonshotai/kimi-k3.1-pro` | pass, 30.1s | pass, 35.8s | no; answered HTTP 503 on 3 of 6 live attempts, so it is recorded but not allowlisted |
 | `thinkingmachines/inkling-2-small` | failed: no reply inside the 240s bound | pass, 23.7s | no, patch capability only |
 | `minimaxai/minimax-m3.1-flash` | pass, 138.0s | pass, 146.1s | no, too slow for a bounded lane |
 | `z-ai/glm-5.3-flash` | failed: no reply inside the 240s bound | pass, 226.3s | no, too slow for a bounded lane |
 | `nvidia/nemotron-3.5-bolt-e4b` | failed: HTTP 400 `DEGRADED` | failed: HTTP 400 `DEGRADED` | no, endpoint cannot be invoked |
 
-`NVIDIA_FREE_MODELS` holds the four routable models. The slower and unavailable
+`NVIDIA_FREE_MODELS` holds the three routable models. The slower and unavailable
 models are recorded in `config/agent_roster.json` with the measured reason, so a
 future sweep can re-test them without re-deriving why they are out.
 

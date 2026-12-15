@@ -25,17 +25,18 @@ forward.
 
 ## NVIDIA NIM free models
 
-Four allowlisted models answer both the reviewer contract and the code-patch
+Three allowlisted models answer both the reviewer contract and the code-patch
 contract, so they are allocated as the last fallback on these seats:
 
 - `nvidia/nemotron-3.5-super-vl-120b-a12b`: evidence review, PR audit, validation, completion.
 - `nvidia/nemotron-3-ultra-550b-a55b`: coordinator, research and documentation, auditor fallback.
 - `thinkingmachines/inkling-2-mini`: engineering, testing and failure recovery.
-- `moonshotai/kimi-k3.1-pro`: allowlisted and retry-tolerant; it intermittently answers HTTP 503.
 
-`nvidia/nemotron-3.5-bolt-e4b` answers HTTP 400 `DEGRADED`, and
+
+`nvidia/nemotron-3.5-bolt-e4b` answers HTTP 400 `DEGRADED`,
+`moonshotai/kimi-k3.1-pro` answered HTTP 503 on 3 of 6 live attempts, and
 `thinkingmachines/inkling-2-small`, `minimaxai/minimax-m3.1-flash` and
-`z-ai/glm-5.3-flash` cannot answer a review inside a bounded lane. All four are
+`z-ai/glm-5.3-flash` cannot answer a review inside a bounded lane. All five are
 recorded in the roster with the measured reason and are never routed.
 
 ## Cloudflare Workers AI free models

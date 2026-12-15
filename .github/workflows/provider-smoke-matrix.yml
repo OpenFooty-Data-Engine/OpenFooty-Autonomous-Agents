@@ -75,6 +75,7 @@ jobs:
               ProviderError, generate, load_provider_config,
           )
           from openfooty_agents.providers.qualification import capability_matrix
+          from openfooty_agents.providers.routing import FailureKind
 
           # A real, defect-free diff: the probe proves the model answers the
           # reviewer contract, so it must not be asked to judge a change it
@@ -90,6 +91,20 @@ jobs:
               "+    return result\n"
           )
 
+
+          def probe(provider, model):
+              """Return (result, response, review) for one bounded attempt."""
+              config = load_provider_config(provider)
+              response = generate(
+                  provider, PROMPT, config=replace(config, model=model),
+                  timeout_seconds=120, max_tokens=1024,
+                  task="evidence_review" if provider == "gemini" else None,
+                  response_mime_type="application/json",
+                  response_schema=_REVIEW_SCHEMA,
+              )
+              return response, _parse_review(response.text)
+
+
           failed = []
           for job in capability_matrix(os.environ):
               provider, model = job["provider"], job["model"]
@@ -102,31 +117,34 @@ jobs:
                       "qualified": False,
                   }, sort_keys=True), flush=True)
                   continue
-              try:
-                  config = load_provider_config(provider)
-                  response = generate(
-                      provider, PROMPT, config=replace(config, model=model),
-                      timeout_seconds=120, max_tokens=1024,
-                      response_mime_type="application/json",
-                      response_schema=_REVIEW_SCHEMA,
-                  )
-                  review = _parse_review(response.text)
-              except ProviderError as exc:
+
+              response = review = None
+              failure = None
+              # A capacity 503 says nothing about whether the model can answer,
+              # so a transient failure gets one more bounded attempt. Every other
+              # failure kind is final.
+              for attempt in range(2):
+                  try:
+                      response, review = probe(provider, model)
+                      failure = None
+                      break
+                  except ProviderError as exc:
+                      failure = {"failure_kind": exc.kind.value, "status_code": exc.status_code}
+                      if exc.kind is not FailureKind.TRANSIENT or attempt:
+                          break
+                  except (ValueError, KeyError, TypeError) as exc:
+                      failure = {"failure_kind": "unusable_review_schema", "detail": str(exc)[:160]}
+                      break
+
+              if failure is not None:
                   failed.append(f"{provider}:{model}")
-                  print(json.dumps({
-                      "status": "failure", "provider": provider, "model": model,
-                      "failure_kind": exc.kind.value, "status_code": exc.status_code,
-                      "qualified": False, "provider_error_body_logged": False,
-                  }, sort_keys=True), flush=True)
+                  print(json.dumps(dict(
+                      failure, status="failure", provider=provider, model=model,
+                      qualified=False, response_content_logged=False,
+                      provider_error_body_logged=False,
+                  ), sort_keys=True), flush=True)
                   continue
-              except (ValueError, KeyError, TypeError) as exc:
-                  failed.append(f"{provider}:{model}")
-                  print(json.dumps({
-                      "status": "failure", "provider": provider, "model": model,
-                      "failure_kind": "unusable_review_schema", "detail": str(exc)[:160],
-                      "qualified": False, "response_content_logged": False,
-                  }, sort_keys=True), flush=True)
-                  continue
+
               print(json.dumps({
                   "status": "success", "provider": provider, "model": response.model,
                   "decision": review["decision"], "findings": len(review["findings"]),

@@ -479,13 +479,11 @@
         {
           "model_id": "moonshotai/kimi-k3.1-pro",
           "model_family": "Kimi K3.1 Pro",
-          "status": "verified_live_with_capacity_flakes",
+          "status": "unavailable_capacity_flakes",
           "roles": [
-            "reasoning",
-            "evidence_review",
-            "code_patch"
+            "reasoning"
           ],
-          "evidence": "reviewer schema pass 30.1s; patch proposal pass 35.8s; the endpoint also answered HTTP 503 on roughly half of the attempts, so it is a retry-tolerant fallback only"
+          "evidence": "reviewer schema pass in 30.1s and patch proposal pass in 35.8s, but the endpoint answered HTTP 503 on 3 of 6 live attempts, so it is recorded and not allowlisted"
         },
         {
           "model_id": "thinkingmachines/inkling-2-small",
