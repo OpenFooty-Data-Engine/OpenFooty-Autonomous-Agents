@@ -861,7 +861,27 @@ class TaskAwareGeminiFallbackIntegrationTests(unittest.TestCase):
         self.assertEqual(router.call_args.kwargs["response_mime_type"], "application/json")
         self.assertEqual(router.call_args.kwargs["response_schema"], schema)
 
+    def test_a_caller_can_supply_its_own_gemini_quota_ledger(self):
+        from unittest.mock import patch
+        from openfooty_agents.providers.gemini_model_router import QuotaLedger
+        from openfooty_agents.providers.http_adapters import generate_with_fallback
 
+        expected = ModelResponse("gemini", "gemini-3.8-flash", "ok")
+        local = QuotaLedger("/tmp/smoke-quota-ledger.json")
+        with patch(
+            "openfooty_agents.providers.gemini_model_router.GitHubQuotaLedger"
+        ) as shared_factory, patch(
+            "openfooty_agents.providers.gemini_model_router.generate_gemini_with_model_fallback",
+            return_value=expected,
+        ) as router:
+            result = generate_with_fallback(
+                ("gemini",), "bounded prompt", task="engineering",
+                quota_ledger=local,
+            )
+
+        self.assertEqual(result, expected)
+        shared_factory.assert_not_called()
+        self.assertIs(router.call_args.kwargs["ledger"], local)
 
 
 if __name__ == "__main__":

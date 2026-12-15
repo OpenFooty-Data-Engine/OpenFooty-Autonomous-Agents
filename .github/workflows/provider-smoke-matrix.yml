@@ -73,6 +73,7 @@ jobs:
           from openfooty_agents.providers.http_adapters import (
               ProviderError, generate_with_fallback,
           )
+          from openfooty_agents.providers.gemini_model_router import QuotaLedger
           from openfooty_agents.providers.qualification import capability_matrix
           from openfooty_agents.providers.routing import FailureKind
 
@@ -91,6 +92,12 @@ jobs:
           )
 
 
+          # A probe must not write the shared quota ledger, so it keeps its own.
+          QUOTA_LEDGER = QuotaLedger(os.path.join(
+              os.environ.get("RUNNER_TEMP", "/tmp"), "smoke-quota-ledger.json",
+          ))
+
+
           def probe(provider, model):
               """Return (response, review) for one bounded attempt."""
               # generate_with_fallback pins the exact model and never adds a
@@ -101,6 +108,7 @@ jobs:
                   response_mime_type="application/json",
                   response_schema=_REVIEW_SCHEMA,
                   model_overrides={provider: model},
+                  quota_ledger=QUOTA_LEDGER,
               )
               return response, _parse_review(response.text)
 

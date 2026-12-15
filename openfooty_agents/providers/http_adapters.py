@@ -661,6 +661,7 @@ def generate_with_fallback(
     cooldown_ledger=None,
     model_overrides: Mapping[str, str] | None = None,
     grounding: bool = False,
+    quota_ledger=None,
 ) -> ModelResponse:
     """Try configured providers with bounded, Retry-After-aware backoff.
 
@@ -669,6 +670,8 @@ def generate_with_fallback(
     that provider and use only the next explicitly configured provider. No paid
     or unlisted provider is ever added. ``model_overrides`` pins one exact
     model per provider so two roles can use two models from the same platform.
+    ``quota_ledger`` lets a caller that must not touch shared quota state, such
+    as the read-only smoke probe, supply its own ledger.
     """
     ordered = tuple(dict.fromkeys(
         name.strip().lower() for name in providers
@@ -704,7 +707,7 @@ def generate_with_fallback(
                 )
                 response = generate_gemini_with_model_fallback(
                     task, prompt,
-                    ledger=GitHubQuotaLedger(),
+                    ledger=quota_ledger if quota_ledger is not None else GitHubQuotaLedger(),
                     timeout_seconds=timeout_seconds,
                     max_tokens=max_tokens,
                     response_mime_type=response_mime_type,
