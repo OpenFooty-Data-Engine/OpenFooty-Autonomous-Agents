@@ -27,9 +27,6 @@ jobs:
     permissions:
       contents: read
     env:
-      # The Gemini router keeps its quota and cooldown ledger in this repository
-      # and fails closed without a token.
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
       GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
@@ -137,6 +134,9 @@ jobs:
                           break
                   except (ValueError, KeyError, TypeError) as exc:
                       failure = {"failure_kind": "unusable_review_schema", "detail": str(exc)[:160]}
+                      break
+                  except Exception as exc:  # One provider must not end the walk.
+                      failure = {"failure_kind": "unexpected_error", "detail": type(exc).__name__}
                       break
 
               if failure is not None:
