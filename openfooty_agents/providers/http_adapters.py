@@ -118,10 +118,10 @@ FREE_MODEL_ALLOWLIST_ENV = {
 # NVIDIA NIM reasoning models spend a small completion budget on reasoning and
 # return an empty content field, so the adapter reserves room for the answer.
 NVIDIA_MIN_OUTPUT_TOKENS = 4096
-# NIM honours this switch by skipping hidden reasoning tokens, which otherwise
-# consume the whole budget on a long JSON prompt and leave content empty. Models
-# that ignore it answer exactly as before, so it is sent to every NIM model; the
-# output-token floor stays in place for those that ignore it.
+# The tested NIM models honour this switch by skipping hidden reasoning tokens,
+# which otherwise consume the whole budget on a long JSON prompt and leave content
+# empty. Models that ignore it answer exactly as before, so it is safe to send;
+# the output-token floor stays in place for the models that ignore it.
 NVIDIA_NO_THINKING = {"chat_template_kwargs": {"enable_thinking": False}}
 # Providers whose upstream terms require a separate owner attestation before use.
 DATA_POLICY_CONFIRMATION_ENV = {

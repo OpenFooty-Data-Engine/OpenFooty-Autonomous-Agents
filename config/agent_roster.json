@@ -536,7 +536,7 @@
             "evidence_review",
             "code_patch"
           ],
-          "evidence": "an earlier reviewer attempt ended in invalid JSON after 138s and a 16-token chat request did not answer inside 240s, which was recorded as an endpoint timeout; Laguna is a Poolside model served through the NVIDIA-hosted endpoint, so so it goes through the same nvidia JSON path and the same NVIDIA_NO_THINKING switch, so with that switch it passes the real 9.5k-character review prompt 4 of 4 times in 2.2s, 2.3s, 6.0s, and 6.4s; a 16-token plain-text chat, which does not carry the switch, answers in 0.5s"
+          "evidence": "an earlier reviewer attempt ended in invalid JSON after 138s and a 16-token chat request did not answer inside 240s, which was recorded as an endpoint timeout; Laguna is a Poolside model served through the NVIDIA-hosted endpoint, so it goes through the same nvidia JSON path and the same NVIDIA_NO_THINKING switch, so with that switch it passes the real 9.5k-character review prompt 4 of 4 times in 2.2s, 2.3s, 6.0s, and 6.4s; a 16-token plain-text chat, which does not carry the switch, answers in 0.5s"
         }
       ]
     },
