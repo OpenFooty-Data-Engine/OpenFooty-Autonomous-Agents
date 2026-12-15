@@ -66,13 +66,12 @@ jobs:
           import json
           import os
           import sys
-          from dataclasses import replace
 
           from openfooty_agents.coordinator.autonomous_auditor import (
               _REVIEW_SCHEMA, _parse_review,
           )
           from openfooty_agents.providers.http_adapters import (
-              ProviderError, generate, load_provider_config,
+              ProviderError, generate_with_fallback,
           )
           from openfooty_agents.providers.qualification import capability_matrix
           from openfooty_agents.providers.routing import FailureKind
@@ -93,14 +92,15 @@ jobs:
 
 
           def probe(provider, model):
-              """Return (result, response, review) for one bounded attempt."""
-              config = load_provider_config(provider)
-              response = generate(
-                  provider, PROMPT, config=replace(config, model=model),
-                  timeout_seconds=120, max_tokens=1024,
+              """Return (response, review) for one bounded attempt."""
+              # generate_with_fallback pins the exact model and never adds a
+              # second provider, so one pair is measured at a time.
+              response = generate_with_fallback(
+                  (provider,), PROMPT, timeout_seconds=120, max_tokens=1024,
                   task="evidence_review" if provider == "gemini" else None,
                   response_mime_type="application/json",
                   response_schema=_REVIEW_SCHEMA,
+                  model_overrides={provider: model},
               )
               return response, _parse_review(response.text)
 
