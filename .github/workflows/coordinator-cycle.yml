@@ -126,6 +126,10 @@ jobs:
           OPENROUTER_ZERO_COST_CONFIRMED: ${{ secrets.OPENROUTER_ZERO_COST_CONFIRMED || vars.OPENROUTER_ZERO_COST_CONFIRMED }}
           OPENFOOTY_PROVIDER_COOLDOWN_PATH: state/provider-cooldowns-${{ matrix.worker_id }}.json
           OPENFOOTY_COST_REPORT_PATH: artifacts/provider-cost-report-${{ matrix.worker_id }}.json
+          # Read by autonomous_auditor._degraded_independence_approved: a high-risk
+          # review that lands both passes on one provider is refused unless the
+          # owner has accepted that gap.
+          OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED: ${{ vars.OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED }}
         run: python -m openfooty_agents.coordinator.production_cycle
       - name: Upload provider cost report
         if: always() && steps.queue.outputs.needs_executor == 'true'

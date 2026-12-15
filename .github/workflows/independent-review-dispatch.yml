@@ -151,4 +151,8 @@ jobs:
           AI_SDK_BASE_URL: ${{ vars.AI_SDK_BASE_URL }}
           AI_SDK_FREE_MODELS: ${{ vars.AI_SDK_FREE_MODELS }}
           AI_SDK_ZERO_COST_CONFIRMED: ${{ secrets.AI_SDK_ZERO_COST_CONFIRMED || vars.AI_SDK_ZERO_COST_CONFIRMED }}
+          # Read by autonomous_auditor._degraded_independence_approved: a high-risk
+          # review that lands both passes on one provider is refused unless the
+          # owner has accepted that gap.
+          OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED: ${{ vars.OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED }}
         run: python -m openfooty_agents.coordinator.production_cycle --review-open-prs-only
