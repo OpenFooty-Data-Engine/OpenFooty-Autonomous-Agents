@@ -94,6 +94,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
           CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
+          # High-risk reviews fail closed when both passes come from one provider.
+          # The owner restores the degraded path by setting this variable.
+          OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED: ${{ vars.OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED }}
         run: python -m openfooty_agents.coordinator.production_cycle --review-repairs-only
       - name: Report idle repair queue without initializing an executor
         if: steps.queue.outputs.needs_executor != 'true'
