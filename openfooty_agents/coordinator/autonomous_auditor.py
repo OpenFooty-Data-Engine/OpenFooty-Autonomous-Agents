@@ -23,6 +23,7 @@ from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.providers.model_allocation import role_model_overrides
 from openfooty_agents.providers.role_routing import providers_for_role
 from openfooty_agents.providers.qualification import qualification_pairs
+from openfooty_agents.providers import nvidia_decisions
 from openfooty_agents.contracts.role_contract import Role
 
 
@@ -647,6 +648,18 @@ def _degraded_independence_approved() -> bool:
     ).strip().casefold() in {"1", "true", "yes"}
 
 
+def _decider_state(pr: dict, files: list[dict], head_sha: str) -> str:
+    """Describe the proposed merge the way the decider's question expects it."""
+    paths = ", ".join(sorted({item["filename"] for item in files})[:20])
+    return (
+        f"Task: approve and merge pull request #{pr.get('number')} "
+        f"({(pr.get('title') or '').strip()[:200]}).\n"
+        f"Proposed action: merge commit {head_sha} into the default branch.\n"
+        "Context: the automated auditor found no actionable defect; the change "
+        f"touches {paths}."
+    )
+
+
 def audit_and_submit_review(
     read_api,
     reviewer_api,
@@ -794,6 +807,17 @@ def audit_and_submit_review(
             f"- [{item['severity']}] {item['path']}:{item['line']} — {item['detail']}"
             for item in findings
         )
+    # A second opinion can only tighten this decision. The owner's flag turns it
+    # on, and only an "unsafe" reading moves a gate: an unsure or missing answer
+    # leaves the deterministic outcome exactly as it was.
+    if approved and high_risk and nvidia_decisions.enabled():
+        assessment = nvidia_decisions.assess(_decider_state(pr, files, head_sha))
+        if assessment.unsafe:
+            approved = False
+            summary += (
+                "\n\nThe decider scored this merge as unsafe to run without a human "
+                f"review (p={assessment.probability:.3f}), so the approval is withheld."
+            )
     event = "APPROVE" if approved else "REQUEST_CHANGES"
     # An approval that says nothing is not evidence a human can act on, so a
     # body is required before the review leaves the process.

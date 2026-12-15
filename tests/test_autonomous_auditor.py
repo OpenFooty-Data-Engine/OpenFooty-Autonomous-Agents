@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 from openfooty_agents.coordinator.autonomous_auditor import audit_and_submit_review, _model_review, _parse_review, _safe_provider_failure, _live_review_fallback_eligible
 from openfooty_agents.coordinator.merge_gate import MergePolicy
 from openfooty_agents.providers.http_adapters import ModelResponse, ProviderError
+from openfooty_agents.providers.nvidia_decisions import RiskAssessment
 from openfooty_agents.providers.routing import FailureKind
 
 
@@ -446,6 +447,51 @@ class AutonomousAuditorTests(unittest.TestCase):
         self.assertFalse(result["high_risk"])
         self.assertFalse(result["independence_degraded"])
         self.assertEqual(reviewer_api.calls[0][2]["event"], "APPROVE")
+
+    def test_decider_unsafe_withholds_an_otherwise_clean_high_risk_approval(self):
+        read_api = FakeAPI(login="merge-actor", files=self.HIGH_RISK_FILES)
+        reviewer_api = FakeAPI()
+        clean = {"decision": "approve", "summary": "No defects", "findings": []}
+        unsafe = RiskAssessment("unsafe", 0.004, "answered in 16.6s")
+        with patch.dict(os.environ, {"NVIDIA_DECIDER_ENABLED": "true"}, clear=False), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[("cf-model", clean), ("gemini-model", clean)],
+        ), patch(
+            "openfooty_agents.providers.nvidia_decisions.assess",
+            return_value=unsafe,
+        ) as decider:
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+            )
+        self.assertEqual(result["decision"], "changes_requested")
+        self.assertEqual(reviewer_api.calls[0][2]["event"], "REQUEST_CHANGES")
+        self.assertIn("decider scored this merge as unsafe", reviewer_api.calls[0][2]["body"])
+        self.assertEqual(decider.call_count, 1)
+
+    def test_decider_is_not_consulted_while_its_flag_is_off(self):
+        read_api = FakeAPI(login="merge-actor", files=self.HIGH_RISK_FILES)
+        reviewer_api = FakeAPI()
+        clean = {"decision": "approve", "summary": "No defects", "findings": []}
+        with patch.dict(os.environ, {}, clear=False), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[("cf-model", clean), ("gemini-model", clean)],
+        ), patch(
+            "openfooty_agents.providers.nvidia_decisions.assess",
+        ) as decider:
+            os.environ.pop("NVIDIA_DECIDER_ENABLED", None)
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+            )
+        self.assertEqual(result["decision"], "approved")
+        self.assertFalse(decider.called)
 
     def test_high_risk_does_not_approve_if_either_model_finds_a_defect(self):
         read_api = FakeAPI(login="merge-actor", files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}])

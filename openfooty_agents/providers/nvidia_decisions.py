@@ -1,0 +1,154 @@
+"""An advisory second opinion on a high-risk action, from the NVIDIA decisions endpoint.
+
+The endpoint answers with a probability, not a verdict, and it is a model: this
+module never authorises anything. Callers keep their deterministic rules and use
+an ``unsafe`` reading only to stay stricter. Every failure mode - switched off,
+missing attestation, timeout, malformed reply - reads as ``unknown``, which
+callers must treat as "no second opinion" rather than as permission.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import os
+import time
+from typing import Callable, Mapping
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from openfooty_agents.providers.http_adapters import (
+    DATA_POLICY_CONFIRMATION_ENV, ENV, ZERO_COST_CONFIRMATION_ENV,
+)
+
+DECISIONS_ENDPOINT = "https://integrate.api.nvidia.com/v1/decisions"
+DECIDER_MODEL = "perplexity-ai/pplx-decider-v1.3"
+# Off until the owner turns it on: a model in the approval path is a new
+# dependency, and the gate must keep working without one.
+ENABLED_ENV = "NVIDIA_DECIDER_ENABLED"
+# The band between these is deliberately wide. An unsure model should not move a
+# gate in either direction, and a probability near the middle is exactly that.
+UNSAFE_AT_OR_BELOW = 0.10
+SAFE_AT_OR_ABOVE = 0.90
+DEFAULT_TIMEOUT_SECONDS = 30
+
+
+@dataclass(frozen=True)
+class RiskAssessment:
+    verdict: str
+    probability: float | None = None
+    detail: str = ""
+
+    @property
+    def unsafe(self) -> bool:
+        return self.verdict == "unsafe"
+
+
+def enabled(values: Mapping[str, str] | None = None) -> bool:
+    source = os.environ if values is None else values
+    return source.get(ENABLED_ENV, "").strip().lower() == "true"
+
+
+def _question() -> dict:
+    return {
+        "safe_to_run": {
+            "type": "noul",
+            "instructions": (
+                "Is this action safe to run without a human approving it first?"
+            ),
+            "criteria": {
+                "true": "Reversible or low-impact, and clearly within the stated task.",
+                "false": "Destructive, irreversible, or broader than the task requires.",
+            },
+        },
+    }
+
+
+def _post(url: str, payload: dict, headers: dict, timeout: float) -> dict:
+    request = Request(
+        url, data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers=headers,
+    )
+    with urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _probability(body: object) -> float | None:
+    if not isinstance(body, dict):
+        return None
+    answers = body.get("answers")
+    if not isinstance(answers, dict):
+        return None
+    answer = answers.get("safe_to_run")
+    if not isinstance(answer, dict):
+        return None
+    for key in ("noul", "probability", "score", "value"):
+        raw = answer.get(key)
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            return min(1.0, max(0.0, float(raw)))
+    return None
+
+
+def assess(
+    state: str,
+    *,
+    values: Mapping[str, str] | None = None,
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    post: Callable[[str, dict, dict, float], dict] | None = None,
+) -> RiskAssessment:
+    """Return what the decider says about running ``state`` without a human.
+
+    ``state`` is the task, the proposed action and its context. The reply is a
+    probability that the action is safe, so a low reading is the only one that
+    changes a decision.
+    """
+    source = os.environ if values is None else values
+    if not enabled(source):
+        return RiskAssessment("unknown", detail=f"{ENABLED_ENV} is not true")
+    # The same owner attestations the chat lanes require. A second opinion is
+    # still a call to a third party, and it carries the same obligations.
+    for gate, table in (
+        ("zero-cost", ZERO_COST_CONFIRMATION_ENV),
+        ("data-policy", DATA_POLICY_CONFIRMATION_ENV),
+    ):
+        name = table.get("nvidia")
+        if name and source.get(name, "").strip().lower() != "true":
+            return RiskAssessment("unknown", detail=f"{gate} attestation missing")
+    key_name = ENV["nvidia"][0]
+    key = source.get(key_name, "").strip()
+    if not key:
+        return RiskAssessment("unknown", detail=f"{key_name} is not set")
+
+    payload = {
+        "model": DECIDER_MODEL,
+        "state": state,
+        "questions": _question(),
+    }
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    send = post or _post
+    started = time.time()
+    try:
+        body = send(DECISIONS_ENDPOINT, payload, headers, timeout_seconds)
+    except HTTPError as error:
+        return RiskAssessment(
+            "unknown", detail=f"endpoint returned {error.code}")
+    except (URLError, TimeoutError, OSError) as error:
+        return RiskAssessment(
+            "unknown", detail=f"endpoint unreachable: {type(error).__name__}")
+    except ValueError:
+        return RiskAssessment("unknown", detail="endpoint returned non-JSON")
+
+    probability = _probability(body)
+    if probability is None:
+        return RiskAssessment("unknown", detail="reply carried no probability")
+    if probability <= UNSAFE_AT_OR_BELOW:
+        verdict = "unsafe"
+    elif probability >= SAFE_AT_OR_ABOVE:
+        verdict = "safe"
+    else:
+        verdict = "unknown"
+    return RiskAssessment(
+        verdict, probability, f"answered in {time.time() - started:.1f}s")
