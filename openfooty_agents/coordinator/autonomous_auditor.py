@@ -778,9 +778,15 @@ def audit_and_submit_review(
         for provider, model, review in model_reviews
     )
     if independence_degraded:
+        # Name the provider that actually served both passes: a notice that
+        # hardcodes one vendor misreports the review it is attached to.
+        used = ", ".join(sorted({
+            "gemini" if provider == "gemini_live" else provider
+            for provider, _, _ in model_reviews
+        }))
         summary += (
-            "\n\nTEMPORARY FALLBACK NOTICE: both high-risk review passes used "
-            "Google Gemini models; independent-provider diversity was unavailable. "
+            f"\n\nTEMPORARY FALLBACK NOTICE: both high-risk review passes used {used} "
+            "models; independent-provider diversity was unavailable. "
             "This fallback is temporary and does not constitute two-provider independence."
         )
     if findings:

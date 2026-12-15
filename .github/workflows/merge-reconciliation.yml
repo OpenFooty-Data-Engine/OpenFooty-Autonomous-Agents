@@ -104,4 +104,8 @@ jobs:
           # shared key keeps the coding model for the other seats.
           CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_AUDITOR_MODEL || vars.CLOUDFLARE_AUDITOR_MODEL || secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
           CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
+          # Read by autonomous_auditor._degraded_independence_approved: a high-risk
+          # review that lands both passes on one provider is refused unless the
+          # owner has accepted that gap.
+          OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED: ${{ vars.OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED }}
         run: python -m openfooty_agents.coordinator.production_cycle --reconcile-merges-only
