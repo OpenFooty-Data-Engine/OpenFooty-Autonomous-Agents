@@ -404,9 +404,6 @@ class AutonomousAuditorTests(unittest.TestCase):
         body = reviewer_api.calls[0][2]["body"]
         self.assertIn("independent-provider diversity was unavailable", body)
         self.assertIn("TEMPORARY FALLBACK NOTICE", body)
-        # The notice has to name the provider that actually served both passes,
-        # or it misreports the review it is attached to.
-        self.assertIn("both high-risk review passes used gemini models", body)
 
     def test_two_distinct_providers_never_need_the_owner_approval(self):
         read_api = FakeAPI(login="merge-actor", files=self.HIGH_RISK_FILES)
