@@ -96,6 +96,7 @@ jobs:
           case "$LIVE_PROVIDER" in
             gemini) echo "GEMINI_MODEL=$MODEL_OVERRIDE" >> "$GITHUB_ENV" ;;
             cloudflare) echo "CLOUDFLARE_MODEL=$MODEL_OVERRIDE" >> "$GITHUB_ENV" ;;
+            nvidia) echo "NVIDIA_MODEL=$MODEL_OVERRIDE" >> "$GITHUB_ENV" ;;
             openrouter) echo "OPENROUTER_MODEL=$MODEL_OVERRIDE" >> "$GITHUB_ENV" ;;
             *) echo "No model override supported for $LIVE_PROVIDER"; exit 1 ;;
           esac
