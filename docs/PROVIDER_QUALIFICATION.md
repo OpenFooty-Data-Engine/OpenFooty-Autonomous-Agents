@@ -81,8 +81,9 @@ below was re-measured with.
 **Reasoning was eating the review budget, and the adapter now turns it off.** On that
 real prompt, `nvidia/nemotron-3.5-super-vl-120b-a12b` returned 4096 reasoning tokens
 and no content at `max_tokens=4096`, and valid JSON only at 8192 in 50.2s. The same
-model with `http_adapters.NVIDIA_NO_THINKING`, which is `chat_template_kwargs: {"enable_thinking": false}` returned a schema-valid
-review in 1.9s with zero reasoning tokens. The NVIDIA JSON path now sends that flag:
+model with `http_adapters.NVIDIA_NO_THINKING`, a constant holding
+`chat_template_kwargs: {"enable_thinking": false}`, returned a schema-valid review
+in 1.9s with zero reasoning tokens. The NVIDIA JSON path now sends that flag:
 the auditor's fallback lane went from `nvidia_invalid_output` to a passing review in
 2.9s and 4.5s on the same prompt. Models that ignore the flag are unaffected, which
 `thinkingmachines/inkling-2-mini` demonstrates: it still spends its budget on
@@ -119,7 +120,10 @@ the real review prompt four times out of four, in 3.5s, 4.1s, 4.9s and 6.9s, and
 NVIDIA-hosted endpoint, so it is reached by the same `nvidia` provider path and the same
 `enable_thinking` switch as the Nemotron models. The earlier timeout record came from
 the same budget problem seen on Super VL: a model that thinks until the budget runs
-out looks exactly like a model that never answers. The lesson generalises — before
+out looks exactly like a model that never answers. The second-sweep table keeps
+those failing measurements rather than overwriting them, because the record of what
+the prompt did without the switch is why this section exists; the requalification
+column and the roster status are what the router reads. The lesson generalises — before
 recording a timeout, check whether the reply was reasoning rather than silence, because
 a timeout record is otherwise permanent and wrong.
 
