@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import os
 import re
 import time
@@ -381,6 +382,13 @@ def _safe_provider_failure(provider: str, exc: Exception) -> str:
     return provider + "_" + failure_class[:32]
 
 
+# Gemini Live is a second surface of Google, so it may only rescue the two
+# lanes that were already Google or Google-adjacent. Any other provider exists
+# to be a distinct reviewer; letting it be served by Google would silently
+# destroy the independence the high-risk gate is checking for.
+_LIVE_REVIEW_FALLBACK_PROVIDERS = ("cloudflare", "gemini")
+
+
 def _live_review_fallback_eligible(exc: Exception, provider: str) -> bool:
     """Decide whether a failed reviewer lane may use the temporary Gemini Live fallback.
 
@@ -388,6 +396,8 @@ def _live_review_fallback_eligible(exc: Exception, provider: str) -> bool:
     separately loaded provider adapters can expose the same safe metadata
     without sharing the exact Python exception class object.
     """
+    if provider not in _LIVE_REVIEW_FALLBACK_PROVIDERS:
+        return False
     raw_kind = getattr(exc, "kind", None)
     kind = getattr(raw_kind, "value", raw_kind)
     if isinstance(kind, str):
@@ -590,12 +600,22 @@ def _required_lane(
             model, review = _model_review(prompt, candidate)
             return _actual_provider(candidate, model), model, review
         except Exception as exc:  # noqa: BLE001 - safe provider diagnostics only
-            failure_code = _safe_provider_failure(
-                getattr(exc, "provider", None) or candidate, exc,
-            )
+            actual = getattr(exc, "provider", None)
+            failure_code = _safe_provider_failure(actual or candidate, exc)
+            if isinstance(actual, str) and actual and actual.casefold() != candidate.casefold():
+                # A lane that reports another provider's failure is not the
+                # lane that was asked to review, so name both. Without this a
+                # rescued or misrouted attempt reads as the primary provider
+                # failing twice and hides the real culprit.
+                failure_code = candidate + "_via_" + failure_code
             failures.append(failure_code)
             raw_kind = getattr(exc, "kind", None)
             kind = getattr(raw_kind, "value", raw_kind)
+            logging.getLogger(__name__).warning(
+                "OPENFOOTY_AUDITOR_LANE_DIAGNOSTIC candidate=%s reported_by=%s "
+                "failure=%s kind=%s",
+                candidate, actual if isinstance(actual, str) else "", failure_code, kind,
+            )
             # Do not route around safety refusals or unknown application bugs.
             if kind not in {
                 "transient", "quota_exhausted", "cooldown",

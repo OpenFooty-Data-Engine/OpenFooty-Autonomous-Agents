@@ -92,10 +92,25 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
             "gemini_live_transient",
         )
 
+    def test_safe_auditor_failure_code_keeps_the_lane_that_reported_another_provider(self):
+        self.assertEqual(
+            _safe_auditor_provider_failure_code(
+                "auditor_provider_unavailable_gemini_transient_503_nvidia_via_gemini_transient"
+            ),
+            "gemini_transient_503_nvidia_via_gemini_transient",
+        )
+        self.assertEqual(
+            _safe_auditor_provider_failure_code(
+                "auditor_provider_unavailable_nvidia_transient_503"
+            ),
+            "nvidia_transient_503",
+        )
+
     def test_safe_auditor_failure_code_rejects_untrusted_or_unrecognized_text(self):
         for detail in (
             "auditor_provider_unavailable_gemini_transient_secret=token",
             "auditor_provider_unavailable_unknown_transient",
+            "auditor_provider_unavailable_unknown_via_gemini_transient",
             "provider timeout: api_key=secret",
             "auditor_model_unavailable_gemini_transient",
         ):

@@ -768,26 +768,56 @@ def _persist_github_cooldown_state(state_store, governor) -> str:
 
 
 
+_AUDITOR_FAILURE_PROVIDERS = (
+    "ai_sdk", "cloudflare", "gemini", "gemini_live", "kilo",
+    "nvidia", "openrouter", "runcrate",
+)
+
+_AUDITOR_FAILURE_KINDS = (
+    "quota_exhausted", "invalid_output", "configuration", "transient",
+    "permission", "refusal", "cooldown", "unknown",
+)
+
+_AUDITOR_FAILURE_MAX_LENGTH = 72
+
+
+def _alternation(values: tuple[str, ...]) -> str:
+    return "(?:" + "|".join(sorted(values, key=len, reverse=True)) + ")"
+
+
+_PROVIDER = _alternation(_AUDITOR_FAILURE_PROVIDERS)
+_KIND = _alternation(_AUDITOR_FAILURE_KINDS)
+# One attempt: the lane asked to review, the provider that actually reported,
+# the failure kind, and an optional HTTP status. Attempts are joined by "_".
+_AUDITOR_FAILURE_ATTEMPT = (
+    _PROVIDER + r"(?:_via_" + _PROVIDER + r")?_" + _KIND + r"(?:_[1-5][0-9]{2})?"
+)
+_AUDITOR_FAILURE_CODE = re.compile(
+    r"auditor_provider_unavailable_"
+    r"(?:" + _AUDITOR_FAILURE_ATTEMPT + r"_){0,7}"
+    + _AUDITOR_FAILURE_ATTEMPT
+)
+
+
 def _safe_auditor_provider_failure_code(detail: str) -> str:
     """Retain the normalized failing provider/category without exposing payloads.
 
-    This accepts only the compact diagnostic emitted by the independent auditor.
-    Raw SDK messages, prompts, credentials, and arbitrary exception text are
-    deliberately excluded from reconciliation output.
+    The auditor builds this code from allowlisted atoms only, so the whole
+    suffix is kept: a lane can report several attempts, and a
+    ``<lane>_via_<provider>`` pair is what proves a fallback failed on another
+    provider's behalf. Anything that does not parse as those atoms is dropped,
+    which keeps SDK messages, prompts and credentials out of reconciliation
+    output.
     """
     if not isinstance(detail, str):
         return ""
-    match = re.fullmatch(
-        r"auditor_provider_unavailable_"
-        r"(cloudflare|gemini|gemini_live)_"
-        r"([a-z0-9_]{1,32})"
-        r"(?:_([1-5][0-9]{2}))?",
-        detail,
-    )
-    if match is None:
+    prefix = "auditor_provider_unavailable_"
+    if not detail.startswith(prefix):
         return ""
-    provider, category, status = match.groups()
-    return provider + "_" + category + ("_" + status if status else "")
+    body = detail[len(prefix):]
+    if not body or len(body) > _AUDITOR_FAILURE_MAX_LENGTH:
+        return ""
+    return body if _AUDITOR_FAILURE_CODE.fullmatch(detail) else ""
 
 
 _RUNTIME_CONFIGURATION_ERROR_REASONS = {

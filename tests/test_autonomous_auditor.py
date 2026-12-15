@@ -127,6 +127,26 @@ class AutonomousAuditorTests(unittest.TestCase):
             status_code = 503
         self.assertTrue(_live_review_fallback_eligible(CompatibleProviderError(), "cloudflare"))
 
+    def test_a_distinct_reviewer_lane_never_borrows_the_gemini_live_endpoint(self):
+        from unittest.mock import patch
+
+        transient = ProviderError("nvidia", FailureKind.TRANSIENT, 503)
+        with patch.dict("os.environ", {
+            "GEMINI_FREE_MODELS": "gemini-4-live",
+            "GEMINI_ZERO_COST_CONFIRMED": "true",
+        }), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.generate_with_fallback",
+            side_effect=transient,
+        ), patch(
+            "openfooty_agents.providers.live_api.generate_live_text",
+            new_callable=AsyncMock,
+        ) as live:
+            with self.assertRaises(ProviderError):
+                _model_review("review this exact diff", "nvidia")
+
+        live.assert_not_awaited()
+        self.assertFalse(_live_review_fallback_eligible(transient, "nvidia"))
+
     def test_live_retry_accepts_compatible_provider_exception(self):
         class CompatibleProviderError(Exception):
             provider = "gemini"
@@ -260,6 +280,51 @@ class AutonomousAuditorTests(unittest.TestCase):
             [call.args[1] for call in review.call_args_list],
             ["gemini", "nvidia"],
         )
+
+    def test_a_lane_that_reports_another_provider_names_both_in_the_failure_code(self):
+        from openfooty_agents.coordinator.autonomous_auditor import _required_lane
+
+        rescued = ProviderError("gemini", FailureKind.COOLDOWN, transient_cooldown=True)
+        primary = ProviderError("gemini", FailureKind.TRANSIENT, 503)
+        with patch.dict(
+            os.environ, {"OPENFOOTY_AUDITOR_FALLBACK_PROVIDERS": "nvidia"},
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.qualification_pairs",
+            return_value=[{"provider": "nvidia", "configured": True}],
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+            return_value=("cloudflare", "gemini", "nvidia"),
+        ), patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=[primary, rescued],
+        ):
+            with self.assertRaises(ValueError) as raised:
+                _required_lane("review exact diff", "gemini", excluded_providers=("cloudflare",))
+
+        code = str(raised.exception)
+        self.assertEqual(
+            code,
+            "auditor_provider_unavailable_gemini_transient_503_nvidia_via_gemini_transient",
+        )
+
+    def test_a_lane_failure_records_a_structured_diagnostic_without_payloads(self):
+        from openfooty_agents.coordinator.autonomous_auditor import _required_lane
+
+        failure = ProviderError("nvidia", FailureKind.TRANSIENT, 503)
+        with patch(
+            "openfooty_agents.coordinator.autonomous_auditor._model_review",
+            side_effect=failure,
+        ):
+            with self.assertLogs(
+                "openfooty_agents.coordinator.autonomous_auditor", level="WARNING",
+            ) as logs:
+                with self.assertRaises(ValueError):
+                    _required_lane("review exact diff", "nvidia")
+
+        line = "\n".join(logs.output)
+        self.assertIn("OPENFOOTY_AUDITOR_LANE_DIAGNOSTIC candidate=nvidia", line)
+        self.assertIn("failure=nvidia_transient_503", line)
+        self.assertNotIn("review exact diff", line)
 
     def test_high_risk_lane_requires_explicit_fallback_qualification_allowlist(self):
         from openfooty_agents.coordinator.autonomous_auditor import _qualified_auditor_fallbacks
