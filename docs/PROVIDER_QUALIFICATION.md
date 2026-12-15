@@ -59,7 +59,7 @@ text chat request, and a vision request carrying a local PNG as a data URL.
 
 | Model | Reviewer schema | Text chat | Image input | Recorded as |
 | --- | --- | --- | --- | --- |
-| `stepfun-ai/step-5-preview` | pass, 30.4s and 20.5s | pass, 20.9s | no reply inside 240s | `verified_live_2026_12_15`, review lane only |
+| `stepfun-ai/step-5-preview` | pass on a short probe, then empty content on a real prompt | pass, 20.9s | no reply inside 240s | `unavailable_invalid_output` |
 | `nvidia/nemotron-3.5-super-vl-120b-a12b` | pass, 11.0s | pass, 3.9s | no reply inside 240s | already routable, confirmed again |
 | `minimaxai/minimax-m3.1-flash` | pass, 88.4s | pass, 57.0s | no reply inside 240s | `verified_live_slow`, unchanged |
 | `moonshotai/kimi-k3.1-pro` | pass 35.3s, then `transient` | pass, 18.1s | no reply inside 240s | `unavailable_capacity_flakes`, unchanged |
@@ -68,6 +68,25 @@ text chat request, and a vision request carrying a local PNG as a data URL.
 | `poolside/laguna-xs-2.1` | invalid JSON after 138s | no reply inside 240s | not reached | `unavailable_endpoint_timeout` |
 
 Two results matter beyond the table.
+
+**A short probe flatters a reasoning model, so the sweep now runs the real prompt.**
+`stepfun-ai/step-5-preview` passed the synthetic reviewer contract twice, and it was
+registered on that basis. Rebuilding the exact prompt the auditor sends for a real
+two-file pull request (9,515 characters) changed the answer: it spent all 4096 output
+tokens on reasoning and returned an empty `content` field after 130.4s. That is the
+same failure the production dispatch reported as `nvidia_invalid_output`, so the model
+is recorded as unavailable rather than routable. The same prompt is what every figure
+below was re-measured with.
+
+**Reasoning was eating the review budget, and the adapter now turns it off.** On that
+real prompt, `nvidia/nemotron-3.5-super-vl-120b-a12b` returned 4096 reasoning tokens
+and no content at `max_tokens=4096`, and valid JSON only at 8192 in 50.2s. The same
+model with `chat_template_kwargs: {"enable_thinking": false}` returned a schema-valid
+review in 1.9s with zero reasoning tokens. The NVIDIA JSON path now sends that flag:
+the auditor's fallback lane went from `nvidia_invalid_output` to a passing review in
+2.9s and 4.5s on the same prompt. Models that ignore the flag are unaffected, which
+`thinkingmachines/inkling-2-mini` demonstrates — it still spends its budget on
+reasoning, so it stays off the review lane and keeps its engineering seats.
 
 **No vision lane exists on this account yet.** Every model given an image — including
 the two whose family name says vision — accepted the request and then never answered

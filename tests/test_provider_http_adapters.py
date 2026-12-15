@@ -476,8 +476,29 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertTrue(payload["response_format"]["json_schema"]["strict"])
         # Reasoning models need room for the answer after their reasoning.
         self.assertGreaterEqual(payload["max_tokens"], 4096)
+        # A 9.5k-character review prompt spent the whole budget on reasoning and
+        # returned empty content, so JSON calls ask for the answer only.
+        self.assertEqual(payload["chat_template_kwargs"], {"enable_thinking": False})
         self.assertTrue(result.json_mode)
         self.assertTrue(result.schema_passed)
+
+    def test_nvidia_leaves_reasoning_on_for_a_plain_text_reply(self):
+        cfg = ProviderConfig(
+            "nvidia", "secret", "nvidia/model",
+            base_url=DEFAULT_ENDPOINTS["nvidia"], zero_cost_confirmed=True,
+        )
+        with patch.dict(os.environ, {
+            "NVIDIA_FREE_MODELS": "nvidia/model",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        }), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": "Hello"}}]},
+        ) as post:
+            generate("nvidia", "Say hello", config=cfg)
+        payload = post.call_args.args[1]
+        self.assertNotIn("chat_template_kwargs", payload)
+        self.assertNotIn("response_format", payload)
 
     def test_openrouter_pins_the_free_model_and_blocks_gateway_fallbacks(self):
         cfg = ProviderConfig(

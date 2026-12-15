@@ -519,11 +519,9 @@
         {
           "model_id": "stepfun-ai/step-5-preview",
           "model_family": "Step 5 Preview",
-          "status": "verified_live_2026_12_15",
-          "roles": [
-            "evidence_review"
-          ],
-          "evidence": "reviewer schema pass 30.4s and 20.5s on two attempts; a text reply arrived in 20.9s; an image request did not answer inside 240s"
+          "status": "unavailable_invalid_output",
+          "roles": [],
+          "evidence": "passes a short synthetic reviewer contract (30.4s, 20.5s), but on a real 9.5k-character review prompt it spent the whole 4096-token budget on reasoning and returned an empty content field after 130.4s; it ignores enable_thinking=false, so the budget cannot be reclaimed"
         },
         {
           "model_id": "poolside/laguna-xs-2.1",
