@@ -45,7 +45,9 @@ documentation-only merge                     safe     p=0.991   22.0s
 To enable it, set `NVIDIA_DECIDER_ENABLED=true` alongside the attestations the
 chat lanes already require (`NVIDIA_ZERO_COST_CONFIRMED`,
 `NVIDIA_FREE_DATA_POLICY_CONFIRMED`, `NVIDIA_API_KEY`). With the flag unset the
-module is never called, which a test pins.
+module is never called, which a test pins. `NVIDIA_DECIDER_TIMEOUT_SECONDS`
+overrides the 25s budget within 1-120s; anything else falls back to the default,
+because `urlopen` reads a missing timeout as "wait forever" and a gate must not.
 
 **Kumo is not wired.** It predicts from relational tables, and the caller it
 would serve is the prediction application, not this orchestrator. Wiring it here

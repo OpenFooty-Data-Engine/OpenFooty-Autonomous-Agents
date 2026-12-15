@@ -44,6 +44,29 @@ class GateTests(unittest.TestCase):
             self.assertEqual(result.verdict, "unknown", missing)
             self.assertFalse(post.called, missing)
 
+    def test_the_timeout_is_configurable_within_bounds(self):
+        calls = []
+
+        def post(url, payload, headers, timeout):
+            calls.append(timeout)
+            return reply(0.5)
+
+        for raw, expected in (("5", 5.0), ("0", 25.0), ("500", 25.0), ("x", 25.0), ("", 25.0)):
+            values = dict(ATTESTED)
+            values["NVIDIA_DECIDER_TIMEOUT_SECONDS"] = raw
+            assess("merge this", values=values, post=post)
+            self.assertEqual(calls[-1], expected, raw)
+
+    def test_a_caller_passing_no_timeout_gets_a_number(self):
+        seen = []
+
+        def post(url, payload, headers, timeout):
+            seen.append(timeout)
+            return reply(0.5)
+
+        assess("merge this", values=ATTESTED, post=post, timeout_seconds=None)
+        self.assertEqual(seen, [25.0])
+
     def test_a_missing_key_is_unknown(self):
         values = dict(ATTESTED)
         values.pop("NVIDIA_API_KEY")

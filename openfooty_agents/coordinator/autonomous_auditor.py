@@ -822,8 +822,9 @@ def audit_and_submit_review(
     if approved and high_risk and nvidia_decisions.enabled():
         try:
             assessment = nvidia_decisions.assess(_decider_state(pr, files, head_sha))
-        except Exception:  # noqa: BLE001 - an advisory call must never break review
-            assessment = nvidia_decisions.RiskAssessment("unknown", detail="raised")
+        except Exception as error:  # noqa: BLE001 - an advisory call must not break review
+            assessment = nvidia_decisions.RiskAssessment(
+                "unknown", detail=f"assess raised {type(error).__name__}")
         if assessment.unsafe:
             approved = False
             summary += (

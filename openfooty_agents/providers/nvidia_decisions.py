@@ -30,8 +30,11 @@ ENABLED_ENV = "NVIDIA_DECIDER_ENABLED"
 UNSAFE_AT_OR_BELOW = 0.10
 SAFE_AT_OR_ABOVE = 0.90
 # The endpoint answers in 16-22s. A timeout reads as unknown, so a hung
-# decider costs the caller this budget once and never changes a decision.
+# decider costs the caller this budget once and never changes a decision. The
+# owner can shorten or lengthen it without touching code.
 DEFAULT_TIMEOUT_SECONDS = 25
+TIMEOUT_ENV = "NVIDIA_DECIDER_TIMEOUT_SECONDS"
+_MAX_TIMEOUT_SECONDS = 120.0
 # The only question tag the endpoint accepts besides choice and score.
 SAFE_TO_RUN_TAG = "noul"
 
@@ -50,6 +53,22 @@ class RiskAssessment:
 def enabled(values: Mapping[str, str] | None = None) -> bool:
     source = os.environ if values is None else values
     return source.get(ENABLED_ENV, "").strip().lower() == "true"
+
+
+def _configured_timeout(values: Mapping[str, str]) -> float:
+    """Return the owner's timeout, or the measured default.
+
+    ``urlopen`` reads ``None`` as "no timeout", which would hang a gate, so every
+    path ends at a number.
+    """
+    raw = values.get(TIMEOUT_ENV, "").strip()
+    try:
+        chosen = float(raw)
+    except ValueError:
+        return DEFAULT_TIMEOUT_SECONDS
+    if not 1.0 <= chosen <= _MAX_TIMEOUT_SECONDS:
+        return DEFAULT_TIMEOUT_SECONDS
+    return chosen
 
 
 def _question() -> dict:
@@ -96,7 +115,7 @@ def assess(
     state: str,
     *,
     values: Mapping[str, str] | None = None,
-    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    timeout_seconds: float | None = None,
     post: Callable[[str, dict, dict, float], object] | None = None,
 ) -> RiskAssessment:
     """Return what the decider says about running ``state`` without a human.
@@ -132,10 +151,8 @@ def assess(
         "Accept": "application/json",
         "Content-Type": "application/json",
     }
-    # urlopen reads None as "no timeout", which would hang a gate; a caller that
-    # passes it gets the documented budget instead.
     if timeout_seconds is None:
-        timeout_seconds = DEFAULT_TIMEOUT_SECONDS
+        timeout_seconds = _configured_timeout(source)
     send = post or _post
     started = time.time()
     try:
