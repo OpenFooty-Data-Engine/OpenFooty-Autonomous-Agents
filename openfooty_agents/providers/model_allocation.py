@@ -5,7 +5,7 @@ module turns that JSON into ordered ``(provider, model)`` pairs and validates
 every entry against the allowlists that already gate spend:
 
 * the provider must be one the role is approved to use (``role_routing``);
-* a Cloudflare model must appear in the roster's ``free_models``;
+* a Cloudflare or NVIDIA model must appear in that provider's ``free_models``;
 * a Gemini model must be one the router knows (the router then applies the
   project's ``GEMINI_FREE_MODELS`` allowlist and quota cooldowns).
 
@@ -25,6 +25,9 @@ from openfooty_agents.providers.role_routing import providers_for_role
 
 ROSTER_PATH = Path(__file__).resolve().parents[2] / "config" / "agent_roster.json"
 
+# Providers whose allowed models are declared in the roster itself.
+_ROSTER_ALLOWLISTED_PROVIDERS = frozenset({"cloudflare", "nvidia"})
+
 
 class AllocationError(ValueError):
     """The roster allocates a role a provider or model it is not allowed to use."""
@@ -36,11 +39,17 @@ def _roster_payload(roster: Mapping | None = None) -> Mapping:
     return json.loads(ROSTER_PATH.read_text(encoding="utf-8"))
 
 
-def _cloudflare_allowlist(roster: Mapping) -> frozenset[str]:
-    models = ((roster.get("providers") or {}).get("cloudflare") or {}).get("free_models") or []
+def _roster_allowlist(provider: str, roster: Mapping) -> frozenset[str]:
+    """Return the models a roster provider declares as allocatable.
+
+    A model whose measured status starts with ``unavailable`` cannot be served
+    by the endpoint, so it is recorded for the next sweep but never allocated.
+    """
+    models = ((roster.get("providers") or {}).get(provider) or {}).get("free_models") or []
     return frozenset(
         entry["model_id"] for entry in models
         if isinstance(entry, dict) and entry.get("model_id")
+        and not str(entry.get("status", "")).startswith("unavailable")
     )
 
 
@@ -52,8 +61,8 @@ def _gemini_known_models() -> frozenset[str]:
 def _validate(role: Role, provider: str, model: str, roster: Mapping) -> None:
     if provider not in providers_for_role(role):
         raise AllocationError(f"{role.value} may not use provider {provider}")
-    if provider == "cloudflare" and model not in _cloudflare_allowlist(roster):
-        raise AllocationError(f"{model} is not on the Cloudflare free-model allowlist")
+    if provider in _ROSTER_ALLOWLISTED_PROVIDERS and model not in _roster_allowlist(provider, roster):
+        raise AllocationError(f"{model} is not on the {provider} free-model allowlist")
     if provider == "gemini" and model not in _gemini_known_models():
         raise AllocationError(f"{model} is not a known Gemini text model")
 

@@ -15,7 +15,7 @@ prompt, 2026-12-13.
 | --- | --- | --- | --- |
 | gemini | pass | run 49083921944 | one earlier attempt failed `transient` (run 49083580146); it succeeded on retry |
 | cloudflare | pass | run 49083750636 | |
-| nvidia | blocked | run 49083770638 | `NVIDIA_FREE_DATA_POLICY_CONFIRMED` is unset, so the adapter fails closed at configuration |
+| nvidia | pass | local adapter run, 2026-12-15 | run 49083770638 failed closed on the unset `NVIDIA_FREE_DATA_POLICY_CONFIRMED`; that attestation and the `NVIDIA_FREE_MODELS` allowlist are now set, see the NVIDIA sweep below |
 | openrouter | blocked | run 49083806566 | HTTP 429 `transient`; no free-model quota available right now |
 | runcrate | blocked | run 49083880067 | HTTP 503 `transient` |
 | ai_sdk | blocked | run 49083901905 | `AI_SDK_BASE_URL` and `AI_SDK_MODEL` are unset |
@@ -23,6 +23,41 @@ prompt, 2026-12-13.
 
 Two of the seven platforms answer: **gemini** and **cloudflare**. That matches the
 roster's existing behaviour, and it is now a measured fact rather than an assumption.
+
+## NVIDIA model sweep (2026-12-15, local adapter run)
+
+These are direct runs of the production adapter (`generate` plus
+`generate_with_fallback`) against `https://integrate.api.nvidia.com/v1`, not
+workflow runs. Each model was sent the real reviewer contract and the real
+code-patch contract, and every reply was parsed by the production parsers.
+
+Two adapter facts came out of the sweep and are now encoded in code:
+
+- NIM accepts `response_format` but rejects a Gemini-style uppercase schema with
+  `Failed to compile json grammar`, so the NVIDIA branch sends standard lowercase
+  JSON Schema.
+- Every candidate spends most of a small completion budget on reasoning and then
+  returns an empty `content` field, so the NVIDIA branch reserves at least 4096
+  output tokens.
+
+| Model | Reviewer schema | Code patch | Routed to a seat |
+| --- | --- | --- | --- |
+| `nvidia/nemotron-3.5-super-vl-120b-a12b` | pass, 29.0s | pass, 26.4s | yes: evidence, review, validation, completion |
+| `nvidia/nemotron-3-ultra-550b-a55b` | pass, 24.3s | pass, 46.9s | yes: coordinator, research, auditor fallback |
+| `thinkingmachines/inkling-2-mini` | pass, 43.6s | pass, 6.1s | yes: engineering, testing recovery |
+| `moonshotai/kimi-k3.1-pro` | pass, 30.1s | pass, 35.8s | allowlisted; answered HTTP 503 on roughly half of the attempts, so it is retry-tolerant only |
+| `thinkingmachines/inkling-2-small` | failed: no reply inside the 240s bound | pass, 23.7s | no, patch capability only |
+| `minimaxai/minimax-m3.1-flash` | pass, 138.0s | pass, 146.1s | no, too slow for a bounded lane |
+| `z-ai/glm-5.3-flash` | failed: no reply inside the 240s bound | pass, 226.3s | no, too slow for a bounded lane |
+| `nvidia/nemotron-3.5-bolt-e4b` | failed: HTTP 400 `DEGRADED` | failed: HTTP 400 `DEGRADED` | no, endpoint cannot be invoked |
+
+`NVIDIA_FREE_MODELS` holds the four routable models. The slower and unavailable
+models are recorded in `config/agent_roster.json` with the measured reason, so a
+future sweep can re-test them without re-deriving why they are out.
+
+The provider stays last in every role's provider order, and NVIDIA is never part
+of `_HIGH_RISK_LANES`, so it cannot stand in for either lane of a two-lane
+high-risk review.
 
 ## Model capability
 

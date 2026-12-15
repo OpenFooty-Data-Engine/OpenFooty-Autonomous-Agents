@@ -55,7 +55,7 @@ class AgentRosterConfigTests(unittest.TestCase):
 
 
     def test_assigned_routes_use_runtime_adapter_ids_and_no_disabled_provider(self):
-        allowed = {"gemini", "cloudflare", "openrouter"}
+        allowed = {"gemini", "cloudflare", "nvidia", "openrouter"}
         for agent in self.data["agents"]:
             self.assertIn(agent["primary"]["provider"], allowed)
             for fallback in agent["fallbacks"]:
@@ -76,12 +76,40 @@ class AgentRosterConfigTests(unittest.TestCase):
         self.assertTrue(nvidia["enabled"])
         self.assertTrue(nvidia["free_tier_candidate"])
         self.assertEqual(nvidia["data_policy_confirmation_env"], "NVIDIA_FREE_DATA_POLICY_CONFIRMED")
-        self.assertEqual(nvidia["status"], "candidate_for_account_smoke_test")
+        self.assertEqual(nvidia["free_model_allowlist_env"], "NVIDIA_FREE_MODELS")
+        self.assertEqual(nvidia["status"], "qualified_free_models_verified_live")
         cloudflare = self.data["providers"]["cloudflare"]
         model_ids = {model["model_id"] for model in cloudflare["free_models"]}
         self.assertIn("@cf/zai-org/glm-4.7-flash", model_ids)
         self.assertIn("@cf/google/gemma-4-26b-a4b-it", model_ids)
         self.assertEqual(cloudflare["free_allowance"]["neurons_per_day"], 10000)
+
+    def test_only_qualified_nvidia_models_are_allocated_to_a_seat(self):
+        nvidia = self.data["providers"]["nvidia"]
+        routable = {
+            model["model_id"] for model in nvidia["free_models"]
+            if model["status"].startswith("verified_live") and model["roles"]
+        }
+        allocated = {
+            route["model_id"]
+            for agent in self.data["agents"]
+            for route in [agent["primary"], *agent["fallbacks"]]
+            if route["provider"] == "nvidia"
+        }
+        self.assertTrue(allocated)
+        self.assertTrue(allocated.issubset(routable))
+        # The endpoint that answered with HTTP 400 DEGRADED is recorded but
+        # never allocated.
+        self.assertNotIn("nvidia/nemotron-3.5-bolt-e4b", allocated)
+
+    def test_nvidia_never_replaces_a_two_lane_high_risk_review(self):
+        from openfooty_agents.coordinator.autonomous_auditor import _HIGH_RISK_LANES
+
+        self.assertNotIn("nvidia", _HIGH_RISK_LANES)
+        auditor = {agent["id"]: agent for agent in self.data["agents"]}["auditor"]
+        for route in [auditor["primary"], *auditor["fallbacks"]]:
+            if route["provider"] == "nvidia":
+                self.assertIsNot(route, auditor["primary"])
 
     def test_openrouter_is_allocated_only_to_non_independent_review_seats(self):
         agents = {agent["id"]: agent for agent in self.data["agents"]}

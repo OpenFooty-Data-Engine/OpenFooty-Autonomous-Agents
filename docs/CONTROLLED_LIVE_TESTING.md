@@ -20,8 +20,9 @@ response cap. The response body is not printed.
    Actions secrets in this central repository:
    - Gemini: `GEMINI_API_KEY`, `GEMINI_MODEL`,
      `GEMINI_ZERO_COST_CONFIRMED=true`
-   - NVIDIA: `NVIDIA_API_KEY`, `NVIDIA_MODEL`,
-     `NVIDIA_ZERO_COST_CONFIRMED=true`
+   - NVIDIA: `NVIDIA_API_KEY`, `NVIDIA_FREE_MODELS`, `NVIDIA_MODEL`,
+     `NVIDIA_ZERO_COST_CONFIRMED=true`,
+     `NVIDIA_FREE_DATA_POLICY_CONFIRMED=true`
    - Cloudflare: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
      `CLOUDFLARE_MODEL`, `CLOUDFLARE_ZERO_COST_CONFIRMED=true`
 3. Do not add direct Kimi, DeepSeek, or Z.ai credentials. They remain disabled

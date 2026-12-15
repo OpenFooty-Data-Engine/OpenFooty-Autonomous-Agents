@@ -6,7 +6,7 @@ The runtime contains stdlib HTTP adapters for the following provider APIs:
 |---|---|---|---|
 | Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ZERO_COST_CONFIRMED=true` | Gemini generateContent | Eligible only when the selected model/account is on its free tier |
 | Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL`, `CLOUDFLARE_ZERO_COST_CONFIRMED=true` | Workers AI run | Eligible only within the account's free allowance |
-| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_ZERO_COST_CONFIRMED=true`, `NVIDIA_FREE_DATA_POLICY_CONFIRMED=true` | OpenAI-compatible chat completions | Free-tier candidate; eligible only after both attestations and a manual account smoke test |
+| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_FREE_MODELS`, `NVIDIA_MODEL`, `NVIDIA_ZERO_COST_CONFIRMED=true`, `NVIDIA_FREE_DATA_POLICY_CONFIRMED=true` | OpenAI-compatible chat completions, OpenAI `response_format` JSON schema | Free-tier candidate; only allowlisted models that pass the readiness preflight and a live reviewer-schema call |
 | Kilo AI Gateway | Anonymous; no API key. Requires `KILO_FREE_ZERO_COST_CONFIRMED=true` and `KILO_FREE_DATA_POLICY_CONFIRMED=true` | OpenAI-compatible chat completions | Manual-only adapter, pinned to `recursive/flint-v1.1:free`; not in production role routing |
 | OpenRouter | `OPENROUTER_API_KEY`, `OPENROUTER_FREE_MODELS`, `OPENROUTER_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Free-tier candidate; only model IDs ending in `:free` |
 | Runcrate | `RUNCRATE_API_KEY`, `RUNCRATE_FREE_MODELS`, `RUNCRATE_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Free-tier candidate; weekly free allowance, never workspace credit |
@@ -35,7 +35,7 @@ when their zero-cost attestation and free-model allowlist are configured.
 
 ### Free-model allowlists
 
-Each gateway requires an explicit owner allowlist: `OPENROUTER_FREE_MODELS`, `RUNCRATE_FREE_MODELS`, and `AI_SDK_FREE_MODELS`.
+Each gateway requires an explicit owner allowlist: `NVIDIA_FREE_MODELS`, `OPENROUTER_FREE_MODELS`, `RUNCRATE_FREE_MODELS`, and `AI_SDK_FREE_MODELS`.
 The selected model must appear in its list. OpenRouter models must also end in
 `:free`; the dynamic `openrouter/free` alias is rejected because its upstream
 model can change without this repository's review. The documented endpoints are
@@ -48,6 +48,9 @@ Published free allowances are small and change without notice:
 - Runcrate: a weekly allowance that resets on Monday; never continue on
   workspace credit after it is exhausted.
 - AI SDK: whatever quota your own gateway enforces; the adapter sends no credentials.
+- NVIDIA: the API Catalog trial entitlement on the account. The allowlist is the
+  owner's statement that those exact model IDs are free on that account; the
+  measured per-model capability is recorded in `docs/PROVIDER_QUALIFICATION.md`.
 
 These are candidate preferences, not proof that a particular model/account is
 currently free. Before a provider is enabled, verify its account entitlement,
@@ -110,7 +113,7 @@ add its key, model ID and matching confirmation flag to GitHub Actions secrets:
 | Provider | Credential/config names | Required zero-cost confirmation |
 |---|---|---|
 | Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` | `GEMINI_ZERO_COST_CONFIRMED=true` |
-| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_MODEL` | `NVIDIA_ZERO_COST_CONFIRMED=true` and `NVIDIA_FREE_DATA_POLICY_CONFIRMED=true` |
+| NVIDIA | `NVIDIA_API_KEY`, `NVIDIA_FREE_MODELS`, `NVIDIA_MODEL` | `NVIDIA_ZERO_COST_CONFIRMED=true` and `NVIDIA_FREE_DATA_POLICY_CONFIRMED=true` |
 | Cloudflare | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL` | `CLOUDFLARE_ZERO_COST_CONFIRMED=true` |
 | Kilo AI Gateway | No API key; pinned model `recursive/flint-v1.1:free` | `KILO_FREE_ZERO_COST_CONFIRMED=true` and `KILO_FREE_DATA_POLICY_CONFIRMED=true` |
 

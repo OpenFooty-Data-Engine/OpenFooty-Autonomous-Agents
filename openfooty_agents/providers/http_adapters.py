@@ -110,10 +110,14 @@ ZERO_COST_CONFIRMATION_ENV = {
 # Providers that may only use an explicitly listed free model. The owner sets
 # the allowlist, so a paid model ID cannot be selected by accident.
 FREE_MODEL_ALLOWLIST_ENV = {
+    "nvidia": "NVIDIA_FREE_MODELS",
     "openrouter": "OPENROUTER_FREE_MODELS",
     "runcrate": "RUNCRATE_FREE_MODELS",
     "ai_sdk": "AI_SDK_FREE_MODELS",
 }
+# NVIDIA NIM reasoning models spend a small completion budget on reasoning and
+# return an empty content field, so the adapter reserves room for the answer.
+NVIDIA_MIN_OUTPUT_TOKENS = 4096
 # Providers whose upstream terms require a separate owner attestation before use.
 DATA_POLICY_CONFIRMATION_ENV = {
     "nvidia": "NVIDIA_FREE_DATA_POLICY_CONFIRMED",
@@ -586,6 +590,30 @@ def generate(
                     },
                 }
         headers = {"Authorization": f"Bearer {selected.api_key}"}
+    elif name == "nvidia":
+        url = (selected.base_url or "").rstrip("/") + "/chat/completions"
+        payload = {
+            "model": selected.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": max(max_tokens, NVIDIA_MIN_OUTPUT_TOKENS),
+            "temperature": 0,
+        }
+        # NIM accepts OpenAI-compatible response_format. The schema is sent in
+        # standard JSON Schema (lowercase types); a Gemini-style uppercase
+        # schema is rejected with "Failed to compile json grammar".
+        if response_mime_type == "application/json":
+            if response_schema is None:
+                payload["response_format"] = {"type": "json_object"}
+            else:
+                payload["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "openfooty_response",
+                        "schema": _cloudflare_json_schema(response_schema),
+                        "strict": True,
+                    },
+                }
+        headers = {"Authorization": f"Bearer {selected.api_key}"}
     else:
         url = (selected.base_url or "").rstrip("/") + "/chat/completions"
         payload = {
@@ -695,10 +723,10 @@ def generate_with_fallback(
                     timeout_seconds=timeout_seconds,
                     max_tokens=max_tokens,
                     response_mime_type=(
-                        response_mime_type if current in ("gemini", "cloudflare", "openrouter") else None
+                        response_mime_type if current in ("gemini", "cloudflare", "nvidia", "openrouter") else None
                     ),
                     response_schema=(
-                        response_schema if current in ("gemini", "cloudflare", "openrouter") else None
+                        response_schema if current in ("gemini", "cloudflare", "nvidia", "openrouter") else None
                     ),
                     grounding=grounding,
                 )

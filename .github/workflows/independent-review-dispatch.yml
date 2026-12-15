@@ -138,6 +138,7 @@ jobs:
           # free entitlement, data policy and live review smoke test were verified.
           OPENFOOTY_AUDITOR_FALLBACK_PROVIDERS: ${{ vars.OPENFOOTY_AUDITOR_FALLBACK_PROVIDERS }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_FREE_MODELS: ${{ vars.NVIDIA_FREE_MODELS }}
           NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
           NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED || vars.NVIDIA_ZERO_COST_CONFIRMED }}
           NVIDIA_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.NVIDIA_FREE_DATA_POLICY_CONFIRMED || vars.NVIDIA_FREE_DATA_POLICY_CONFIRMED }}

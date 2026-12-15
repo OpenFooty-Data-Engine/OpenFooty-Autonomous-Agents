@@ -115,6 +115,7 @@ class ProviderReadinessTests(unittest.TestCase):
         result = inspect_provider_readiness({
             "NVIDIA_API_KEY": "secret-value",
             "NVIDIA_MODEL": "nemotron",
+            "NVIDIA_FREE_MODELS": "nemotron",
             "NVIDIA_ZERO_COST_CONFIRMED": "true",
         })
         self.assertFalse(result["providers"]["nvidia"]["ready"])
@@ -128,6 +129,7 @@ class ProviderReadinessTests(unittest.TestCase):
         result = inspect_provider_readiness({
             "NVIDIA_API_KEY": "secret-value",
             "NVIDIA_MODEL": "nemotron",
+            "NVIDIA_FREE_MODELS": "nemotron",
             "NVIDIA_ZERO_COST_CONFIRMED": "true",
             "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
         })

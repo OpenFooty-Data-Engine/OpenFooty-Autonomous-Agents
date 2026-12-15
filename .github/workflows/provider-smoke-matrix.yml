@@ -32,7 +32,8 @@ jobs:
       CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
       CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-      NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
+      NVIDIA_FREE_MODELS: ${{ vars.NVIDIA_FREE_MODELS }}
+      NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL || vars.NVIDIA_MODEL }}
       NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED || vars.NVIDIA_ZERO_COST_CONFIRMED }}
       NVIDIA_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.NVIDIA_FREE_DATA_POLICY_CONFIRMED || vars.NVIDIA_FREE_DATA_POLICY_CONFIRMED }}
       KILO_FREE_MODEL: ${{ vars.KILO_FREE_MODEL }}
@@ -97,7 +98,8 @@ jobs:
       CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
       CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-      NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
+      NVIDIA_FREE_MODELS: ${{ vars.NVIDIA_FREE_MODELS }}
+      NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL || vars.NVIDIA_MODEL }}
       NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED || vars.NVIDIA_ZERO_COST_CONFIRMED }}
       NVIDIA_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.NVIDIA_FREE_DATA_POLICY_CONFIRMED || vars.NVIDIA_FREE_DATA_POLICY_CONFIRMED }}
       KILO_FREE_ZERO_COST_CONFIRMED: ${{ secrets.KILO_FREE_ZERO_COST_CONFIRMED }}
@@ -128,7 +130,7 @@ jobs:
           import sys
           from dataclasses import replace
 
-          from openfooty_agents.coordinator.review import _REVIEW_SCHEMA, _parse_review
+          from openfooty_agents.coordinator.autonomous_auditor import _REVIEW_SCHEMA, _parse_review
           from openfooty_agents.providers.http_adapters import (
               ProviderError, generate, load_provider_config,
           )
@@ -146,12 +148,21 @@ jobs:
               sys.exit(0)
           try:
               config = load_provider_config(provider)
+              # A real, defect-free diff: the probe proves the model answers
+              # the reviewer contract, so it must not be asked to judge a
+              # change it cannot see.
               response = generate(
                   provider,
-                  "Review this change and reply with the reviewer JSON object. "
-                  "Change: rename a local variable in a helper function.",
+                  "Review this pull request diff and reply with the reviewer JSON object.\n"
+                  "File: src/helper.py\n"
+                  "@@ -1,3 +1,3 @@\n"
+                  " def add(a, b):\n"
+                  "-    total = a + b\n"
+                  "-    return total\n"
+                  "+    result = a + b\n"
+                  "+    return result\n",
                   config=replace(config, model=model),
-                  timeout_seconds=60, max_tokens=1024,
+                  timeout_seconds=120, max_tokens=1024,
                   response_mime_type="application/json",
                   response_schema=_REVIEW_SCHEMA,
               )

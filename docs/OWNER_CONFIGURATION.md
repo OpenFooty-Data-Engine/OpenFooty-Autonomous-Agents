@@ -64,7 +64,8 @@ Current record: production dispatch **enabled**, review repair **enabled**, reco
 - `OPENROUTER_FREE_MODELS`, `RUNCRATE_FREE_MODELS`, and `AI_SDK_FREE_MODELS`: comma-separated exact free model IDs. A gateway stays disabled while its list is empty or the selected model is not in it.
 - `GEMINI_FREE_MODELS`: exact Gemini models confirmed free for the account/project.
 - `CLOUDFLARE_MODEL`: exact tested Cloudflare model.
-- `NVIDIA_MODEL`: exact NVIDIA model to smoke-test; keep unset until endpoint access is confirmed.
+- `NVIDIA_FREE_MODELS`: comma-separated exact free NVIDIA model IDs. The provider stays disabled while its list is empty or the selected model is not in it.
+- `NVIDIA_MODEL`: exact NVIDIA model used where a caller passes no per-role model; it must appear in `NVIDIA_FREE_MODELS`.
 
 The runtime policy example sets `auditor_logins` to `CyGhJa002` and lists only `OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox`. `execution_targets` selects the sandbox, and `allowed_paths` restricts it to `tests/test_agent_sandbox.py`. To add a second project, add its reviewed repository block and name it in `execution_targets`; the dispatcher, queue precheck, and review reconciliation all follow that list. A multi-repository policy that omits `execution_targets` is rejected, and review-only repositories can never be execution targets. Adding a target also requires widening `TARGET_REPOSITORY_READ_TOKEN` and `TARGET_REPOSITORY_PUBLISHER_TOKEN` to that repository; the runtime cannot use access the credentials do not have.
 
@@ -72,7 +73,7 @@ The runtime policy example sets `auditor_logins` to `CyGhJa002` and lists only `
 
 - **Cloudflare:** one controlled live smoke request succeeded. Cloudflare documents 10,000 Neurons/day on the Workers Free plan; usage above that requires upgrading to Workers Paid, where usage above the allowance is billed. To preserve the $0 policy, verify the account is on the Workers Free plan, do not upgrade, and use only Free-plan-eligible models such as GLM-4.7 Flash or Gemma 4 26B. If the account is on Workers Paid, do not activate this provider. [Pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [Free-plan model eligibility](https://developers.cloudflare.com/changelog/post/2026-07-28-models-require-workers-paid/)
 - **Gemini:** Google lists Gemini 3.8 Flash as free of charge on the Standard Free Tier. The model configuration is present, but recent controlled smoke attempts failed with transient connection-level errors. Connectivity is not verified. Keep the project on the Free Tier; do not upgrade or enable paid-tier routing. [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing/)
-- **NVIDIA:** enabled as a free-tier candidate. Hosted endpoint access was previously blocked by an NVIDIA-side permission issue; run the readiness preflight and a manual smoke test before any routing.
+- **NVIDIA:** four allowlisted models answer the reviewer contract and the code-patch contract; see the sweep in `docs/PROVIDER_QUALIFICATION.md`. `NVIDIA_FREE_MODELS` and both attestations are set, so the provider is ready, and it stays last in every role's provider order. `nvidia/nemotron-3.5-bolt-e4b` answers HTTP 400 `DEGRADED` and is recorded as unavailable, not routed.
 - **OpenRouter:** free-tier candidate limited to model IDs ending in `:free` (20 RPM, 50 requests/day). Never use the dynamic `openrouter/free` alias.
 - **Runcrate:** free-tier candidate with a weekly allowance that resets Monday. Do not continue on workspace credit after the free allowance is exhausted.
 - **AI SDK:** keyless client entry. Set `AI_SDK_BASE_URL` to your own gateway; the adapter sends no credentials and only uses models on `AI_SDK_FREE_MODELS`.

@@ -48,6 +48,11 @@
           "provider": "openrouter",
           "model_family": "Nemotron 3 Ultra (OpenRouter free)",
           "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Nemotron 3 Ultra 550B A55B",
+          "model_id": "nvidia/nemotron-3-ultra-550b-a55b"
         }
       ],
       "risk_class": "coordination",
@@ -83,6 +88,11 @@
           "provider": "openrouter",
           "model_family": "Muse Ember 1.1 (OpenRouter free)",
           "model_id": "meta/muse-ember-1.1:free"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Inkling 2 Mini",
+          "model_id": "thinkingmachines/inkling-2-mini"
         }
       ],
       "risk_class": "code_generation",
@@ -119,6 +129,11 @@
           "provider": "openrouter",
           "model_family": "Muse Ember 1.1 (OpenRouter free)",
           "model_id": "meta/muse-ember-1.1:free"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Inkling 2 Mini",
+          "model_id": "thinkingmachines/inkling-2-mini"
         }
       ],
       "risk_class": "code_generation",
@@ -143,6 +158,11 @@
           "provider": "gemini",
           "model_family": "Gemini Flash",
           "model_id": "gemini-3.8-flash"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Nemotron 3.5 Super VL 120B A12B",
+          "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b"
         }
       ],
       "risk_class": "independent_review",
@@ -166,6 +186,11 @@
           "provider": "gemini",
           "model_family": "Gemini Flash",
           "model_id": "gemini-3.6-flash"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Nemotron 3 Ultra 550B A55B",
+          "model_id": "nvidia/nemotron-3-ultra-550b-a55b"
         }
       ],
       "risk_class": "independent_review",
@@ -201,6 +226,11 @@
           "provider": "openrouter",
           "model_family": "Flint 1.1 (OpenRouter free)",
           "model_id": "recursive/flint-v1.1:free"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Inkling 2 Mini",
+          "model_id": "thinkingmachines/inkling-2-mini"
         }
       ],
       "risk_class": "testing",
@@ -225,6 +255,11 @@
           "provider": "cloudflare",
           "model_family": "Gemma 4 26B A4B IT (Workers AI free)",
           "model_id": "@cf/google/gemma-4-26b-a4b-it"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Nemotron 3.5 Super VL 120B A12B",
+          "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b"
         }
       ],
       "risk_class": "system_validation",
@@ -249,6 +284,11 @@
           "provider": "cloudflare",
           "model_family": "GLM-4.7 Flash (Workers AI free)",
           "model_id": "@cf/zai-org/glm-4.7-flash"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Nemotron 3.5 Super VL 120B A12B",
+          "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b"
         }
       ],
       "risk_class": "data_quality",
@@ -283,6 +323,11 @@
           "provider": "openrouter",
           "model_family": "Nemotron 3 Ultra (OpenRouter free)",
           "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Nemotron 3 Ultra 550B A55B",
+          "model_id": "nvidia/nemotron-3-ultra-550b-a55b"
         }
       ],
       "risk_class": "research",
@@ -312,6 +357,11 @@
           "provider": "gemini",
           "model_family": "Gemini Flash",
           "model_id": "gemini-3.6-flash"
+        },
+        {
+          "provider": "nvidia",
+          "model_family": "Nemotron 3.5 Super VL 120B A12B",
+          "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b"
         }
       ],
       "risk_class": "data_completion",
@@ -382,11 +432,96 @@
       "secret_name": "NVIDIA_API_KEY",
       "zero_cost_confirmation_env": "NVIDIA_ZERO_COST_CONFIRMED",
       "data_policy_confirmation_env": "NVIDIA_FREE_DATA_POLICY_CONFIRMED",
+      "free_model_allowlist_env": "NVIDIA_FREE_MODELS",
       "free_tier_candidate": true,
-      "quota_policy": "free_tier_candidate; exact account/model free entitlement must pass the readiness preflight and a manual smoke test before routing",
+      "quota_policy": "free_tier_candidate; every model must appear in NVIDIA_FREE_MODELS and pass the readiness preflight plus a live smoke test before routing; reasoning models need a reserved output budget or they return empty content; no paid fallback",
       "must_block_paid_overage": true,
       "enabled": true,
-      "status": "candidate_for_account_smoke_test"
+      "status": "qualified_free_models_verified_live",
+      "free_models": [
+        {
+          "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          "model_family": "Nemotron 3.5 Super VL 120B A12B",
+          "status": "verified_live_2026_12_15",
+          "roles": [
+            "reasoning",
+            "evidence_review",
+            "code_patch",
+            "vision",
+            "ocr_evidence"
+          ],
+          "evidence": "reviewer schema pass 29.0s; patch proposal pass 26.4s; image text extraction pass 1.4s"
+        },
+        {
+          "model_id": "nvidia/nemotron-3-ultra-550b-a55b",
+          "model_family": "Nemotron 3 Ultra 550B A55B",
+          "status": "verified_live_2026_12_15",
+          "roles": [
+            "reasoning",
+            "evidence_review",
+            "code_patch",
+            "coordination",
+            "research"
+          ],
+          "evidence": "reviewer schema pass 24.3s; patch proposal pass 46.9s"
+        },
+        {
+          "model_id": "thinkingmachines/inkling-2-mini",
+          "model_family": "Inkling 2 Mini",
+          "status": "verified_live_2026_12_15",
+          "roles": [
+            "reasoning",
+            "evidence_review",
+            "code_patch"
+          ],
+          "evidence": "reviewer schema pass 43.6s; patch proposal pass 6.1s"
+        },
+        {
+          "model_id": "moonshotai/kimi-k3.1-pro",
+          "model_family": "Kimi K3.1 Pro",
+          "status": "verified_live_with_capacity_flakes",
+          "roles": [
+            "reasoning",
+            "evidence_review",
+            "code_patch"
+          ],
+          "evidence": "reviewer schema pass 30.1s; patch proposal pass 35.8s; the endpoint also answered HTTP 503 on roughly half of the attempts, so it is a retry-tolerant fallback only"
+        },
+        {
+          "model_id": "thinkingmachines/inkling-2-small",
+          "model_family": "Inkling 2 Small",
+          "status": "verified_live_patch_only",
+          "roles": [
+            "code_patch"
+          ],
+          "evidence": "patch proposal pass 23.7s; reviewer schema call exceeded the 240s bound, so it is not a review lane"
+        },
+        {
+          "model_id": "minimaxai/minimax-m3.1-flash",
+          "model_family": "MiniMax M3.1 Flash",
+          "status": "verified_live_slow",
+          "roles": [
+            "fallback_only"
+          ],
+          "evidence": "reviewer schema pass 138.0s; patch proposal pass 146.1s; too slow for a bounded review lane"
+        },
+        {
+          "model_id": "nvidia/nemotron-3.5-bolt-e4b",
+          "model_family": "Nemotron 3.5 Bolt E4B",
+          "status": "unavailable_endpoint_degraded",
+          "roles": [],
+          "evidence": "HTTP 400 DEGRADED function cannot be invoked on every attempt"
+        },
+        {
+          "model_id": "z-ai/glm-5.3-flash",
+          "model_family": "GLM-5.3 Flash",
+          "status": "verified_live_slow_patch",
+          "roles": [
+            "fallback_only"
+          ],
+          "evidence": "patch proposal pass 226.3s; reviewer schema call exceeded the 240s bound, so it is not a review lane"
+        }
+      ]
     },
     "openrouter": {
       "display_name": "OpenRouter",

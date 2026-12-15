@@ -67,6 +67,14 @@ class ConfigurationConsistencyTests(unittest.TestCase):
         coding_models = set(role_model_overrides(Role.ENGINEERING).values())
         self.assertFalse(auditor_models & coding_models)
 
+    def test_an_unlisted_nvidia_model_cannot_be_allocated(self):
+        from openfooty_agents.providers.model_allocation import AllocationError, _validate
+
+        roster = json.loads(Path(ROSTER_PATH).read_text(encoding="utf-8"))
+        with self.assertRaises(AllocationError):
+            _validate(Role.ENGINEERING, "nvidia", "nvidia/nemotron-3.5-bolt-e4b", roster)
+        _validate(Role.ENGINEERING, "nvidia", "thinkingmachines/inkling-2-mini", roster)
+
 
 if __name__ == "__main__":
     unittest.main()
