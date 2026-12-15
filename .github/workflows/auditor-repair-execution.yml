@@ -38,9 +38,6 @@ jobs:
         id: queue
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # High-risk reviews fail closed when both passes come from one provider.
-          # The owner restores the degraded path by setting this variable.
-          OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED: ${{ vars.OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED }}
         run: python -m openfooty_agents.coordinator.production_cycle --check-repairs-queued
       - name: Set up cached Docker builder
         if: steps.queue.outputs.needs_executor == 'true'

@@ -45,17 +45,11 @@ jobs:
           OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED: ${{ vars.OPENFOOTY_PRODUCTION_DISPATCH_OWNER_APPROVED }}
           OPENFOOTY_REVIEW_REPAIR_ENABLED: ${{ vars.OPENFOOTY_REVIEW_REPAIR_ENABLED }}
           OPENFOOTY_REVIEW_REPAIR_OWNER_APPROVED: ${{ vars.OPENFOOTY_REVIEW_REPAIR_OWNER_APPROVED }}
-          # High-risk reviews fail closed when both passes come from one provider.
-          # The owner restores the degraded path by setting this variable.
-          OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED: ${{ vars.OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED }}
         run: python -m openfooty_agents.coordinator.production_cycle --check-activation
       - name: Check whether a task is ready for execution
         id: queue
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # High-risk reviews fail closed when both passes come from one provider.
-          # The owner restores the degraded path by setting this variable.
-          OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED: ${{ vars.OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED }}
         run: python -m openfooty_agents.coordinator.production_cycle --check-queued
       - name: Set up cached Docker builder
         if: steps.queue.outputs.needs_executor == 'true'
