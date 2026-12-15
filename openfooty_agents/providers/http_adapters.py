@@ -598,10 +598,16 @@ def generate(
             "max_tokens": max(max_tokens, NVIDIA_MIN_OUTPUT_TOKENS),
             "temperature": 0,
         }
+        # Reasoning spends the completion budget before any JSON is emitted: on a
+        # 9.5k-character review prompt, a 4096-token reply came back as 4096
+        # reasoning tokens and an empty content field. Models that honour the
+        # switch answer in about 2s instead of about 50s; models that ignore it
+        # return the same reply as before, so it is safe to send for every model.
         # NIM accepts OpenAI-compatible response_format. The schema is sent in
         # standard JSON Schema (lowercase types); a Gemini-style uppercase
         # schema is rejected with "Failed to compile json grammar".
         if response_mime_type == "application/json":
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
             if response_schema is None:
                 payload["response_format"] = {"type": "json_object"}
             else:

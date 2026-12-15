@@ -51,7 +51,70 @@ Two adapter facts came out of the sweep and are now encoded in code:
 | `z-ai/glm-5.3-flash` | failed: no reply inside the 240s bound | pass, 226.3s | no, too slow for a bounded lane |
 | `nvidia/nemotron-3.5-bolt-e4b` | failed: HTTP 400 `DEGRADED` | failed: HTTP 400 `DEGRADED` | no, endpoint cannot be invoked |
 
-`NVIDIA_FREE_MODELS` holds the two routable models. The slower and unavailable
+## NVIDIA second sweep (2026-12-15, local adapter run)
+
+The same two contracts, re-run against the models the owner supplied afterwards.
+Each model got the reviewer contract through `generate_with_fallback`, and a plain
+text chat request, and a vision request carrying a local PNG as a data URL.
+
+| Model | Reviewer schema | Text chat | Image input | Recorded as |
+| --- | --- | --- | --- | --- |
+| `stepfun-ai/step-5-preview` | pass on a short probe, then empty content on a real prompt | pass, 20.9s | no reply inside 240s | `unavailable_invalid_output` |
+| `nvidia/nemotron-3.5-super-vl-120b-a12b` | pass, 11.0s | pass, 3.9s | no reply inside 240s | already routable, confirmed again |
+| `minimaxai/minimax-m3.1-flash` | pass, 88.4s | pass, 57.0s | no reply inside 240s | `verified_live_slow`, unchanged |
+| `moonshotai/kimi-k3.1-pro` | pass 35.3s, then `transient` | pass, 18.1s | no reply inside 240s | `unavailable_capacity_flakes`, unchanged |
+| `z-ai/glm-5.3-flash` | not reached | no reply inside 240s | not reached | `verified_live_slow_patch`, unchanged |
+| `nvidia/nemotron-3.5-bolt-e4b` | not reached | HTTP 400 `DEGRADED function cannot be invoked` | not reached | `unavailable_endpoint_degraded`, unchanged |
+| `poolside/laguna-xs-2.1` | invalid JSON after 138s | no reply inside 240s | not reached | `unavailable_endpoint_timeout` |
+
+Two results matter beyond the table.
+
+**A short probe flatters a reasoning model, so the sweep now runs the real prompt.**
+`stepfun-ai/step-5-preview` passed the synthetic reviewer contract twice, and it was
+registered on that basis. Rebuilding the exact prompt the auditor sends for a real
+two-file pull request (9,515 characters) changed the answer: it spent all 4096 output
+tokens on reasoning and returned an empty `content` field after 130.4s. That is the
+same failure the production dispatch reported as `nvidia_invalid_output`, so the model
+is recorded as unavailable rather than routable. The same prompt is what every figure
+below was re-measured with.
+
+**Reasoning was eating the review budget, and the adapter now turns it off.** On that
+real prompt, `nvidia/nemotron-3.5-super-vl-120b-a12b` returned 4096 reasoning tokens
+and no content at `max_tokens=4096`, and valid JSON only at 8192 in 50.2s. The same
+model with `chat_template_kwargs: {"enable_thinking": false}` returned a schema-valid
+review in 1.9s with zero reasoning tokens. The NVIDIA JSON path now sends that flag:
+the auditor's fallback lane went from `nvidia_invalid_output` to a passing review in
+2.9s and 4.5s on the same prompt. Models that ignore the flag are unaffected, which
+`thinkingmachines/inkling-2-mini` demonstrates — it still spends its budget on
+reasoning, so it stays off the review lane and keeps its engineering seats.
+
+**No vision lane exists on this account yet.** Every model given an image — including
+the two whose family name says vision — accepted the request and then never answered
+inside 240s, with a hosted image URL and with a local data URL, streaming and
+non-streaming. The adapter has no image path today, and this is why one was not
+added: the endpoints accept the shape and hang. Until an image request returns, the
+reviewer lane is text only, and an evidence task that arrives as a screenshot stays
+unreadable rather than being silently guessed at.
+
+The first sweep recorded an image text extraction pass of 1.4s for
+`nvidia/nemotron-3.5-super-vl-120b-a12b` and gave it the `vision` and `ocr_evidence`
+roles on that basis. That result is superseded: it cannot be reproduced on any of the
+five models tried afterwards, so the two roles are withdrawn from the roster until an
+image request answers again. A capability that worked once and cannot be repeated is
+not a capability the router can rely on.
+
+**`pplx-decider-v1.3` answers, but not as a reviewer.** `POST /v1/decisions` with a
+harmless state returned HTTP 200 in 40.1s and a calibrated probability
+(`safe_to_run: 0.989`), so `noul` is a real question type. The same call against a
+destructive `delete_rows` scenario returned HTTP 503
+`content safety screening is temporarily unavailable`. It is a second opinion, not an
+authorisation: the deterministic permission rules stay authoritative, and nothing in
+this repository should treat its score as consent.
+
+`NVIDIA_FREE_MODELS` lists three models — `nvidia/nemotron-3.5-super-vl-120b-a12b`,
+`thinkingmachines/inkling-2-mini`, and `stepfun-ai/step-5-preview` — but only the first
+two are routable. Step 5 Preview is allowlisted so the nightly matrix keeps measuring
+it while the roster records why it cannot hold a seat. The slower and unavailable
 models are recorded in `config/agent_roster.json` with the measured reason, so a
 future sweep can re-test them without re-deriving why they are out.
 
