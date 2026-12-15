@@ -10,6 +10,7 @@ from openfooty_agents.providers.http_adapters import (
     ModelResponse,
     ProviderConfig,
     ProviderError,
+    NVIDIA_NO_THINKING,
     _extract_text,
     generate,
     generate_with_fallback,
@@ -478,7 +479,7 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertGreaterEqual(payload["max_tokens"], 4096)
         # A 9.5k-character review prompt spent the whole budget on reasoning and
         # returned empty content, so JSON calls ask for the answer only.
-        self.assertEqual(payload["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertEqual(payload["chat_template_kwargs"], NVIDIA_NO_THINKING["chat_template_kwargs"])
         self.assertTrue(result.json_mode)
         self.assertTrue(result.schema_passed)
 
@@ -497,6 +498,7 @@ class ProviderAdapterTests(unittest.TestCase):
         ) as post:
             generate("nvidia", "Say hello", config=cfg)
         payload = post.call_args.args[1]
+        # Plain text keeps reasoning on: the switch is scoped to JSON calls.
         self.assertNotIn("chat_template_kwargs", payload)
         self.assertNotIn("response_format", payload)
 

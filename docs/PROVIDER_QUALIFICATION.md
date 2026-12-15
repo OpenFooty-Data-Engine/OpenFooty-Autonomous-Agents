@@ -85,8 +85,9 @@ model with `http_adapters.NVIDIA_NO_THINKING`, which is `chat_template_kwargs: {
 review in 1.9s with zero reasoning tokens. The NVIDIA JSON path now sends that flag:
 the auditor's fallback lane went from `nvidia_invalid_output` to a passing review in
 2.9s and 4.5s on the same prompt. Models that ignore the flag are unaffected, which
-`thinkingmachines/inkling-2-mini` demonstrates — it still spends its budget on
-reasoning, so it stays off the review lane and keeps its engineering seats.
+`thinkingmachines/inkling-2-mini` demonstrates: it still spends its budget on
+reasoning, so it reaches a schema-valid review in 43.6s rather than seconds and
+its seats are engineering-first.
 
 **No vision lane exists on this account yet.** Every model given an image — including
 the two whose family name says vision — accepted the request and then never answered
