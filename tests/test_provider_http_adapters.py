@@ -463,6 +463,15 @@ class ProviderAdapterTests(unittest.TestCase):
         })
         self.assertEqual(result.text, "OPENFOOTY_OK")
 
+    def test_openrouter_missing_choices_reports_only_safe_shape_metadata(self):
+        with self.assertRaises(ProviderError) as caught:
+            _extract_text("openrouter", "model", {
+                "id": "redacted", "data": {"payload": "not logged"}, "choices": None,
+            })
+        self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
+        self.assertEqual(caught.exception.response_shape["top_level_keys"], ["choices", "data", "id"])
+        self.assertEqual(caught.exception.response_shape["data_keys"], ["payload"])
+
     def test_openrouter_missing_choices_remains_invalid_output(self):
         with self.assertRaises(ProviderError) as caught:
             _extract_text("openrouter", "model", {"id": "response-without-choices"})
