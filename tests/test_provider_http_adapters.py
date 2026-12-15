@@ -339,6 +339,7 @@ class ProviderAdapterTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "NVIDIA_API_KEY": "secret",
             "NVIDIA_MODEL": "model",
+            "NVIDIA_FREE_MODELS": "model",
             "NVIDIA_ZERO_COST_CONFIRMED": "true",
             "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
             "KILO_FREE_ZERO_COST_CONFIRMED": "true",
@@ -374,6 +375,7 @@ class ProviderAdapterTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "NVIDIA_API_KEY": "secret",
             "NVIDIA_MODEL": "model",
+            "NVIDIA_FREE_MODELS": "model",
             "NVIDIA_ZERO_COST_CONFIRMED": "true",
             "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
         }), patch(
@@ -397,6 +399,7 @@ class ProviderAdapterTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "NVIDIA_API_KEY": "secret",
             "NVIDIA_MODEL": "model",
+            "NVIDIA_FREE_MODELS": "model",
             "NVIDIA_ZERO_COST_CONFIRMED": "true",
             "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
         }), patch(
@@ -407,8 +410,12 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(provider_usage_snapshot(), {"nvidia": {"success": 1}})
 
     def test_openai_compatible_request_shape(self):
-        cfg = ProviderConfig("nvidia", "secret", "model", base_url="https://example.test/v1", zero_cost_confirmed=True)
+        cfg = ProviderConfig(
+            "nvidia", "secret", "model",
+            base_url=DEFAULT_ENDPOINTS["nvidia"], zero_cost_confirmed=True,
+        )
         with patch.dict(os.environ, {
+            "NVIDIA_FREE_MODELS": "model",
             "NVIDIA_ZERO_COST_CONFIRMED": "true",
             "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
         }), patch("openfooty_agents.providers.http_adapters._post", return_value={
@@ -416,7 +423,61 @@ class ProviderAdapterTests(unittest.TestCase):
         }) as post:
             result = generate("nvidia", "Say hello", config=cfg)
         self.assertEqual(result.text, "Hello")
-        self.assertEqual(post.call_args.args[0], "https://example.test/v1/chat/completions")
+        self.assertEqual(
+            post.call_args.args[0],
+            DEFAULT_ENDPOINTS["nvidia"] + "/chat/completions",
+        )
+
+    def test_nvidia_rejects_a_redirected_base_url(self):
+        # A free NVIDIA key must not be pointed at another gateway through a
+        # *_BASE_URL override.
+        cfg = ProviderConfig(
+            "nvidia", "secret", "model",
+            base_url="https://example.test/v1", zero_cost_confirmed=True,
+        )
+        with patch.dict(os.environ, {
+            "NVIDIA_FREE_MODELS": "model",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        }), patch("openfooty_agents.providers.http_adapters._post"):
+            with self.assertRaises(ProviderError):
+                generate("nvidia", "Say hello", config=cfg)
+
+    def test_nvidia_sends_the_schema_as_standard_json_schema(self):
+        # NIM rejects a Gemini-style uppercase schema ("Failed to compile json
+        # grammar"), so the request carries lowercase JSON Schema types.
+        cfg = ProviderConfig(
+            "nvidia", "secret", "nvidia/model",
+            base_url=DEFAULT_ENDPOINTS["nvidia"], zero_cost_confirmed=True,
+        )
+        schema = {
+            "type": "OBJECT",
+            "properties": {"decision": {"type": "STRING"}},
+            "required": ["decision"],
+        }
+        with patch.dict(os.environ, {
+            "NVIDIA_FREE_MODELS": "nvidia/model",
+            "NVIDIA_ZERO_COST_CONFIRMED": "true",
+            "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+        }), patch(
+            "openfooty_agents.providers.http_adapters._post",
+            return_value={"choices": [{"message": {"content": '{"decision": "approve"}'}}]},
+        ) as post:
+            result = generate(
+                "nvidia", "Review", config=cfg,
+                max_tokens=256, response_mime_type="application/json",
+                response_schema=schema,
+            )
+        payload = post.call_args.args[1]
+        self.assertEqual(payload["response_format"]["type"], "json_schema")
+        self.assertEqual(
+            payload["response_format"]["json_schema"]["schema"]["type"], "object",
+        )
+        self.assertTrue(payload["response_format"]["json_schema"]["strict"])
+        # Reasoning models need room for the answer after their reasoning.
+        self.assertGreaterEqual(payload["max_tokens"], 4096)
+        self.assertTrue(result.json_mode)
+        self.assertTrue(result.schema_passed)
 
     def test_openrouter_pins_the_free_model_and_blocks_gateway_fallbacks(self):
         cfg = ProviderConfig(
@@ -505,6 +566,7 @@ class ProviderAdapterTests(unittest.TestCase):
         values = {
             "NVIDIA_API_KEY": "secret",
             "NVIDIA_MODEL": "nemotron",
+            "NVIDIA_FREE_MODELS": "nemotron",
             "NVIDIA_ZERO_COST_CONFIRMED": "true",
         }
         with self.assertRaises(ProviderError):
@@ -514,6 +576,7 @@ class ProviderAdapterTests(unittest.TestCase):
         cfg = load_provider_config("nvidia", {
             "NVIDIA_API_KEY": "secret",
             "NVIDIA_MODEL": "nemotron",
+            "NVIDIA_FREE_MODELS": "nemotron",
             "NVIDIA_ZERO_COST_CONFIRMED": "true",
             "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
         })
@@ -798,7 +861,27 @@ class TaskAwareGeminiFallbackIntegrationTests(unittest.TestCase):
         self.assertEqual(router.call_args.kwargs["response_mime_type"], "application/json")
         self.assertEqual(router.call_args.kwargs["response_schema"], schema)
 
+    def test_a_caller_can_supply_its_own_gemini_quota_ledger(self):
+        from unittest.mock import patch
+        from openfooty_agents.providers.gemini_model_router import QuotaLedger
+        from openfooty_agents.providers.http_adapters import generate_with_fallback
 
+        expected = ModelResponse("gemini", "gemini-3.8-flash", "ok")
+        local = QuotaLedger("/tmp/smoke-quota-ledger.json")
+        with patch(
+            "openfooty_agents.providers.gemini_model_router.GitHubQuotaLedger"
+        ) as shared_factory, patch(
+            "openfooty_agents.providers.gemini_model_router.generate_gemini_with_model_fallback",
+            return_value=expected,
+        ) as router:
+            result = generate_with_fallback(
+                ("gemini",), "bounded prompt", task="engineering",
+                quota_ledger=local,
+            )
+
+        self.assertEqual(result, expected)
+        shared_factory.assert_not_called()
+        self.assertIs(router.call_args.kwargs["ledger"], local)
 
 
 if __name__ == "__main__":

@@ -13,16 +13,19 @@ concurrency:
   group: nightly-provider-smoke-matrix
   cancel-in-progress: false
 
+# One job walks every configured (provider, model) pair instead of fanning out
+# through a matrix output. That output had to carry the model IDs, which are
+# themselves configured as secrets, so GitHub dropped it as secret-bearing and
+# the run failed before probing anything. Isolation is kept per pair: a failing
+# model is reported and the walk continues, and the job fails at the end if any
+# configured model failed.
 jobs:
-  plan:
-    name: Plan the $0 capability matrix
+  capability:
+    name: Prove each configured $0 model answers the reviewer contract
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 45
     permissions:
       contents: read
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      configured: ${{ steps.plan.outputs.configured }}
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
@@ -32,74 +35,11 @@ jobs:
       CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
       CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-      NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
+      NVIDIA_FREE_MODELS: ${{ vars.NVIDIA_FREE_MODELS }}
+      NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL || vars.NVIDIA_MODEL }}
       NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED || vars.NVIDIA_ZERO_COST_CONFIRMED }}
       NVIDIA_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.NVIDIA_FREE_DATA_POLICY_CONFIRMED || vars.NVIDIA_FREE_DATA_POLICY_CONFIRMED }}
       KILO_FREE_MODEL: ${{ vars.KILO_FREE_MODEL }}
-      KILO_FREE_ZERO_COST_CONFIRMED: ${{ secrets.KILO_FREE_ZERO_COST_CONFIRMED }}
-      KILO_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.KILO_FREE_DATA_POLICY_CONFIRMED }}
-      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      OPENROUTER_FREE_MODELS: ${{ vars.OPENROUTER_FREE_MODELS }}
-      OPENROUTER_ZERO_COST_CONFIRMED: ${{ secrets.OPENROUTER_ZERO_COST_CONFIRMED || vars.OPENROUTER_ZERO_COST_CONFIRMED }}
-      RUNCRATE_API_KEY: ${{ secrets.RUNCRATE_API_KEY }}
-      RUNCRATE_FREE_MODELS: ${{ vars.RUNCRATE_FREE_MODELS }}
-      RUNCRATE_ZERO_COST_CONFIRMED: ${{ secrets.RUNCRATE_ZERO_COST_CONFIRMED || vars.RUNCRATE_ZERO_COST_CONFIRMED }}
-      AI_SDK_BASE_URL: ${{ vars.AI_SDK_BASE_URL }}
-      AI_SDK_FREE_MODELS: ${{ vars.AI_SDK_FREE_MODELS }}
-      AI_SDK_ZERO_COST_CONFIRMED: ${{ secrets.AI_SDK_ZERO_COST_CONFIRMED || vars.AI_SDK_ZERO_COST_CONFIRMED }}
-    steps:
-      - name: Checkout runtime
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Enumerate one job per configured $0 model
-        id: plan
-        run: |
-          python - <<'PY'
-          import json
-          import os
-
-          from openfooty_agents.providers.qualification import capability_matrix
-
-          jobs = capability_matrix(os.environ)
-          configured = sum(1 for job in jobs if job["configured"])
-          print(json.dumps({"jobs": jobs}, sort_keys=True))
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
-              handle.write("matrix=" + json.dumps({"include": jobs}) + "\n")
-              handle.write("configured=" + str(configured) + "\n")
-          PY
-
-  capability:
-    name: ${{ matrix.provider }} ${{ matrix.model || '(unconfigured)' }}
-    needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    env:
-      LIVE_PROVIDER: ${{ matrix.provider }}
-      LIVE_MODEL: ${{ matrix.model }}
-      LIVE_CONFIGURED: ${{ matrix.configured }}
-      LIVE_SKIP_REASON: ${{ matrix.reason }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
-      GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
-      GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED || vars.GEMINI_ZERO_COST_CONFIRMED }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL || vars.CLOUDFLARE_MODEL }}
-      CLOUDFLARE_ZERO_COST_CONFIRMED: ${{ secrets.CLOUDFLARE_ZERO_COST_CONFIRMED || vars.CLOUDFLARE_ZERO_COST_CONFIRMED }}
-      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-      NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
-      NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED || vars.NVIDIA_ZERO_COST_CONFIRMED }}
-      NVIDIA_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.NVIDIA_FREE_DATA_POLICY_CONFIRMED || vars.NVIDIA_FREE_DATA_POLICY_CONFIRMED }}
       KILO_FREE_ZERO_COST_CONFIRMED: ${{ secrets.KILO_FREE_ZERO_COST_CONFIRMED }}
       KILO_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.KILO_FREE_DATA_POLICY_CONFIRMED }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -126,53 +66,103 @@ jobs:
           import json
           import os
           import sys
-          from dataclasses import replace
 
-          from openfooty_agents.coordinator.review import _REVIEW_SCHEMA, _parse_review
+          from openfooty_agents.coordinator.autonomous_auditor import (
+              _REVIEW_SCHEMA, _parse_review,
+          )
           from openfooty_agents.providers.http_adapters import (
-              ProviderError, generate, load_provider_config,
+              ProviderError, generate_with_fallback,
+          )
+          from openfooty_agents.providers.gemini_model_router import QuotaLedger
+          from openfooty_agents.providers.qualification import capability_matrix
+          from openfooty_agents.providers.routing import FailureKind
+
+          # A real, defect-free diff: the probe proves the model answers the
+          # reviewer contract, so it must not be asked to judge a change it
+          # cannot see.
+          PROMPT = (
+              "Review this pull request diff and reply with the reviewer JSON object.\n"
+              "File: src/helper.py\n"
+              "@@ -1,3 +1,3 @@\n"
+              " def add(a, b):\n"
+              "-    total = a + b\n"
+              "-    return total\n"
+              "+    result = a + b\n"
+              "+    return result\n"
           )
 
-          provider = os.environ["LIVE_PROVIDER"]
-          model = os.environ.get("LIVE_MODEL", "").strip()
-          # `skipped` is not a pass: an unconfigured provider prints why and the
-          # job stays green only because nothing was claimed for it.
-          if os.environ.get("LIVE_CONFIGURED") != "True" or not model:
-              print(json.dumps({
-                  "status": "skipped", "provider": provider, "model": model,
-                  "reason": os.environ.get("LIVE_SKIP_REASON") or "not_configured",
-                  "qualified": False,
-              }, sort_keys=True))
-              sys.exit(0)
-          try:
-              config = load_provider_config(provider)
-              response = generate(
-                  provider,
-                  "Review this change and reply with the reviewer JSON object. "
-                  "Change: rename a local variable in a helper function.",
-                  config=replace(config, model=model),
-                  timeout_seconds=60, max_tokens=1024,
+
+          # A probe must not write the shared quota ledger, so it keeps its own.
+          QUOTA_LEDGER = QuotaLedger(os.path.join(
+              os.environ.get("RUNNER_TEMP", "/tmp"), "smoke-quota-ledger.json",
+          ))
+
+
+          def probe(provider, model):
+              """Return (response, review) for one bounded attempt."""
+              # generate_with_fallback pins the exact model and never adds a
+              # second provider, so one pair is measured at a time.
+              response = generate_with_fallback(
+                  (provider,), PROMPT, timeout_seconds=180, max_tokens=1024,
+                  task="evidence_review" if provider == "gemini" else None,
                   response_mime_type="application/json",
                   response_schema=_REVIEW_SCHEMA,
+                  model_overrides={provider: model},
+                  quota_ledger=QUOTA_LEDGER,
               )
-              review = _parse_review(response.text)
-          except ProviderError as exc:
+              return response, _parse_review(response.text)
+
+
+          failed = []
+          for job in capability_matrix(os.environ):
+              provider, model = job["provider"], job["model"]
+              # `skipped` is not a pass: an unconfigured provider reports why and
+              # makes no claim about the model.
+              if not job["configured"] or not model:
+                  print(json.dumps({
+                      "status": "skipped", "provider": provider, "model": model,
+                      "reason": job.get("reason") or "not_configured",
+                      "qualified": False,
+                  }, sort_keys=True), flush=True)
+                  continue
+
+              response = review = None
+              failure = None
+              # A capacity 503 says nothing about whether the model can answer,
+              # so a transient failure gets one more bounded attempt. Every other
+              # failure kind is final.
+              for attempt in range(2):
+                  try:
+                      response, review = probe(provider, model)
+                      failure = None
+                      break
+                  except ProviderError as exc:
+                      failure = {"failure_kind": exc.kind.value, "status_code": exc.status_code}
+                      if exc.kind is not FailureKind.TRANSIENT or attempt:
+                          break
+                  except (ValueError, KeyError, TypeError) as exc:
+                      failure = {"failure_kind": "unusable_review_schema", "detail": str(exc)[:160]}
+                      break
+                  except Exception as exc:  # One provider must not end the walk.
+                      failure = {"failure_kind": "unexpected_error", "detail": type(exc).__name__}
+                      break
+
+              if failure is not None:
+                  failed.append(f"{provider}:{model}")
+                  print(json.dumps(dict(
+                      failure, status="failure", provider=provider, model=model,
+                      qualified=False, response_content_logged=False,
+                      provider_error_body_logged=False,
+                  ), sort_keys=True), flush=True)
+                  continue
+
               print(json.dumps({
-                  "status": "failure", "provider": provider, "model": model,
-                  "failure_kind": exc.kind.value, "status_code": exc.status_code,
-                  "qualified": False, "provider_error_body_logged": False,
-              }, sort_keys=True))
+                  "status": "success", "provider": provider, "model": response.model,
+                  "decision": review["decision"], "findings": len(review["findings"]),
+                  "qualified": True, "response_content_logged": False,
+              }, sort_keys=True), flush=True)
+
+          if failed:
+              print("configured models that did not qualify: " + ", ".join(sorted(failed)), flush=True)
               sys.exit(1)
-          except (ValueError, KeyError, TypeError) as exc:
-              print(json.dumps({
-                  "status": "failure", "provider": provider, "model": model,
-                  "failure_kind": "unusable_review_schema", "detail": str(exc)[:160],
-                  "qualified": False, "response_content_logged": False,
-              }, sort_keys=True))
-              sys.exit(1)
-          print(json.dumps({
-              "status": "success", "provider": provider, "model": response.model,
-              "decision": review["decision"], "findings": len(review["findings"]),
-              "qualified": True, "response_content_logged": False,
-          }, sort_keys=True))
           PY

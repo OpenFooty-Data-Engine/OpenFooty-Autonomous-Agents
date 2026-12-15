@@ -35,7 +35,7 @@
     "keyless": false,
     "required": [
       "NVIDIA_API_KEY",
-      "NVIDIA_MODEL",
+      "NVIDIA_FREE_MODELS",
       "NVIDIA_ZERO_COST_CONFIRMED",
       "NVIDIA_FREE_DATA_POLICY_CONFIRMED"
     ]

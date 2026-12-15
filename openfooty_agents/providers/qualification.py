@@ -20,13 +20,13 @@ ROSTER_PATH = Path(__file__).resolve().parents[2] / "config" / "agent_roster.jso
 # Providers whose `$0` models come from an owner-maintained comma list.
 _ALLOWLIST_ENV = {
     "gemini": "GEMINI_FREE_MODELS",
+    "nvidia": "NVIDIA_FREE_MODELS",
     "openrouter": "OPENROUTER_FREE_MODELS",
     "runcrate": "RUNCRATE_FREE_MODELS",
     "ai_sdk": "AI_SDK_FREE_MODELS",
 }
 # Providers that serve exactly one configured model.
 _SINGLE_MODEL_ENV = {
-    "nvidia": "NVIDIA_MODEL",
     "kilo": "KILO_FREE_MODEL",
 }
 PROVIDERS = ("gemini", "cloudflare", "nvidia", "kilo", "openrouter", "runcrate", "ai_sdk")

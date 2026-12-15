@@ -16,9 +16,9 @@ PROVIDER_REQUIREMENTS = {
         "CLOUDFLARE_MODEL", "CLOUDFLARE_ZERO_COST_CONFIRMED",
     ),
     # NVIDIA NIM is a candidate only after both the zero-cost and the data
-    # policy attestations are present.
+    # policy attestations are present, and only for an allowlisted free model.
     "nvidia": (
-        "NVIDIA_API_KEY", "NVIDIA_MODEL", "NVIDIA_ZERO_COST_CONFIRMED",
+        "NVIDIA_API_KEY", "NVIDIA_FREE_MODELS", "NVIDIA_ZERO_COST_CONFIRMED",
         DATA_POLICY_CONFIRMATION_ENV["nvidia"],
     ),
     # Anonymous Kilo access needs no API key; both attestations are required.
@@ -36,11 +36,13 @@ PROVIDER_REQUIREMENTS = {
     ),
 }
 FREE_MODEL_ALLOWLIST_ENV = {
+    "nvidia": "NVIDIA_FREE_MODELS",
     "openrouter": "OPENROUTER_FREE_MODELS",
     "runcrate": "RUNCRATE_FREE_MODELS",
     "ai_sdk": "AI_SDK_FREE_MODELS",
 }
 FREE_MODEL_ENV = {
+    "nvidia": "NVIDIA_MODEL",
     "openrouter": "OPENROUTER_MODEL",
     "runcrate": "RUNCRATE_MODEL",
     "ai_sdk": "AI_SDK_MODEL",

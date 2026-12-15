@@ -58,9 +58,10 @@ jobs:
       GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
       GEMINI_ZERO_COST_CONFIRMED: ${{ secrets.GEMINI_ZERO_COST_CONFIRMED }}
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-      NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
-      NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED }}
-      NVIDIA_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.NVIDIA_FREE_DATA_POLICY_CONFIRMED }}
+      NVIDIA_FREE_MODELS: ${{ vars.NVIDIA_FREE_MODELS }}
+      NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL || vars.NVIDIA_MODEL }}
+      NVIDIA_ZERO_COST_CONFIRMED: ${{ secrets.NVIDIA_ZERO_COST_CONFIRMED || vars.NVIDIA_ZERO_COST_CONFIRMED }}
+      NVIDIA_FREE_DATA_POLICY_CONFIRMED: ${{ secrets.NVIDIA_FREE_DATA_POLICY_CONFIRMED || vars.NVIDIA_FREE_DATA_POLICY_CONFIRMED }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_MODEL: ${{ secrets.CLOUDFLARE_MODEL }}
@@ -95,6 +96,7 @@ jobs:
           case "$LIVE_PROVIDER" in
             gemini) echo "GEMINI_MODEL=$MODEL_OVERRIDE" >> "$GITHUB_ENV" ;;
             cloudflare) echo "CLOUDFLARE_MODEL=$MODEL_OVERRIDE" >> "$GITHUB_ENV" ;;
+            nvidia) echo "NVIDIA_MODEL=$MODEL_OVERRIDE" >> "$GITHUB_ENV" ;;
             openrouter) echo "OPENROUTER_MODEL=$MODEL_OVERRIDE" >> "$GITHUB_ENV" ;;
             *) echo "No model override supported for $LIVE_PROVIDER"; exit 1 ;;
           esac
