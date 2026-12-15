@@ -103,7 +103,7 @@ jobs:
               # generate_with_fallback pins the exact model and never adds a
               # second provider, so one pair is measured at a time.
               response = generate_with_fallback(
-                  (provider,), PROMPT, timeout_seconds=120, max_tokens=1024,
+                  (provider,), PROMPT, timeout_seconds=180, max_tokens=1024,
                   task="evidence_review" if provider == "gemini" else None,
                   response_mime_type="application/json",
                   response_schema=_REVIEW_SCHEMA,
