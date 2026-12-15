@@ -43,7 +43,7 @@ Two adapter facts came out of the sweep and are now encoded in code:
 | Model | Reviewer schema | Code patch | Routed to a seat |
 | --- | --- | --- | --- |
 | `nvidia/nemotron-3.5-super-vl-120b-a12b` | pass, 29.0s | pass, 26.4s | yes: evidence, review, validation, completion |
-| `nvidia/nemotron-3-ultra-550b-a55b` | pass, 24.3s | pass, 46.9s | no reply inside 240s; the hang was reasoning, not capacity |
+| `nvidia/nemotron-3-ultra-550b-a55b` | pass, 24.3s | pass, 46.9s | yes, after requalification: 4 of 4 passes in 3.5-6.9s with reasoning off |
 | `thinkingmachines/inkling-2-mini` | pass, 43.6s | pass, 6.1s | yes: engineering, testing recovery |
 | `moonshotai/kimi-k3.1-pro` | pass, 30.1s | pass, 35.8s | no; answered HTTP 503 on 3 of 6 live attempts, so it is recorded but not allowlisted |
 | `thinkingmachines/inkling-2-small` | failed: no reply inside the 240s bound | pass, 23.7s | no, patch capability only |
@@ -65,7 +65,7 @@ text chat request, and a vision request carrying a local PNG as a data URL.
 | `moonshotai/kimi-k3.1-pro` | pass 35.3s, then `transient` | pass, 18.1s | no reply inside 240s | `unavailable_capacity_flakes`, unchanged |
 | `z-ai/glm-5.3-flash` | not reached | no reply inside 240s | not reached | `verified_live_slow_patch`, unchanged |
 | `nvidia/nemotron-3.5-bolt-e4b` | not reached | HTTP 400 `DEGRADED function cannot be invoked` | not reached | `unavailable_endpoint_degraded`, unchanged |
-| `poolside/laguna-xs-2.1` | invalid JSON after 138s | no reply inside 240s | not reached | `unavailable_endpoint_timeout`, requalified below |
+| `poolside/laguna-xs-2.1` | invalid JSON after 138s | no reply inside 240s | yes, after requalification: 4 of 4 passes in 2.2-6.4s | `verified_live_2026_12_15` |
 
 Two results matter beyond the table.
 
