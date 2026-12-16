@@ -374,6 +374,13 @@ def validate_candidate(
             or any(char not in "0123456789abcdef" for char in content_sha256)
         ):
             return reject("EVIDENCE_METADATA_MISSING")
+        if (
+            str(item.get("field_name") or "") in {
+                "kickoff_utc", "kickoff_time_local", "kickoff_timezone",
+            }
+            and not str(chosen.get("source_name") or "").strip()
+        ):
+            return reject("EVIDENCE_SOURCE_NAME_REQUIRED")
         supplied_url = str(chosen.get("url") or "").strip()
         supplied_quote = str(chosen.get("quote") or "").strip()
         supplied_retrieved = str(chosen.get("retrieved_at_utc") or "").strip()

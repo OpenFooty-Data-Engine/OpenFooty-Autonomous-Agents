@@ -389,3 +389,31 @@ class AbstainPrecedenceTests(unittest.TestCase):
         self.assertEqual(candidate["validator_outcome"], "ABSTAIN")
         self.assertEqual(candidate["validator_reason"], "NO_SUPPLIED_EVIDENCE")
         self.assertEqual(candidate["proposed_value"], "")
+
+
+class TimezoneSourceValidationTests(unittest.TestCase):
+    def test_timezone_field_requires_a_source_name(self):
+        item = _item(
+            field_name="kickoff_time_local",
+            evidence=[{
+                "evidence_id": "ev_1", "source_id": "openligadb",
+                "authority": 0.8, "content_sha256": "a" * 64,
+                "url": "https://api.openligadb.de/getmatchdata/bl1/2026/",
+                "retrieved_at_utc": "2026-12-16T00:00:00Z",
+                "quote": "kickoff_local 2027-03-20T15:30:00",
+            }],
+        )
+        result = run_completion_worker(
+            [item],
+            _responder(_envelope(
+                proposed_value="15:30",
+                source_url="https://api.openligadb.de/getmatchdata/bl1/2026/",
+                quoted_evidence="kickoff_local 2027-03-20T15:30:00",
+                evidence_id="ev_1",
+            )),
+            require_supplied_evidence=True,
+        )
+        self.assertEqual(
+            result["candidates"][0]["validator_reason"],
+            "EVIDENCE_SOURCE_NAME_REQUIRED",
+        )
