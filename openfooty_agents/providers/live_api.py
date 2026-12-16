@@ -104,6 +104,19 @@ async def generate_live_text(
         # Live accepts the same Google Search tool shape as generateContent.
         live_config["tools"] = [{"google_search": {}}]
 
+    async def send_user_text(session, text: str) -> None:
+        # google-genai exposes both send_client_content and the older
+        # send_realtime_input. Prefer the content API and fall back for
+        # compatible test doubles or older SDK builds.
+        sender = getattr(session, "send_client_content", None)
+        if callable(sender):
+            await sender(
+                turns=[{"role": "user", "parts": [{"text": text}]}],
+                turn_complete=True,
+            )
+            return
+        await session.send_realtime_input(text=text)
+
     async def receive_turn(session) -> str:
         chunks: list[str] = []
         async for response in session.receive():
@@ -122,7 +135,7 @@ async def generate_live_text(
             model=selected_model,
             config=live_config,
         ) as session:
-            await session.send_realtime_input(text=prompt)
+            await send_user_text(session, prompt)
             result = await receive_turn(session)
             refusal_terms = (
                 "i can't assist", "i cannot assist", "i can't help", "i cannot help",
@@ -150,7 +163,7 @@ async def generate_live_text(
                         "exactly one complete JSON object matching the required evidence "
                         "envelope. Do not explain outside JSON."
                     )
-                    await session.send_realtime_input(text=repair)
+                    await send_user_text(session, repair)
                     result = await receive_turn(session)
                     try:
                         validate(result)

@@ -193,3 +193,31 @@ class GeminiLiveAdapterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeContentSession(FakeSession):
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.content_sent = []
+
+    async def send_client_content(self, **kwargs):
+        self.content_sent.append(kwargs)
+
+
+class GeminiLiveContentApiTests(unittest.TestCase):
+    def test_prefers_send_client_content_when_available(self):
+        session = FakeContentSession([
+            SimpleNamespace(server_content=SimpleNamespace(
+                model_turn=SimpleNamespace(parts=[SimpleNamespace(text="{}")]),
+                turn_complete=True,
+            ))
+        ])
+        result = asyncio.run(generate_live_text(
+            "hello", client=FakeClient(session), environ=FREE_ENV,
+        ))
+        self.assertEqual(result.text, "{}")
+        self.assertEqual(session.sent, [])
+        self.assertEqual(session.content_sent, [{
+            "turns": [{"role": "user", "parts": [{"text": "hello"}]}],
+            "turn_complete": True,
+        }])
