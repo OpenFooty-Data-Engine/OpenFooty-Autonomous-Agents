@@ -670,7 +670,9 @@ def _decider_state(pr: dict, files: list[dict], head_sha: str) -> str:
     """Describe the proposed merge the way the decider's question expects it."""
     if not isinstance(pr, dict):
         pr = {}
-    paths = ", ".join(sorted({item["filename"] for item in files})[:20])
+    paths = ", ".join(sorted({
+        item.get("filename", "") for item in files if isinstance(item, dict)
+    } - {""})[:20])
     return (
         f"Task: approve and merge pull request #{pr.get('number')} "
         f"({(pr.get('title') or '').strip()[:200]}).\n"
