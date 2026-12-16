@@ -111,6 +111,13 @@ class ReadingTests(unittest.TestCase):
         # The cooldown is process state; a timeout in one test must not leak.
         nvidia_decisions._LAST_TIMEOUT = None
 
+    def test_a_successful_answer_clears_an_expired_cooldown(self):
+        nvidia_decisions._LAST_TIMEOUT = 0.0  # long past the cooldown window
+        result, calls = self.assess_with(reply(0.99))
+        self.assertEqual(result.verdict, "safe")
+        self.assertEqual(len(calls), 1)
+        self.assertIsNone(nvidia_decisions._LAST_TIMEOUT)
+
     def test_a_timeout_cools_the_decider_down_for_the_rest_of_the_run(self):
         first, _ = self.assess_with(TimeoutError("slow"))
         self.assertIn("TimeoutError", first.detail)

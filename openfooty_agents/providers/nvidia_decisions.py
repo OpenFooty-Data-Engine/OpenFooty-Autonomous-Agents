@@ -202,6 +202,9 @@ def assess(
     except (TypeError, ValueError):
         return RiskAssessment("unknown", detail="endpoint returned non-JSON")
 
+    # An answer proves the endpoint is healthy again, so the cooldown a previous
+    # timeout started no longer describes it.
+    _LAST_TIMEOUT = None
     probability = _probability(body)
     if probability is None:
         return RiskAssessment("unknown", detail="reply carried no probability")
