@@ -201,3 +201,29 @@ class FreeOverrideValidationTests(unittest.TestCase):
             providers=("cloudflare",),
             model_overrides={"cloudflare": "@cf/meta/llama-3.1-8b-instruct"},
         )
+
+
+class EvidenceRouteErrorTests(unittest.TestCase):
+    def test_a_later_fallback_failure_does_not_hide_gemini_quota(self):
+        from openfooty_agents.providers.completion_route import build_evidence_investigator
+
+        config = ProviderConfig(
+            "cloudflare", "secret", "@cf/model", account_id="account",
+            zero_cost_confirmed=True,
+        )
+        with patch(
+            "openfooty_agents.providers.completion_route.generate_gemini_with_model_fallback",
+            side_effect=ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED),
+        ), patch(
+            "openfooty_agents.providers.completion_route.load_provider_config",
+            return_value=config,
+        ), patch(
+            "openfooty_agents.providers.completion_route.generate",
+            side_effect=ProviderError("cloudflare", FailureKind.TRANSIENT),
+        ):
+            investigate = build_evidence_investigator(
+                ledger=object(), providers=("gemini", "cloudflare"),
+            )
+            with self.assertRaises(ProviderError) as caught:
+                investigate("prompt")
+        self.assertIs(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
