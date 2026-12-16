@@ -1,0 +1,19 @@
+{
+  "discovery": {
+    "discovery_version": "evidence-discovery-v1",
+    "failures": [],
+    "generated_at_utc": "2026-12-16T14:21:27Z",
+    "summary": {
+      "evidence": 0,
+      "failures": 0,
+      "items": 0,
+      "items_with_evidence": 0,
+      "pages_failed": 0,
+      "pages_fetched": 0,
+      "sources_attempted": 0
+    }
+  },
+  "items": [],
+  "queue_sha256": "a4be7e9b2a197ca414a3b57adcbd6e62979f40d5e61c1c1a3d3d79d8a0bf679e",
+  "queue_version": "completion-investigation-queue-v1"
+}
