@@ -1,0 +1,279 @@
+{
+  "discovery": {
+    "discovery_version": "evidence-discovery-v1",
+    "failures": [
+      {
+        "reason": "INVALID_SITEMAP: host is not allowlisted: eredivisie.com",
+        "source_id": "eredivisie",
+        "url": "https://eredivisie.com/sitemaps-1-sitemap.xml"
+      },
+      {
+        "reason": "SERVER_ERROR: HTTP 503",
+        "source_id": "arsenal",
+        "url": "https://www.arsenal.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/sitemap_index.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/sitemap.xml.gz"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/wp-sitemap.xml"
+      },
+      {
+        "reason": "INVALID_SITEMAP: no <loc> entries found",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/en/sitemap/galleries/index.xml"
+      },
+      {
+        "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy: The read operation timed out",
+        "source_id": "bayern",
+        "url": "https://fcbayern.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/sitemap_index.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/sitemap.xml.gz"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/wp-sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/sitemap_index.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/sitemap.xml.gz"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/wp-sitemap.xml"
+      },
+      {
+        "reason": "INVALID_SITEMAP: no <loc> entries found",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/it/xml-sitemap/sitemap_jofc.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "tottenham",
+        "url": "https://www.tottenhamhotspur.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "tottenham",
+        "url": "https://www.tottenhamhotspur.com/sitemap_index.xml"
+      },
+      {
+        "reason": "INVALID_SITEMAP: no <loc> entries found",
+        "source_id": "tottenham",
+        "url": "https://www.tottenhamhotspur.com/sitemap.xml.gz"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "tottenham",
+        "url": "https://www.tottenhamhotspur.com/wp-sitemap.xml"
+      }
+    ],
+    "generated_at_utc": "2026-12-16T14:33:18Z",
+    "summary": {
+      "evidence": 1,
+      "failures": 21,
+      "items": 1,
+      "items_with_evidence": 1,
+      "pages_failed": 0,
+      "pages_fetched": 2,
+      "sources_attempted": 7
+    }
+  },
+  "items": [
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "SV 07 Elversberg",
+        "away_team_id": "openfootball:team:432cf75d477f95ec9394",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:005e8c870c4a6b54dbb9",
+        "home_team": "SC Freiburg",
+        "home_team_id": "openfootball:team:4deeb1eedfffa3805843",
+        "kickoff_date": "2027-03-20",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:005e8c870c4a6b54dbb9",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_f3e6ee2e88d0cd06f6accfde",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T143316Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83394,\"matchDateTime\":\"2027-03-20T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-03-20T14:30:00Z\",\"group\":{\"groupName\":\"27. Spieltag\",\"groupOrderID\":27,\"groupID\":50659},\"team1\":{\"teamId\":112,\"teamName\":\"SC Freiburg\",\"shortName\":\"Freiburg\",\"teamIconUrl\":\"https://i.imgur.com/r3mvi0h.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q106394\"},\"team2\":{\"teamId\":198,\"teamName\":\"SV 07 Elversberg\",\"shortName\":\"Elversberg\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/thumb/3/35/SV_Elversberg_Logo.svg/500px-SV_Elversberg_Logo.svg.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"lastUpdateDateTime\":\"2026-07-03T09:08:57.737\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T143316Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:33:16Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [
+        {
+          "reason": "INVALID_SITEMAP: host is not allowlisted: eredivisie.com",
+          "source_id": "eredivisie",
+          "url": "https://eredivisie.com/sitemaps-1-sitemap.xml"
+        },
+        {
+          "reason": "SERVER_ERROR: HTTP 503",
+          "source_id": "arsenal",
+          "url": "https://www.arsenal.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/sitemap_index.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/sitemap.xml.gz"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/wp-sitemap.xml"
+        },
+        {
+          "reason": "INVALID_SITEMAP: no <loc> entries found",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/en/sitemap/galleries/index.xml"
+        },
+        {
+          "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy: The read operation timed out",
+          "source_id": "bayern",
+          "url": "https://fcbayern.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/sitemap_index.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/sitemap.xml.gz"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/wp-sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/sitemap_index.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/sitemap.xml.gz"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/wp-sitemap.xml"
+        },
+        {
+          "reason": "INVALID_SITEMAP: no <loc> entries found",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/it/xml-sitemap/sitemap_jofc.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "tottenham",
+          "url": "https://www.tottenhamhotspur.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "tottenham",
+          "url": "https://www.tottenhamhotspur.com/sitemap_index.xml"
+        },
+        {
+          "reason": "INVALID_SITEMAP: no <loc> entries found",
+          "source_id": "tottenham",
+          "url": "https://www.tottenhamhotspur.com/sitemap.xml.gz"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "tottenham",
+          "url": "https://www.tottenhamhotspur.com/wp-sitemap.xml"
+        }
+      ],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "2265326b27a31df3c2da114de39be8f6933e739cc9cd27add069cf634bafc613",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    }
+  ],
+  "queue_sha256": "b0f7cfb4e48181b6fbccfdf6659723d5c9aa47978ec80ffbfceb38177a75992c",
+  "queue_version": "completion-investigation-queue-v1"
+}
