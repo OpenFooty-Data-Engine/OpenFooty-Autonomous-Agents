@@ -126,6 +126,13 @@ def _default_quota_ledger():
     )
 
 
+def _remember_error(current: ProviderError | None, candidate: ProviderError) -> ProviderError:
+    """Keep the first failure that is not merely a missing configuration."""
+    if current is None or current.kind is FailureKind.CONFIGURATION:
+        return candidate
+    return current
+
+
 def build_evidence_investigator(
     *,
     ledger=None,
@@ -157,14 +164,13 @@ def build_evidence_investigator(
             if provider_quota is not None:
                 status = provider_quota.status(provider)
                 if not status["available"]:
-                    if last_error is None or last_error.kind is FailureKind.CONFIGURATION:
-                        last_error = ProviderError(
-                            provider,
-                            FailureKind.QUOTA_EXHAUSTED
-                            if status["quota_exhausted"] else FailureKind.COOLDOWN,
-                            retry_after_seconds=status["retry_after_seconds"] or None,
-                            daily_quota_exhausted=status["quota_exhausted"],
-                        )
+                    last_error = _remember_error(last_error, ProviderError(
+                        provider,
+                        FailureKind.QUOTA_EXHAUSTED
+                        if status["quota_exhausted"] else FailureKind.COOLDOWN,
+                        retry_after_seconds=status["retry_after_seconds"] or None,
+                        daily_quota_exhausted=status["quota_exhausted"],
+                    ))
                     continue
             try:
                 if provider == "gemini":
@@ -195,10 +201,7 @@ def build_evidence_investigator(
                         response_schema=EVIDENCE_RESPONSE_SCHEMA,
                     )
             except ProviderError as exc:
-                # A later unconfigured provider must not hide the failure that
-                # actually stopped the primary provider (quota, cooldown, ...).
-                if last_error is None or last_error.kind is FailureKind.CONFIGURATION:
-                    last_error = exc
+                last_error = _remember_error(last_error, exc)
                 if provider_quota is not None:
                     provider_quota.record_failure(
                         provider,
@@ -212,8 +215,9 @@ def build_evidence_investigator(
                 return response
             if provider_quota is not None:
                 provider_quota.record_failure(provider, outcome="invalid_output")
-            if last_error is None or last_error.kind is FailureKind.CONFIGURATION:
-                last_error = ProviderError(provider, FailureKind.INVALID_OUTPUT)
+            last_error = _remember_error(
+                last_error, ProviderError(provider, FailureKind.INVALID_OUTPUT)
+            )
         if last_error is not None:
             raise last_error
         raise ProviderError("investigation", FailureKind.CONFIGURATION)

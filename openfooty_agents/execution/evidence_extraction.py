@@ -34,31 +34,31 @@ def _time_part(value: str) -> str:
     return ""
 
 
-def _walk(value: Any, aliases: tuple[str, ...]) -> str:
+def _walk(value: Any, aliases: tuple[str, ...]) -> tuple[str, str]:
     if isinstance(value, Mapping):
         for alias in aliases:
             candidate = value.get(alias)
             if isinstance(candidate, str) and candidate.strip():
-                return candidate.strip()
+                return alias, candidate.strip()
         for nested in value.values():
             found = _walk(nested, aliases)
-            if found:
+            if found[0]:
                 return found
     elif isinstance(value, list):
         for nested in value:
             found = _walk(nested, aliases)
-            if found:
+            if found[0]:
                 return found
-    return ""
+    return "", ""
 
 
-def _value_for(field_name: str, payload: Mapping[str, Any]) -> str:
-    raw = _walk(payload, _FIELD_ALIASES[field_name])
-    if not raw:
-        return ""
+def _value_for(field_name: str, payload: Mapping[str, Any]) -> tuple[str, str]:
+    alias, raw = _walk(payload, _FIELD_ALIASES[field_name])
+    if not alias or not raw:
+        return "", ""
     if field_name == "kickoff_time_local":
-        return _time_part(raw)
-    return raw
+        return alias, _time_part(raw)
+    return alias, raw
 
 
 def extract_supplied_value(item: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -87,8 +87,8 @@ def extract_supplied_value(item: Mapping[str, Any]) -> dict[str, Any] | None:
             continue
         if not isinstance(payload, Mapping):
             continue
-        value = _value_for(field_name, payload)
-        if value and value.casefold() in quote.casefold():
+        alias, value = _value_for(field_name, payload)
+        if alias and value and value.casefold() in quote.casefold():
             matches.append((evidence_id, value))
     if not matches:
         return None
