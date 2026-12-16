@@ -59,3 +59,8 @@ would put a football model in a repository that merges pull requests.
 vehicles. It answers in 1.0s when the request carries `vehicle_types` and one
 cost matrix per type; without both it returns a 400 that names the missing field,
 which is how the shape above was found.
+
+A timeout also puts the decider on a 15 minute cooldown for the rest of the
+process (`COOLDOWN_SECONDS`). One cycle can review several high-risk pull requests,
+and asking an endpoint that just timed out buys nothing while costing another budget
+each time. A skipped call reads as `cooling down after a timeout`.

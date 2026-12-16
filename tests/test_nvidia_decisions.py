@@ -107,6 +107,18 @@ class GateTests(unittest.TestCase):
 
 
 class ReadingTests(unittest.TestCase):
+    def setUp(self):
+        # The cooldown is process state; a timeout in one test must not leak.
+        nvidia_decisions._LAST_TIMEOUT = None
+
+    def test_a_timeout_cools_the_decider_down_for_the_rest_of_the_run(self):
+        first, _ = self.assess_with(TimeoutError("slow"))
+        self.assertIn("TimeoutError", first.detail)
+        second, calls = self.assess_with(reply(0.99))
+        self.assertEqual(second.verdict, "unknown")
+        self.assertIn("cooling down", second.detail)
+        self.assertEqual(calls, [])
+
     def assess_with(self, body, **kwargs):
         calls = []
 

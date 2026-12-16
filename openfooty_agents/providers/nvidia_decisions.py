@@ -36,6 +36,11 @@ SAFE_AT_OR_ABOVE = 0.90
 DEFAULT_TIMEOUT_SECONDS = 60
 TIMEOUT_ENV = "NVIDIA_DECIDER_TIMEOUT_SECONDS"
 _MAX_TIMEOUT_SECONDS = 120.0
+# A cycle can review several high-risk pull requests. Once the endpoint has
+# timed out, asking it again in the same process buys nothing and costs the
+# caller another budget each time, so the rest of the run skips it.
+COOLDOWN_SECONDS = 900.0
+_LAST_TIMEOUT: float | None = None
 # The only question tag the endpoint accepts besides choice and score.
 SAFE_TO_RUN_TAG = "noul"
 
@@ -125,6 +130,7 @@ def assess(
     probability that the action is safe, so a low reading is the only one that
     changes a decision.
     """
+    global _LAST_TIMEOUT
     source = os.environ if values is None else values
     if not enabled(source):
         return RiskAssessment("unknown", detail=f"{ENABLED_ENV} is not true")
@@ -152,6 +158,12 @@ def assess(
         return RiskAssessment(
             "unknown", detail=f"{DECIDER_MODEL} is not in NVIDIA_FREE_MODELS")
 
+    if _LAST_TIMEOUT is not None:
+        left = COOLDOWN_SECONDS - (time.time() - _LAST_TIMEOUT)
+        if left > 0:
+            return RiskAssessment(
+                "unknown", detail=f"cooling down after a timeout, {left:.0f}s left")
+
     payload = {
         "model": DECIDER_MODEL,
         "state": state,
@@ -172,6 +184,10 @@ def assess(
         return RiskAssessment(
             "unknown", detail=f"endpoint returned {error.code}")
     except (URLError, TimeoutError, OSError) as error:
+        if isinstance(error, TimeoutError) or isinstance(
+            getattr(error, "reason", None), TimeoutError
+        ):
+            _LAST_TIMEOUT = time.time()
         return RiskAssessment(
             "unknown", detail=f"endpoint unreachable: {type(error).__name__}")
     except (UnicodeDecodeError, ValueError) as error:
