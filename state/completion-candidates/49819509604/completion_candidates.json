@@ -1,0 +1,29 @@
+{
+  "candidates": [
+    {
+      "adjudication": null,
+      "confidence": 1.0,
+      "current_state": "MISSING",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity_key": "openfootball:fixture:005e8c870c4a6b54dbb9",
+      "evidence_authority": 0.8,
+      "evidence_content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+      "evidence_id": "ev_f3e6ee2e88d0cd06f6accfde",
+      "evidence_sha256": "26298ad34d3e8de56d8baa1c003800f49bdb37d7eb8b34050d1717872d1fab21",
+      "evidence_source_id": "openligadb",
+      "field_name": "kickoff_time_local",
+      "model_id": "gemini-3.5-flash-lite",
+      "prompt_sha256": "29194cc517c3617ac6e743a6e2531c8d0ff279ecbb92f9a4688f8d44697b1e11",
+      "proposed_value": "15:30",
+      "quoted_evidence": "{\"matchID\":83394,\"matchDateTime\":\"2027-03-20T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-03-20T14:30:00Z\",\"group\":{\"groupName\":\"27. Spieltag\",\"groupOrderID\":27,\"groupID\":50659},\"team1\":{\"teamId\":112,\"teamName\":\"SC Freiburg\",\"shortName\":\"Freiburg\",\"teamIconUrl\":\"https://i.imgur.com/r3mvi0h.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q106394\"},\"team2\":{\"teamId\":198,\"teamName\":\"SV 07 Elversberg\",\"shortName\":\"Elversberg\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/thumb/3/35/SV_Elversberg_Logo.svg/500px-SV_Elversberg_Logo.svg.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"lastUpdateDateTime\":\"2026-07-03T09:08:57.737\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+      "response_sha256": "c4861762c2fc950d7076f1e6ef623f7435eb016f7107a11b8a9637911cc27dab",
+      "retrieved_at_utc": "2026-12-16T14:27:58Z",
+      "source_url": "https://api.openligadb.de/getmatchdata/bl1/2026/",
+      "timezone_source": "OpenLigaDB",
+      "validator_outcome": "ACCEPT",
+      "validator_reason": ""
+    }
+  ],
+  "worker_version": "completion-worker-v1"
+}

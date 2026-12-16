@@ -1,0 +1,30 @@
+{
+  "candidate_count": 1,
+  "candidates": [
+    {
+      "candidate_id": "d8c5e44ab90db5f0c2e873b63ec8675ed292b9e1b4168541a1ad0e7039e986de",
+      "confidence": "1.0",
+      "created_at_utc": "2026-12-16T14:28:01Z",
+      "current_state": "MISSING",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity_key": "openfootball:fixture:005e8c870c4a6b54dbb9",
+      "evidence_sha256": "26298ad34d3e8de56d8baa1c003800f49bdb37d7eb8b34050d1717872d1fab21",
+      "field_name": "kickoff_time_local",
+      "model_id": "gemini-3.5-flash-lite",
+      "prompt_sha256": "29194cc517c3617ac6e743a6e2531c8d0ff279ecbb92f9a4688f8d44697b1e11",
+      "proposed_value": "15:30",
+      "quoted_evidence": "{\"matchID\":83394,\"matchDateTime\":\"2027-03-20T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-03-20T14:30:00Z\",\"group\":{\"groupName\":\"27. Spieltag\",\"groupOrderID\":27,\"groupID\":50659},\"team1\":{\"teamId\":112,\"teamName\":\"SC Freiburg\",\"shortName\":\"Freiburg\",\"teamIconUrl\":\"https://i.imgur.com/r3mvi0h.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q106394\"},\"team2\":{\"teamId\":198,\"teamName\":\"SV 07 Elversberg\",\"shortName\":\"Elversberg\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/thumb/3/35/SV_Elversberg_Logo.svg/500px-SV_Elversberg_Logo.svg.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"lastUpdateDateTime\":\"2026-07-03T09:08:57.737\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+      "record_hash": "2f6574da0dfe9074d710d44e22ea5db9f48e5f9b76050ada980ab837f27e09ba",
+      "response_sha256": "c4861762c2fc950d7076f1e6ef623f7435eb016f7107a11b8a9637911cc27dab",
+      "retrieved_at_utc": "2026-12-16T14:27:58Z",
+      "reviewer_status": "PENDING",
+      "source_url": "https://api.openligadb.de/getmatchdata/bl1/2026/",
+      "timezone_source": "OpenLigaDB",
+      "validator_outcome": "ACCEPT",
+      "validator_reason": ""
+    }
+  ],
+  "candidates_sha256": "91d1ba7bc608a10c1ad09a82d015bc9ed285e9a2cbfdd7c8a3ccdfe779c08724",
+  "candidates_version": "completion-candidates-v1"
+}
