@@ -10,10 +10,12 @@ paid fallback is ever added by this module.
 from __future__ import annotations
 
 import json
+import os
 from typing import Any, Callable, Iterable, Mapping
 
 from openfooty_agents.providers.gemini_model_router import (
     GitHubQuotaLedger,
+    QuotaLedger,
     generate_gemini_with_model_fallback,
 )
 from openfooty_agents.providers.http_adapters import (
@@ -21,6 +23,7 @@ from openfooty_agents.providers.http_adapters import (
     generate,
     load_provider_config,
 )
+from openfooty_agents.providers.provider_quota import quota_ledger_from_environment
 from openfooty_agents.providers.routing import FailureKind
 
 COMPLETION_TASK = "completion_investigation"
@@ -114,6 +117,15 @@ def _validate_model_overrides(
             raise ValueError("cloudflare must use a Workers AI @cf/ model")
 
 
+def _default_quota_ledger():
+    store = os.environ.get("GEMINI_QUOTA_LEDGER_STORE", "file").strip().lower()
+    if store == "github" and os.environ.get("GITHUB_TOKEN", "").strip():
+        return GitHubQuotaLedger()
+    return QuotaLedger(
+        os.environ.get("GEMINI_QUOTA_LEDGER_PATH", "completion-run/gemini-quota-ledger.json")
+    )
+
+
 def build_evidence_investigator(
     *,
     ledger=None,
@@ -122,6 +134,7 @@ def build_evidence_investigator(
     preferred_model: str | None = None,
     providers: Iterable[str] = FREE_INVESTIGATOR_ORDER,
     model_overrides: Mapping[str, str] | None = None,
+    provider_quota=None,
 ) -> Callable[[str], Any]:
     """Return an evidence-first investigator using only explicit free routes."""
     ordered = tuple(
@@ -131,11 +144,27 @@ def build_evidence_investigator(
     if not ordered:
         raise ValueError("At least one free investigator provider is required")
     _validate_model_overrides(ordered, model_overrides)
-    quota_ledger = ledger if ledger is not None else GitHubQuotaLedger()
+    quota_ledger = ledger if ledger is not None else _default_quota_ledger()
+    provider_quota = (
+        provider_quota
+        if provider_quota is not None
+        else quota_ledger_from_environment()
+    )
 
     def investigate(prompt: str):
         last_error: ProviderError | None = None
         for provider in ordered:
+            if provider_quota is not None:
+                status = provider_quota.status(provider)
+                if not status["available"]:
+                    last_error = ProviderError(
+                        provider,
+                        FailureKind.QUOTA_EXHAUSTED
+                        if status["quota_exhausted"] else FailureKind.COOLDOWN,
+                        retry_after_seconds=status["retry_after_seconds"] or None,
+                        daily_quota_exhausted=status["quota_exhausted"],
+                    )
+                    continue
             try:
                 if provider == "gemini":
                     response = generate_gemini_with_model_fallback(
@@ -166,9 +195,19 @@ def build_evidence_investigator(
                     )
             except ProviderError as exc:
                 last_error = exc
+                if provider_quota is not None:
+                    provider_quota.record_failure(
+                        provider,
+                        outcome=exc.kind.value,
+                        retry_after_seconds=exc.retry_after_seconds,
+                    )
                 continue
             if _json_object(getattr(response, "text", "")):
+                if provider_quota is not None:
+                    provider_quota.record_success(provider)
                 return response
+            if provider_quota is not None:
+                provider_quota.record_failure(provider, outcome="invalid_output")
             last_error = ProviderError(provider, FailureKind.INVALID_OUTPUT)
         if last_error is not None:
             raise last_error
@@ -188,7 +227,7 @@ def build_grounded_investigator(
 
     The scheduled completion workflow must use build_evidence_investigator.
     """
-    quota_ledger = ledger if ledger is not None else GitHubQuotaLedger()
+    quota_ledger = ledger if ledger is not None else _default_quota_ledger()
 
     def investigate(prompt: str):
         return generate_gemini_with_model_fallback(
