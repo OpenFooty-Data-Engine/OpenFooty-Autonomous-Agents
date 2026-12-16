@@ -65,6 +65,16 @@ class GateTests(unittest.TestCase):
         self.assertIn("not in NVIDIA_FREE_MODELS", result.detail)
         self.assertFalse(post.called)
 
+    def test_a_truncated_reply_is_unknown(self):
+        from http.client import IncompleteRead
+
+        def post(url, payload, headers, timeout):
+            raise IncompleteRead(b"partial")
+
+        result = assess("merge this", values=ATTESTED, post=post)
+        self.assertEqual(result.verdict, "unknown")
+        self.assertIn("truncated", result.detail)
+
     def test_a_body_that_cannot_be_decoded_is_unknown(self):
         def post(url, payload, headers, timeout):
             raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")

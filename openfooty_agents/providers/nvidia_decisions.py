@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import json
 import os
 import time
+from http.client import HTTPException
 from typing import Callable, Mapping
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -190,6 +191,11 @@ def assess(
             _LAST_TIMEOUT = time.time()
         return RiskAssessment(
             "unknown", detail=f"endpoint unreachable: {type(error).__name__}")
+    except HTTPException as error:
+        # A truncated body or a malformed status line is not an OSError, so it
+        # needs its own clause to keep the promise that every fault is unknown.
+        return RiskAssessment(
+            "unknown", detail=f"endpoint reply truncated: {type(error).__name__}")
     except (UnicodeDecodeError, ValueError) as error:
         # A body that cannot be decoded never reaches the parser below, so it is
         # caught here rather than escaping as a crash.
