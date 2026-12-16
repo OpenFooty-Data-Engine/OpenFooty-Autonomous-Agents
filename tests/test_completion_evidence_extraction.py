@@ -102,6 +102,22 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         item = _item("kickoff_time_local", quote, state="CONFLICTING")
         self.assertIsNone(extract_supplied_value(item))
 
+    def test_extracts_and_validates_an_iana_timezone(self):
+        quote = json.dumps({
+            "timeZoneID": "Europe/Berlin",
+            "matchDateTimeUTC": "2026-12-19T14:30:00Z",
+        })
+        item = _item("kickoff_timezone", quote)
+        envelope = extract_supplied_value(item)
+        self.assertEqual(envelope["proposed_value"], "Europe/Berlin")
+        result = run_completion_worker(
+            [item], lambda prompt: (_ for _ in ()).throw(AssertionError("model called")),
+            require_supplied_evidence=True,
+        )
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+        self.assertEqual(candidate["proposed_value"], "Europe/Berlin")
+
     def test_top_level_venue_is_used_when_the_container_has_no_venue(self):
         quote = json.dumps({
             "location": {"city": "Dortmund"},

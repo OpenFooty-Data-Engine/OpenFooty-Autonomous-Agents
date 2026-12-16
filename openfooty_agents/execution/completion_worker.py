@@ -31,7 +31,7 @@ from openfooty_agents.providers.investigation_budget import (
 WORKER_VERSION = "completion-worker-v1"
 
 _OFFSET = re.compile(
-    r"(?:UTC|GMT)\s*[+-]\s*\d{1,2}(?::?\d{2})?|[+-]\d{1,2}:?\d{2}\b",
+    r"(?:UTC|GMT)\s*[+-]\s*\d{1,2}(?::?\d{2})?|[+-]\d{1,2}:?\d{2}\b|(?<=\d)Z\b",
     re.IGNORECASE,
 )
 _DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
