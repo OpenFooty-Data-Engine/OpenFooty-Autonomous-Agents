@@ -13,6 +13,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Mapping
 
+from openfooty_agents.coordinator.ledger import LedgerConflictError
 from openfooty_agents.providers.cooldowns import FileCooldownStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -80,9 +81,8 @@ class _LedgerQuotaStore:
             try:
                 self.store.save_json_document(document, blob_sha)
                 return
-            except Exception as exc:  # noqa: BLE001 - bounded CAS recovery
-                if type(exc).__name__ != "LedgerConflictError" and "HTTP 422" not in str(exc):
-                    raise
+            except LedgerConflictError:
+                continue
         raise RuntimeError("provider quota ledger remained contended")
 
 

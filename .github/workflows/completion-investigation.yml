@@ -187,7 +187,7 @@ jobs:
           OPENFOOTY_PROVIDER_QUOTA_STORE: github
           OPENFOOTY_PROVIDER_QUOTA_PATH: state/provider-quota-ledger.json
           OPENFOOTY_PROVIDER_DAILY_LIMITS: ${{ vars.OPENFOOTY_PROVIDER_DAILY_LIMITS }}
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python - <<'PY'
           import json, os
