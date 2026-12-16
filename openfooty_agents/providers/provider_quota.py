@@ -1,0 +1,231 @@
+"""Provider-level request budget and cooldown ledger.
+
+Model cooldowns answer "which model failed"; this ledger answers "how much of
+each provider's daily allowance has this project already used". The two are
+separate because one provider can expose several free models with one quota.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Mapping
+
+from openfooty_agents.providers.cooldowns import FileCooldownStore
+
+DEFAULT_PATH = "state/provider-quota.json"
+DOCUMENT_VERSION = 1
+DEFAULT_DAILY_LIMITS = {
+    "gemini": 50,
+    "cloudflare": 50,
+    "kilo": 50,
+    "openrouter": 50,
+}
+
+
+def _utc(value: datetime | None = None) -> datetime:
+    current = value or datetime.now(timezone.utc)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("provider quota timestamps must be timezone-aware")
+    return current.astimezone(timezone.utc)
+
+
+def _iso(value: datetime) -> str:
+    return _utc(value).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _limits_from_environment(environ: Mapping[str, str]) -> dict[str, int]:
+    raw = environ.get("OPENFOOTY_PROVIDER_DAILY_LIMITS", "").strip()
+    limits = dict(DEFAULT_DAILY_LIMITS)
+    if not raw:
+        return limits
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict):
+        raise ValueError("OPENFOOTY_PROVIDER_DAILY_LIMITS must be a JSON object")
+    for provider, value in parsed.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError("provider daily limits must be non-negative integers")
+        limits[str(provider).strip().lower()] = value
+    return limits
+
+
+class _LedgerQuotaStore:
+    def __init__(self, store):
+        self.store = store
+
+    def load(self) -> dict:
+        document, _ = self.store.load_json_document()
+        if not document:
+            return {}
+        if document.get("version") != DOCUMENT_VERSION:
+            raise ValueError("unsupported provider quota document schema")
+        providers = document.get("providers", {})
+        return providers if isinstance(providers, dict) else {}
+
+    def save(self, data: dict) -> None:
+        for _ in range(3):
+            document, blob_sha = self.store.load_json_document()
+            existing = document.get("providers", {}) if document else {}
+            if not isinstance(existing, dict):
+                existing = {}
+            merged = dict(existing)
+            merged.update(data)
+            try:
+                self.store.save_json_document(
+                    {
+                        "version": DOCUMENT_VERSION,
+                        "providers": merged,
+                        "updated_at": int(time.time()),
+                    },
+                    blob_sha,
+                )
+                return
+            except Exception as exc:  # noqa: BLE001 - bounded CAS recovery
+                if type(exc).__name__ != "LedgerConflictError" and "HTTP 422" not in str(exc):
+                    raise
+        raise RuntimeError("provider quota ledger remained contended")
+
+
+def default_quota_store(environ: Mapping[str, str] | None = None):
+    values = os.environ if environ is None else environ
+    path = values.get("OPENFOOTY_PROVIDER_QUOTA_PATH", "").strip() or DEFAULT_PATH
+    if values.get("OPENFOOTY_PROVIDER_QUOTA_STORE", "").strip().casefold() not in {"github", "ledger"}:
+        return FileCooldownStore(path)
+    token = values.get("GITHUB_TOKEN", "").strip()
+    if not token:
+        return FileCooldownStore(path)
+    from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
+
+    return _LedgerQuotaStore(
+        GitHubContentsLedgerStore(token=token, path=path),
+    )
+
+
+def quota_ledger_from_environment(environ: Mapping[str, str] | None = None):
+    """Return a ledger only when the owner explicitly enabled provider quotas."""
+    values = os.environ if environ is None else environ
+    if values.get("OPENFOOTY_PROVIDER_QUOTA_ENABLED", "").strip().lower() != "true":
+        return None
+    return ProviderQuotaLedger.from_environment(values)
+
+
+class ProviderQuotaLedger:
+    """Track one provider's daily request count and cooldown state."""
+
+    def __init__(
+        self,
+        store=None,
+        *,
+        limits: Mapping[str, int] | None = None,
+        now=None,
+    ):
+        self.store = store if store is not None else default_quota_store()
+        self.limits = dict(limits if limits is not None else DEFAULT_DAILY_LIMITS)
+        self._now = now or (lambda: datetime.now(timezone.utc))
+
+    @classmethod
+    def from_environment(cls, environ: Mapping[str, str] | None = None):
+        values = os.environ if environ is None else environ
+        return cls(
+            default_quota_store(values),
+            limits=_limits_from_environment(values),
+        )
+
+    def _load(self) -> dict:
+        try:
+            data = self.store.load()
+        except Exception:  # noqa: BLE001 - quota state is best effort
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _save(self, data: dict) -> None:
+        try:
+            self.store.save(data)
+        except Exception:  # noqa: BLE001 - a broken ledger must not block work
+            pass
+
+    def status(self, provider: str, now: datetime | None = None) -> dict:
+        current = _utc(now or self._now())
+        name = str(provider or "").strip().lower()
+        record = self._load().get(name)
+        record = dict(record) if isinstance(record, dict) else {}
+        cooldown_raw = record.get("cooldown_until_utc")
+        cooldown_until = None
+        if isinstance(cooldown_raw, str):
+            try:
+                parsed = datetime.fromisoformat(cooldown_raw)
+            except ValueError:
+                parsed = None
+            if parsed is not None and parsed.tzinfo is not None and parsed > current:
+                cooldown_until = parsed
+        day = current.date().isoformat()
+        requests_today = int(record.get("requests_today") or 0) if record.get("day") == day else 0
+        limit = int(self.limits.get(name, 0) or 0)
+        quota_exhausted = limit > 0 and requests_today >= limit
+        available = cooldown_until is None and not quota_exhausted
+        retry_after = 0.0
+        if cooldown_until is not None:
+            retry_after = max(0.0, (cooldown_until - current).total_seconds())
+        return {
+            "provider": name,
+            "available": available,
+            "requests_today": requests_today,
+            "daily_limit": limit,
+            "quota_exhausted": quota_exhausted,
+            "cooldown_until_utc": _iso(cooldown_until) if cooldown_until else None,
+            "retry_after_seconds": retry_after,
+            "entitlement_state": str(record.get("entitlement_state") or "OWNER_VERIFIED_FREE"),
+        }
+
+    def record_success(self, provider: str, *, now: datetime | None = None) -> dict:
+        return self._record(provider, outcome="success", now=now)
+
+    def record_failure(
+        self,
+        provider: str,
+        *,
+        outcome: str,
+        retry_after_seconds: float | None = None,
+        now: datetime | None = None,
+    ) -> dict:
+        return self._record(
+            provider,
+            outcome=outcome,
+            retry_after_seconds=retry_after_seconds,
+            now=now,
+        )
+
+    def _record(
+        self,
+        provider: str,
+        *,
+        outcome: str,
+        retry_after_seconds: float | None = None,
+        now: datetime | None = None,
+    ) -> dict:
+        current = _utc(now or self._now())
+        name = str(provider or "").strip().lower()
+        data = self._load()
+        record = dict(data.get(name) or {}) if isinstance(data.get(name), dict) else {}
+        day = current.date().isoformat()
+        if record.get("day") != day:
+            record["requests_today"] = 0
+            record["day"] = day
+        record["requests_today"] = int(record.get("requests_today") or 0) + 1
+        record["last_outcome"] = str(outcome)
+        record["last_updated_utc"] = _iso(current)
+        record["entitlement_state"] = "OWNER_VERIFIED_FREE"
+        if retry_after_seconds is not None:
+            seconds = min(24 * 3600, max(1.0, float(retry_after_seconds)))
+            record["cooldown_until_utc"] = _iso(current + timedelta(seconds=seconds))
+        data[name] = record
+        self._save(data)
+        return self.status(name, now=current)
+
+    def snapshot(self) -> dict:
+        return {
+            provider: self.status(provider)
+            for provider in sorted(set(self.limits) | set(self._load()))
+        }
