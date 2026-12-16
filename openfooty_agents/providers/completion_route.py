@@ -1,17 +1,51 @@
-"""Scheduled completion-investigation route: Gemini generateContent + grounding."""
+"""Provider-independent completion investigation route.
+
+The engine discovers and verifies evidence first. This route only asks a free
+model to interpret that evidence. Gemini is the primary investigator but is
+called through ordinary generateContent, without Google Search grounding.
+Cloudflare, Kilo and OpenRouter are explicit free fallbacks; no paid provider or
+paid fallback is ever added by this module.
+"""
 
 from __future__ import annotations
 
-from typing import Any, Callable
+import json
+from typing import Any, Callable, Iterable, Mapping
 
 from openfooty_agents.providers.gemini_model_router import (
     GitHubQuotaLedger,
     generate_gemini_with_model_fallback,
 )
+from openfooty_agents.providers.http_adapters import (
+    ProviderError,
+    generate,
+    load_provider_config,
+)
+from openfooty_agents.providers.routing import FailureKind
 
 COMPLETION_TASK = "completion_investigation"
 
-# Gemini responseSchema uses uppercase primitive type names.
+# Evidence-first response. The model selects one supplied evidence_id and a
+# value. It is never allowed to return its own source URL or quote.
+EVIDENCE_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "proposed_value": {"type": "STRING"},
+        "evidence_id": {"type": "STRING"},
+        "confidence": {"type": "NUMBER"},
+        "adjudication": {
+            "type": "OBJECT",
+            "properties": {
+                "evidence_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
+                "reason": {"type": "STRING"},
+            },
+        },
+    },
+    "required": ["proposed_value", "evidence_id", "confidence"],
+}
+
+# Backwards-compatible schema for callers that still use the legacy
+# model-cited path. The scheduled workflow uses EVIDENCE_RESPONSE_SCHEMA.
 COMPLETION_RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "OBJECT",
     "properties": {
@@ -34,6 +68,91 @@ COMPLETION_RESPONSE_SCHEMA: dict[str, Any] = {
     ],
 }
 
+FREE_INVESTIGATOR_ORDER = ("gemini", "cloudflare", "kilo", "openrouter")
+
+
+def _json_object(text: str) -> bool:
+    value = str(text or "").strip()
+    if value.startswith("```"):
+        lines = value.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        value = "\n".join(lines).strip()
+    try:
+        return isinstance(json.loads(value), dict)
+    except json.JSONDecodeError:
+        start, end = value.find("{"), value.rfind("}")
+        if start < 0 or end <= start:
+            return False
+        try:
+            return isinstance(json.loads(value[start:end + 1]), dict)
+        except json.JSONDecodeError:
+            return False
+
+
+def build_evidence_investigator(
+    *,
+    ledger=None,
+    timeout_seconds: int = 45,
+    max_tokens: int = 1024,
+    preferred_model: str | None = None,
+    providers: Iterable[str] = FREE_INVESTIGATOR_ORDER,
+    model_overrides: Mapping[str, str] | None = None,
+) -> Callable[[str], Any]:
+    """Return an evidence-first investigator using only explicit free routes."""
+    quota_ledger = ledger if ledger is not None else GitHubQuotaLedger()
+    ordered = tuple(
+        provider.strip().lower() for provider in providers
+        if provider.strip().lower() in FREE_INVESTIGATOR_ORDER
+    )
+    if not ordered:
+        raise ValueError("At least one free investigator provider is required")
+
+    def investigate(prompt: str):
+        last_error: ProviderError | None = None
+        for provider in ordered:
+            try:
+                if provider == "gemini":
+                    response = generate_gemini_with_model_fallback(
+                        COMPLETION_TASK,
+                        prompt,
+                        ledger=quota_ledger,
+                        timeout_seconds=timeout_seconds,
+                        max_tokens=max_tokens,
+                        response_mime_type="application/json",
+                        response_schema=EVIDENCE_RESPONSE_SCHEMA,
+                        preferred_model=preferred_model,
+                        grounding=False,
+                    )
+                else:
+                    config = load_provider_config(provider)
+                    pinned = (model_overrides or {}).get(provider)
+                    if pinned:
+                        from dataclasses import replace
+                        config = replace(config, model=pinned)
+                    response = generate(
+                        provider,
+                        prompt,
+                        config=config,
+                        timeout_seconds=timeout_seconds,
+                        max_tokens=max_tokens,
+                        response_mime_type="application/json",
+                        response_schema=EVIDENCE_RESPONSE_SCHEMA,
+                    )
+            except ProviderError as exc:
+                last_error = exc
+                continue
+            if _json_object(getattr(response, "text", "")):
+                return response
+            last_error = ProviderError(provider, FailureKind.INVALID_OUTPUT)
+        if last_error is not None:
+            raise last_error
+        raise ProviderError("investigation", FailureKind.CONFIGURATION)
+
+    return investigate
+
 
 def build_grounded_investigator(
     *,
@@ -42,7 +161,10 @@ def build_grounded_investigator(
     max_tokens: int = 1024,
     preferred_model: str | None = None,
 ) -> Callable[[str], Any]:
-    """Return a callable that runs the scheduled grounding route for one prompt."""
+    """Legacy grounding route retained for compatibility only.
+
+    The scheduled completion workflow must use build_evidence_investigator.
+    """
     quota_ledger = ledger if ledger is not None else GitHubQuotaLedger()
 
     def investigate(prompt: str):

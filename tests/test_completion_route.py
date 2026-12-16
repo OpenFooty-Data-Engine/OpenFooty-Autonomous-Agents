@@ -13,6 +13,7 @@ from openfooty_agents.providers.http_adapters import (
     generate,
     generate_with_fallback,
 )
+from openfooty_agents.providers.routing import FailureKind
 
 
 class CompletionRouteTests(unittest.TestCase):
@@ -83,3 +84,81 @@ class CompletionRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EvidenceRouteTests(unittest.TestCase):
+    def test_primary_route_is_ungrounded_and_uses_the_evidence_schema(self):
+        from openfooty_agents.providers.completion_route import (
+            EVIDENCE_RESPONSE_SCHEMA,
+            build_evidence_investigator,
+        )
+        from openfooty_agents.providers.http_adapters import ModelResponse
+
+        response = ModelResponse(
+            "gemini", "gemini-3.5-flash-lite",
+            '{"proposed_value": "Emirates Stadium", "evidence_id": "ev_1", "confidence": 0.9}',
+        )
+        with patch(
+            "openfooty_agents.providers.completion_route.generate_gemini_with_model_fallback",
+            return_value=response,
+        ) as call:
+            investigate = build_evidence_investigator(
+                ledger=object(), providers=("gemini",),
+            )
+            self.assertIs(investigate("prompt"), response)
+        self.assertFalse(call.call_args.kwargs["grounding"])
+        self.assertEqual(call.call_args.kwargs["response_schema"], EVIDENCE_RESPONSE_SCHEMA)
+
+    def test_cloudflare_is_used_when_gemini_fails(self):
+        from openfooty_agents.providers.completion_route import build_evidence_investigator
+        from openfooty_agents.providers.http_adapters import ModelResponse
+
+        fallback = ModelResponse(
+            "cloudflare", "@cf/model",
+            '{"proposed_value": "Emirates Stadium", "evidence_id": "ev_1", "confidence": 0.8}',
+        )
+        with patch(
+            "openfooty_agents.providers.completion_route.generate_gemini_with_model_fallback",
+            side_effect=ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED),
+        ), patch(
+            "openfooty_agents.providers.completion_route.load_provider_config",
+            return_value=ProviderConfig(
+                "cloudflare", "secret", "@cf/model", account_id="account",
+                zero_cost_confirmed=True,
+            ),
+        ), patch(
+            "openfooty_agents.providers.completion_route.generate",
+            return_value=fallback,
+        ) as generate_call:
+            investigate = build_evidence_investigator(
+                ledger=object(), providers=("gemini", "cloudflare"),
+            )
+            self.assertIs(investigate("prompt"), fallback)
+        self.assertEqual(generate_call.call_args.args[0], "cloudflare")
+
+    def test_malformed_primary_output_falls_through_to_the_next_free_model(self):
+        from openfooty_agents.providers.completion_route import build_evidence_investigator
+        from openfooty_agents.providers.http_adapters import ModelResponse
+
+        malformed = ModelResponse("gemini", "gemini-3.5-flash-lite", "not json")
+        fallback = ModelResponse(
+            "cloudflare", "@cf/model",
+            '{"proposed_value": "Emirates Stadium", "evidence_id": "ev_1", "confidence": 0.8}',
+        )
+        with patch(
+            "openfooty_agents.providers.completion_route.generate_gemini_with_model_fallback",
+            return_value=malformed,
+        ), patch(
+            "openfooty_agents.providers.completion_route.load_provider_config",
+            return_value=ProviderConfig(
+                "cloudflare", "secret", "@cf/model", account_id="account",
+                zero_cost_confirmed=True,
+            ),
+        ), patch(
+            "openfooty_agents.providers.completion_route.generate",
+            return_value=fallback,
+        ):
+            investigate = build_evidence_investigator(
+                ledger=object(), providers=("gemini", "cloudflare"),
+            )
+            self.assertIs(investigate("prompt"), fallback)

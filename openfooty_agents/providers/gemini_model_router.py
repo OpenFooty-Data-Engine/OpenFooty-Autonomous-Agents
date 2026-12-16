@@ -65,13 +65,13 @@ TASK_MODEL_ORDER: dict[str, tuple[str, ...]] = {
         "gemma-4-26b-a4b-it", "gemma-4-31b-it",
         "gemini-3.6-flash", "gemini-3.8-flash",
     ),
-    # Scheduled data-completion investigation uses Gemini Google Search
-    # grounding plus a strict JSON schema. Gemma is excluded because grounding
-    # is a Gemini generateContent tool; Live models are never eligible here.
+    # Scheduled data-completion investigation is evidence-first. Gemini is
+    # called through ordinary generateContent without Google Search grounding.
+    # The low-latency flash-lite models are tried before larger models so a
+    # bounded completion run does not stall on one slow model.
     "completion_investigation": (
-        "gemini-3.8-flash", "gemini-3.6-flash",
         "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
-        "gemini-2.5-flash-lite",
+        "gemini-3.8-flash", "gemini-3.6-flash",
     ),
     "live_audio": ("gemini-4-live", "gemini-3.8-live-extended-thinking", "gemini-3.8-live"),
 }
