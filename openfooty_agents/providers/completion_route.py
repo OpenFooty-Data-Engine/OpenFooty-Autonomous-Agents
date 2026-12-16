@@ -92,6 +92,28 @@ def _json_object(text: str) -> bool:
             return False
 
 
+def _validate_model_overrides(
+    ordered: tuple[str, ...],
+    model_overrides: Mapping[str, str] | None,
+) -> None:
+    for provider, raw_model in (model_overrides or {}).items():
+        name = provider.strip().lower()
+        model = str(raw_model).strip()
+        if name not in ordered:
+            raise ValueError(f"{name} is not an enabled free investigator provider")
+        if not model:
+            raise ValueError(f"{name} has an empty pinned model")
+        lowered = model.lower()
+        if "live" in lowered or "paid" in lowered:
+            raise ValueError(f"{name} cannot use a live or paid model: {model}")
+        if name == "kilo" and model != "recursive/flint-v1.1:free":
+            raise ValueError("kilo must use its anonymous free model")
+        if name == "openrouter" and not lowered.endswith(":free"):
+            raise ValueError("openrouter must use a :free model")
+        if name == "cloudflare" and not model.startswith("@cf/"):
+            raise ValueError("cloudflare must use a Workers AI @cf/ model")
+
+
 def build_evidence_investigator(
     *,
     ledger=None,
@@ -109,6 +131,7 @@ def build_evidence_investigator(
     )
     if not ordered:
         raise ValueError("At least one free investigator provider is required")
+    _validate_model_overrides(ordered, model_overrides)
 
     def investigate(prompt: str):
         last_error: ProviderError | None = None

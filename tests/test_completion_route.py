@@ -162,3 +162,41 @@ class EvidenceRouteTests(unittest.TestCase):
                 ledger=object(), providers=("gemini", "cloudflare"),
             )
             self.assertIs(investigate("prompt"), fallback)
+
+
+class FreeOverrideValidationTests(unittest.TestCase):
+    def test_rejects_an_override_for_a_disabled_provider(self):
+        from openfooty_agents.providers.completion_route import build_evidence_investigator
+
+        with self.assertRaises(ValueError):
+            build_evidence_investigator(
+                providers=("cloudflare",),
+                model_overrides={"gemini": "gemini-3.5-flash-lite"},
+            )
+
+    def test_rejects_a_paid_or_live_override(self):
+        from openfooty_agents.providers.completion_route import build_evidence_investigator
+
+        for model in ("paid-model", "gemini-4-live"):
+            with self.assertRaises(ValueError):
+                build_evidence_investigator(
+                    providers=("cloudflare",),
+                    model_overrides={"cloudflare": model},
+                )
+
+    def test_rejects_a_non_free_openrouter_model(self):
+        from openfooty_agents.providers.completion_route import build_evidence_investigator
+
+        with self.assertRaises(ValueError):
+            build_evidence_investigator(
+                providers=("openrouter",),
+                model_overrides={"openrouter": "openai/gpt-4o"},
+            )
+
+    def test_accepts_a_free_cloudflare_override(self):
+        from openfooty_agents.providers.completion_route import build_evidence_investigator
+
+        build_evidence_investigator(
+            providers=("cloudflare",),
+            model_overrides={"cloudflare": "@cf/meta/llama-3.1-8b-instruct"},
+        )

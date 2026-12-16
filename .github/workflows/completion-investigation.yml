@@ -165,7 +165,11 @@ jobs:
             --max-items "$COMPLETION_MAX_ITEMS" \
             --output completion-run \
             --evidence-dir completion-run/evidence
-          EVIDENCE_QUEUE="$(ls -t completion-run/completion_queue_evidence_*.json | head -1)"
+          EVIDENCE_QUEUE="$(ls -t completion-run/completion_queue_evidence_*.json 2>/dev/null | head -1)"
+          if [ -z "$EVIDENCE_QUEUE" ]; then
+            echo "No evidence queue was produced" >&2
+            exit 1
+          fi
           echo "path=$EVIDENCE_QUEUE" >> "$GITHUB_OUTPUT"
           echo "Evidence queue: $EVIDENCE_QUEUE"
 
