@@ -1,7 +1,10 @@
 import json
 import unittest
 
-from openfooty_agents.execution.completion_worker import run_completion_worker
+from openfooty_agents.execution.completion_worker import (
+    run_completion_worker,
+    validate_candidate,
+)
 from openfooty_agents.execution.evidence_extraction import (
     DETERMINISTIC_MODEL_ID,
     extract_supplied_value,
@@ -73,6 +76,18 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         self.assertEqual(candidate["evidence_id"], "ev1")
         self.assertEqual(candidate["source_url"], "https://api.openligadb.de/getmatchdata/bl1/2026")
         self.assertEqual(candidate["confidence"], 0.99)
+
+    def test_validate_candidate_accepts_supplied_evidence(self):
+        quote = json.dumps({"matchDateTime": "2026-12-19T15:30:00"})
+        item = _item("kickoff_time_local", quote)
+        envelope = extract_supplied_value(item)
+        candidate = validate_candidate(
+            item, envelope, model_id=DETERMINISTIC_MODEL_ID,
+            prompt_sha256="a" * 64, response_sha256="b" * 64,
+            evidence=item["evidence"],
+        )
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+        self.assertEqual(candidate["evidence_id"], "ev1")
 
     def test_extracts_venue_from_nested_location(self):
         quote = json.dumps({

@@ -50,22 +50,19 @@ def _string(value: Any) -> str:
 
 
 def _value_for(field_name: str, payload: Mapping[str, Any]) -> tuple[str, str]:
-    aliases = _FIELD_ALIASES[field_name]
-    for alias in aliases:
-        value = _string(payload.get(alias))
-        if value:
-            if field_name == "kickoff_time_local":
-                value = _time_part(value)
-            return alias, value
     container_key, nested_aliases = _NESTED_ALIASES.get(field_name, ("", ()))
     container = payload.get(container_key) if container_key else None
     if isinstance(container, Mapping):
         for alias in nested_aliases:
             value = _string(container.get(alias))
             if value:
-                if field_name == "kickoff_time_local":
-                    value = _time_part(value)
                 return alias, value
+    for alias in _FIELD_ALIASES[field_name]:
+        value = _string(payload.get(alias))
+        if value:
+            if field_name == "kickoff_time_local":
+                value = _time_part(value)
+            return alias, value
     return "", ""
 
 
