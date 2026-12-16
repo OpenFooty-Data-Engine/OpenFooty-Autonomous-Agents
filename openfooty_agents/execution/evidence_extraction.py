@@ -18,9 +18,7 @@ _FIELD_ALIASES: dict[str, tuple[str, ...]] = {
         "kickoff_time_local", "matchDateTime", "kickoffTime", "kickoff_time", "time",
     ),
     "kickoff_timezone": ("kickoff_timezone", "timeZoneID", "timezone", "time_zone"),
-    "venue": (
-        "venue", "stadium", "locationStadium", "locationCity", "location",
-    ),
+    "venue": ("venue", "stadium", "locationStadium", "locationCity"),
     "round": ("round", "matchday", "groupName", "group"),
 }
 

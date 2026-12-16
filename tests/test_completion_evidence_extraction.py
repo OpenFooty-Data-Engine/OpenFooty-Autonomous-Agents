@@ -68,6 +68,11 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         candidate = result["candidates"][0]
         self.assertEqual(candidate["model_id"], DETERMINISTIC_MODEL_ID)
         self.assertEqual(candidate["proposed_value"], "15:30")
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+        self.assertEqual(candidate["validator_reason"], "")
+        self.assertEqual(candidate["evidence_id"], "ev1")
+        self.assertEqual(candidate["source_url"], "https://api.openligadb.de/getmatchdata/bl1/2026")
+        self.assertEqual(candidate["confidence"], 0.99)
 
     def test_extracts_venue_from_nested_location(self):
         quote = json.dumps({
@@ -81,6 +86,14 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         quote = json.dumps({"matchDateTime": "2026-12-19T15:30:00"})
         item = _item("kickoff_time_local", quote, state="CONFLICTING")
         self.assertIsNone(extract_supplied_value(item))
+
+    def test_nested_stadium_wins_over_a_top_level_location_string(self):
+        quote = json.dumps({
+            "location": "Dortmund",
+            "locationStadium": "Signal Iduna Park",
+        })
+        envelope = extract_supplied_value(_item("venue", quote))
+        self.assertEqual(envelope["proposed_value"], "Signal Iduna Park")
 
     def test_nested_unrelated_key_is_not_used_for_the_field(self):
         quote = json.dumps({"location": {"matchDateTime": "2026-12-19T15:30:00"}})
