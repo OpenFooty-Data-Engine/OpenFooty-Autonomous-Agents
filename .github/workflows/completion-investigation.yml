@@ -197,9 +197,13 @@ jobs:
               run_completion_worker, write_worker_artifacts,
           )
           from openfooty_agents.providers.completion_route import build_evidence_investigator
-          from openfooty_agents.providers.gemini_model_router import GitHubQuotaLedger
           from openfooty_agents.providers.investigation_budget import InvestigationBudget
           from openfooty_agents.providers.provider_quota import quota_ledger_from_environment
+
+          if os.environ.get("GEMINI_ZERO_COST_CONFIRMED", "").strip().lower() != "true":
+              raise SystemExit("GEMINI_ZERO_COST_CONFIRMED must be true before Gemini calls")
+          if not os.environ.get("GEMINI_API_KEY", "").strip():
+              raise SystemExit("GEMINI_API_KEY is required before Gemini calls")
 
           queue = json.loads(Path(os.environ["QUEUE_PATH"]).read_text(encoding="utf-8"))
           limit = int(os.environ.get("COMPLETION_MAX_ITEMS", "20"))
@@ -210,12 +214,10 @@ jobs:
               max_requests=int(os.environ.get("COMPLETION_MAX_REQUESTS", "20")),
               max_tokens=int(os.environ.get("COMPLETION_MAX_TOKENS", "20000")),
           )
-          ledger = GitHubQuotaLedger()
           provider_quota = quota_ledger_from_environment()
           result = run_completion_worker(
               items,
               build_evidence_investigator(
-                  ledger=ledger,
                   provider_quota=provider_quota,
               ),
               budget=budget,

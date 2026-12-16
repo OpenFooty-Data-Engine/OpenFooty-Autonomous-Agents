@@ -67,6 +67,12 @@ class _LedgerQuotaStore:
         return providers if isinstance(providers, dict) else {}
 
     def save(self, data: dict) -> None:
+        """Merge and compare-and-swap the shared quota document.
+
+        The GitHub store rejects a write whose expected blob SHA is stale, so a
+        concurrent run cannot be overwritten. A rejected write reloads and
+        re-merges before retrying.
+        """
         for _ in range(3):
             document, blob_sha = self.store.load_json_document()
             document = dict(document) if isinstance(document, dict) else {}
@@ -131,11 +137,17 @@ class ProviderQuotaLedger:
         self.limits = dict(limits if limits is not None else DEFAULT_DAILY_LIMITS)
         self.configuration_error: str | None = None
         self.last_save_error: str | None = None
-        self._status_cache: dict[str, dict] = {}
+        self._status_cache: dict[tuple[str, str], dict] = {}
         self._now = now or (lambda: datetime.now(timezone.utc))
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str] | None = None):
+        """Build a best-effort ledger from environment configuration.
+
+        Invalid limits fall back to defaults, and an unusable shared store
+        falls back to a local file store. Both failures are reported through
+        ``configuration_error`` rather than aborting the worker.
+        """
         values = os.environ if environ is None else environ
         errors = []
         try:
@@ -174,8 +186,10 @@ class ProviderQuotaLedger:
     def status(self, provider: str, now: datetime | None = None) -> dict:
         current = _utc(now or self._now())
         name = str(provider or "").strip().lower()
-        if now is None and name in self._status_cache:
-            return dict(self._status_cache[name])
+        day = current.date().isoformat()
+        cache_key = (day, name)
+        if now is None and cache_key in self._status_cache:
+            return dict(self._status_cache[cache_key])
         record = self._load().get(name)
         record = dict(record) if isinstance(record, dict) else {}
         cooldown_raw = record.get("cooldown_until_utc")
@@ -187,7 +201,6 @@ class ProviderQuotaLedger:
                 parsed = None
             if parsed is not None and parsed.tzinfo is not None and parsed > current:
                 cooldown_until = parsed
-        day = current.date().isoformat()
         requests_today = int(record.get("requests_today") or 0) if record.get("day") == day else 0
         limit = int(self.limits.get(name, 0) or 0)
         quota_exhausted = limit > 0 and requests_today >= limit
@@ -210,7 +223,7 @@ class ProviderQuotaLedger:
             "entitlement_state": str(record.get("entitlement_state") or "OWNER_VERIFIED_FREE"),
         }
         if now is None:
-            self._status_cache[name] = result
+            self._status_cache[cache_key] = result
         return result
 
     def record_success(self, provider: str, *, now: datetime | None = None) -> dict:
@@ -262,7 +275,7 @@ class ProviderQuotaLedger:
             record["cooldown_until_utc"] = _iso(current + timedelta(seconds=seconds))
         data[name] = record
         self._save(data)
-        self._status_cache.pop(name, None)
+        self._status_cache.clear()
         return self.status(name, now=current)
 
     def snapshot(self) -> dict:
