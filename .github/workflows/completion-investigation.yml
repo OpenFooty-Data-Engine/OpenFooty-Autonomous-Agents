@@ -187,7 +187,8 @@ jobs:
           OPENFOOTY_PROVIDER_QUOTA_STORE: ${{ vars.OPENFOOTY_PROVIDER_QUOTA_STORE || 'file' }}
           OPENFOOTY_PROVIDER_QUOTA_PATH: ${{ vars.OPENFOOTY_PROVIDER_QUOTA_PATH || 'completion-run/provider-quota-ledger.json' }}
           OPENFOOTY_PROVIDER_DAILY_LIMITS: ${{ vars.OPENFOOTY_PROVIDER_DAILY_LIMITS }}
-          GITHUB_TOKEN: ${{ vars.OPENFOOTY_PROVIDER_QUOTA_STORE == 'github' && secrets.GITHUB_TOKEN || '' }}
+          GEMINI_QUOTA_LEDGER_STORE: ${{ vars.GEMINI_QUOTA_LEDGER_STORE || 'file' }}
+          GEMINI_QUOTA_LEDGER_PATH: completion-run/gemini-quota-ledger.json
         run: |
           python - <<'PY'
           import json, os

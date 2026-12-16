@@ -118,7 +118,8 @@ def _validate_model_overrides(
 
 
 def _default_quota_ledger():
-    if os.environ.get("GITHUB_TOKEN", "").strip():
+    store = os.environ.get("GEMINI_QUOTA_LEDGER_STORE", "file").strip().lower()
+    if store == "github" and os.environ.get("GITHUB_TOKEN", "").strip():
         return GitHubQuotaLedger()
     return QuotaLedger(
         os.environ.get("GEMINI_QUOTA_LEDGER_PATH", "completion-run/gemini-quota-ledger.json")

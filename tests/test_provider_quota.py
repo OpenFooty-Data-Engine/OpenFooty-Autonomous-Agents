@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -119,6 +120,19 @@ class ProviderQuotaTests(unittest.TestCase):
 
         self.assertIn("GITHUB_TOKEN", ledger.configuration_error)
         self.assertTrue(Path(ledger.store.path).name.endswith("fallback-provider-quota.json"))
+
+    def test_model_ledger_stays_local_without_explicit_github_opt_in(self):
+        from unittest.mock import patch
+        from openfooty_agents.providers.completion_route import _default_quota_ledger
+        from openfooty_agents.providers.gemini_model_router import QuotaLedger
+
+        with patch.dict(os.environ, {
+            "GITHUB_TOKEN": "unrelated-token",
+            "GEMINI_QUOTA_LEDGER_STORE": "file",
+        }, clear=False):
+            ledger = _default_quota_ledger()
+
+        self.assertIsInstance(ledger, QuotaLedger)
 
     def test_github_store_with_a_token_is_the_enabled_production_path(self):
         from openfooty_agents.providers.provider_quota import _LedgerQuotaStore
