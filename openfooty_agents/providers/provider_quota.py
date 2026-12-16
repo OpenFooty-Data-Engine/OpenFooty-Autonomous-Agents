@@ -91,7 +91,10 @@ class _LedgerQuotaStore:
 def default_quota_store(environ: Mapping[str, str] | None = None):
     values = os.environ if environ is None else environ
     path = values.get("OPENFOOTY_PROVIDER_QUOTA_PATH", "").strip() or DEFAULT_PATH
-    if values.get("OPENFOOTY_PROVIDER_QUOTA_STORE", "").strip().casefold() not in {"github", "ledger"}:
+    mode = values.get("OPENFOOTY_PROVIDER_QUOTA_STORE", "").strip().casefold()
+    if mode not in {"", "file", "github", "ledger"}:
+        raise ValueError(f"Unsupported provider quota store: {mode}")
+    if mode not in {"github", "ledger"}:
         return FileCooldownStore(path)
     token = values.get("GITHUB_TOKEN", "").strip()
     if not token:
@@ -123,15 +126,21 @@ class ProviderQuotaLedger:
     ):
         self.store = store if store is not None else default_quota_store()
         self.limits = dict(limits if limits is not None else DEFAULT_DAILY_LIMITS)
+        self.configuration_error: str | None = None
         self._now = now or (lambda: datetime.now(timezone.utc))
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str] | None = None):
         values = os.environ if environ is None else environ
-        return cls(
-            default_quota_store(values),
-            limits=_limits_from_environment(values),
-        )
+        configuration_error = None
+        try:
+            limits = _limits_from_environment(values)
+        except (ValueError, json.JSONDecodeError) as exc:
+            limits = dict(DEFAULT_DAILY_LIMITS)
+            configuration_error = str(exc)
+        ledger = cls(default_quota_store(values), limits=limits)
+        ledger.configuration_error = configuration_error
+        return ledger
 
     def _load(self) -> dict:
         try:
@@ -172,6 +181,10 @@ class ProviderQuotaLedger:
             "provider": name,
             "available": available,
             "requests_today": requests_today,
+            "successes_today": int(record.get("successes_today") or 0)
+            if record.get("day") == day else 0,
+            "failures_today": int(record.get("failures_today") or 0)
+            if record.get("day") == day else 0,
             "daily_limit": limit,
             "quota_exhausted": quota_exhausted,
             "cooldown_until_utc": _iso(cooldown_until) if cooldown_until else None,
@@ -212,8 +225,14 @@ class ProviderQuotaLedger:
         day = current.date().isoformat()
         if record.get("day") != day:
             record["requests_today"] = 0
+            record["successes_today"] = 0
+            record["failures_today"] = 0
             record["day"] = day
         record["requests_today"] = int(record.get("requests_today") or 0) + 1
+        if outcome == "success":
+            record["successes_today"] = int(record.get("successes_today") or 0) + 1
+        else:
+            record["failures_today"] = int(record.get("failures_today") or 0) + 1
         record["last_outcome"] = str(outcome)
         record["last_updated_utc"] = _iso(current)
         record["entitlement_state"] = "OWNER_VERIFIED_FREE"
@@ -225,7 +244,10 @@ class ProviderQuotaLedger:
         return self.status(name, now=current)
 
     def snapshot(self) -> dict:
-        return {
+        snapshot = {
             provider: self.status(provider)
             for provider in sorted(set(self.limits) | set(self._load()))
         }
+        if self.configuration_error:
+            snapshot["configuration_error"] = self.configuration_error
+        return snapshot

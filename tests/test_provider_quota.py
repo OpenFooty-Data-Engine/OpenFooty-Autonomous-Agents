@@ -87,11 +87,20 @@ class ProviderQuotaTests(unittest.TestCase):
             quota_ledger_from_environment({"OPENFOOTY_PROVIDER_QUOTA_ENABLED": "false"})
         )
 
-    def test_invalid_daily_limit_is_rejected(self):
+    def test_invalid_daily_limit_falls_back_to_defaults(self):
+        ledger = quota_ledger_from_environment({
+            "OPENFOOTY_PROVIDER_QUOTA_ENABLED": "true",
+            "OPENFOOTY_PROVIDER_DAILY_LIMITS": '{"gemini": -1}',
+        })
+
+        self.assertEqual(ledger.limits["gemini"], 50)
+        self.assertIn("non-negative", ledger.configuration_error)
+
+    def test_unknown_store_mode_is_rejected(self):
         with self.assertRaises(ValueError):
             quota_ledger_from_environment({
                 "OPENFOOTY_PROVIDER_QUOTA_ENABLED": "true",
-                "OPENFOOTY_PROVIDER_DAILY_LIMITS": '{"gemini": -1}',
+                "OPENFOOTY_PROVIDER_QUOTA_STORE": "githbu",
             })
 
 
