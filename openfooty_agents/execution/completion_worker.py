@@ -35,6 +35,8 @@ _OFFSET = re.compile(
     re.IGNORECASE,
 )
 _DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_CLOCK_TIME = re.compile(r"\b\d{1,2}:\d{2}\b")
+_KICKOFF_TIME_FIELDS = frozenset({"kickoff_time_local", "kickoff_utc"})
 _ASCII_INTEGER = re.compile(r"^[0-9]+$")
 _ASCII_SIGNED_INTEGER = re.compile(r"^-?[0-9]+$")
 _RESULT_STATUSES = frozenset({
@@ -560,6 +562,21 @@ def run_completion_worker(
                 response_sha256=_canonical_sha256(""),
                 allowed_hosts=allowed_hosts, aggregator_hosts=aggregator_hosts,
                 evidence=evidence,
+            ))
+            continue
+        if (
+            str(item.get("field_name") or "") in _KICKOFF_TIME_FIELDS
+            and evidence
+            and not any(_CLOCK_TIME.search(str(row.get("quote") or "")) for row in evidence)
+        ):
+            prompt = build_investigation_prompt(
+                item, require_supplied_evidence=require_supplied_evidence
+            )
+            candidates.append(validate_candidate(
+                {**item, "abstain_reason": "NO_PUBLISHED_KICKOFF_TIME"},
+                {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
+                response_sha256=_canonical_sha256(""), allowed_hosts=allowed_hosts,
+                aggregator_hosts=aggregator_hosts, evidence=evidence,
             ))
             continue
         deterministic = extract_supplied_value(item)
