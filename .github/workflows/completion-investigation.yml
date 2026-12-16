@@ -141,17 +141,23 @@ jobs:
         env:
           COMPLETION_SEASON: ${{ github.event.inputs.season || '2026-27' }}
           CANONICAL_DATA_DIR: ${{ steps.canonical_data.outputs.data_dir }}
+          IDENTITY_REGISTRY_PATH: engine/data/identity/openfootball_seed_2026-11-29/identity_registry.v1.snapshot.json
         run: |
           python - <<'PY'
           import json, os
+          from pathlib import Path
           from openfooty.completion_prediction import (
               build_prediction_completion_queue_from_store,
               write_prediction_completion_queue,
           )
           from openfooty.csv_store import CsvStore
 
+          registry_path = Path(os.environ["IDENTITY_REGISTRY_PATH"])
+          if not registry_path.is_file():
+              raise SystemExit(f"Identity registry snapshot is missing: {registry_path}")
           queue = build_prediction_completion_queue_from_store(
               CsvStore(os.environ["CANONICAL_DATA_DIR"]),
+              identity_registry_path=registry_path,
           )
           path = write_prediction_completion_queue(queue, "completion-run")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -161,6 +167,7 @@ jobs:
               "queue": str(path),
               "queue_sha256": queue["queue_sha256"],
               "summary": queue["summary"],
+              "identity_overlay": queue.get("identity_overlay", {}).get("summary"),
           }, indent=2, sort_keys=True))
           PY
 
