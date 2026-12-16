@@ -1,0 +1,87 @@
+import json
+import unittest
+
+from openfooty_agents.execution.completion_worker import run_completion_worker
+from openfooty_agents.execution.evidence_extraction import (
+    DETERMINISTIC_MODEL_ID,
+    extract_supplied_value,
+)
+
+
+def _evidence(quote, evidence_id="ev1", source_id="openligadb"):
+    return {
+        "evidence_id": evidence_id,
+        "source_id": source_id,
+        "source_name": "OpenLigaDB",
+        "authority": 0.9,
+        "content_sha256": "a" * 64,
+        "url": "https://api.openligadb.de/getmatchdata/bl1/2026",
+        "retrieved_at_utc": "2026-12-16T10:00:00Z",
+        "quote": quote,
+    }
+
+
+def _item(field_name, quote, **overrides):
+    base = {
+        "dataset": "fixtures",
+        "entity_key": "openfootball:fixture:1",
+        "field_name": field_name,
+        "state": "MISSING",
+        "current_value": "",
+        "observed_values": [],
+        "evidence": [_evidence(quote)],
+    }
+    base.update(overrides)
+    return base
+
+
+class DeterministicEvidenceExtractionTests(unittest.TestCase):
+    def test_extracts_local_kickoff_time_from_provider_json(self):
+        quote = json.dumps({
+            "matchID": 1,
+            "matchDateTime": "2026-12-19T15:30:00",
+            "matchDateTimeUTC": "2026-12-19T14:30:00Z",
+            "timeZoneID": "Europe/Berlin",
+        })
+        envelope = extract_supplied_value(_item("kickoff_time_local", quote))
+        self.assertEqual(envelope["proposed_value"], "15:30")
+        self.assertEqual(envelope["evidence_id"], "ev1")
+
+    def test_worker_uses_extraction_without_calling_a_model(self):
+        quote = json.dumps({
+            "matchDateTime": "2026-12-19T15:30:00",
+            "timeZoneID": "Europe/Berlin",
+        })
+        calls = []
+
+        def investigator(prompt):
+            calls.append(prompt)
+            raise AssertionError("the model must not be called")
+
+        result = run_completion_worker(
+            [_item("kickoff_time_local", quote)],
+            investigator,
+            require_supplied_evidence=True,
+        )
+        self.assertEqual(calls, [])
+        self.assertEqual(result["summary"]["accepted"], 1)
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["model_id"], DETERMINISTIC_MODEL_ID)
+        self.assertEqual(candidate["proposed_value"], "15:30")
+
+    def test_extracts_venue_from_nested_location(self):
+        quote = json.dumps({
+            "matchID": 2,
+            "location": {"locationStadium": "Signal Iduna Park"},
+        })
+        envelope = extract_supplied_value(_item("venue", quote))
+        self.assertEqual(envelope["proposed_value"], "Signal Iduna Park")
+
+    def test_conflicting_state_needs_two_agreeing_quotes(self):
+        quote = json.dumps({"matchDateTime": "2026-12-19T15:30:00"})
+        item = _item("kickoff_time_local", quote, state="CONFLICTING")
+        self.assertIsNone(extract_supplied_value(item))
+
+    def test_non_json_quote_falls_back_to_the_model(self):
+        item = _item("kickoff_time_local", "Kick-off: 15:30")
+        self.assertIsNone(extract_supplied_value(item))

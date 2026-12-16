@@ -17,6 +17,10 @@ from typing import Any, Callable, Iterable, Mapping
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from openfooty_agents.execution.evidence_extraction import (
+    DETERMINISTIC_MODEL_ID,
+    extract_supplied_value,
+)
 from openfooty_agents.providers.http_adapters import ProviderError
 from openfooty_agents.providers.investigation_budget import (
     BudgetExhausted,
@@ -554,6 +558,19 @@ def run_completion_worker(
                 {**item, "abstain_reason": "NO_SUPPLIED_EVIDENCE"},
                 {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
                 response_sha256=_canonical_sha256(""),
+                allowed_hosts=allowed_hosts, aggregator_hosts=aggregator_hosts,
+                evidence=evidence,
+            ))
+            continue
+        deterministic = extract_supplied_value(item)
+        if deterministic is not None:
+            prompt = build_investigation_prompt(
+                item, require_supplied_evidence=require_supplied_evidence
+            )
+            candidates.append(validate_candidate(
+                item, deterministic, model_id=DETERMINISTIC_MODEL_ID,
+                prompt_sha256=_canonical_sha256(prompt),
+                response_sha256=_canonical_sha256(json.dumps(deterministic, sort_keys=True)),
                 allowed_hosts=allowed_hosts, aggregator_hosts=aggregator_hosts,
                 evidence=evidence,
             ))
