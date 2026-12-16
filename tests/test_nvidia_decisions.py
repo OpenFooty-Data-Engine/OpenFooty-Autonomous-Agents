@@ -16,6 +16,7 @@ ATTESTED = {
     "NVIDIA_API_KEY": "key",
     "NVIDIA_ZERO_COST_CONFIRMED": "true",
     "NVIDIA_FREE_DATA_POLICY_CONFIRMED": "true",
+    "NVIDIA_FREE_MODELS": "nvidia/nemotron-3.5-super-vl-120b-a12b,perplexity-ai/pplx-decider-v1.3",
 }
 
 
@@ -44,6 +45,38 @@ class GateTests(unittest.TestCase):
             self.assertEqual(result.verdict, "unknown", missing)
             self.assertFalse(post.called, missing)
 
+    def test_a_decider_outside_the_free_allowlist_is_unknown(self):
+        # The same account and the same rule as the chat lanes: no model the
+        # owner did not list as free.
+        values = dict(ATTESTED)
+        values["NVIDIA_FREE_MODELS"] = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        with patch.object(nvidia_decisions, "_post") as post:
+            result = assess("merge this", values=values)
+        self.assertEqual(result.verdict, "unknown")
+        self.assertIn("not in NVIDIA_FREE_MODELS", result.detail)
+        self.assertFalse(post.called)
+
+    def test_an_unset_allowlist_does_not_block_the_decider(self):
+        values = dict(ATTESTED)
+        values.pop("NVIDIA_FREE_MODELS")
+        seen = []
+
+        def post(url, payload, headers, timeout):
+            seen.append(payload["model"])
+            return reply(0.97)
+
+        result = assess("merge this", values=values, post=post)
+        self.assertEqual(result.verdict, "safe")
+        self.assertEqual(seen, ["perplexity-ai/pplx-decider-v1.3"])
+
+    def test_a_body_that_cannot_be_decoded_is_unknown(self):
+        def post(url, payload, headers, timeout):
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+        result = assess("merge this", values=ATTESTED, post=post)
+        self.assertEqual(result.verdict, "unknown")
+        self.assertIn("unreadable", result.detail)
+
     def test_the_timeout_is_configurable_within_bounds(self):
         calls = []
 
@@ -51,7 +84,7 @@ class GateTests(unittest.TestCase):
             calls.append(timeout)
             return reply(0.5)
 
-        for raw, expected in (("5", 5.0), ("0", 25.0), ("500", 25.0), ("x", 25.0), ("", 25.0)):
+        for raw, expected in (("5", 5.0), ("0", 60.0), ("500", 60.0), ("x", 60.0), ("", 60.0)):
             values = dict(ATTESTED)
             values["NVIDIA_DECIDER_TIMEOUT_SECONDS"] = raw
             assess("merge this", values=values, post=post)
@@ -65,7 +98,7 @@ class GateTests(unittest.TestCase):
             return reply(0.5)
 
         assess("merge this", values=ATTESTED, post=post, timeout_seconds=None)
-        self.assertEqual(seen, [25.0])
+        self.assertEqual(seen, [60.0])
 
     def test_a_missing_key_is_unknown(self):
         values = dict(ATTESTED)

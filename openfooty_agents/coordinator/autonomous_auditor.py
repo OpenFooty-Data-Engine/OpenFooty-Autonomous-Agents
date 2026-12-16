@@ -702,7 +702,7 @@ def audit_and_submit_review(
     With ``NVIDIA_DECIDER_ENABLED`` set, a high-risk change that both lanes
     approved is put to the decider, and an unsafe reading withholds the approval.
     The decider is advisory: an unsure or missing answer leaves the outcome alone,
-    and it adds its measured 16-22s (25s at worst) to such a review.
+    and it adds its measured 15.8-40.1s to such a review.
     """
     if (
         isinstance(max_parallel_reviews, bool)

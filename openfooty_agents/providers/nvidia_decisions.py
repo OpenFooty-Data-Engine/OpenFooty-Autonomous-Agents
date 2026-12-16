@@ -29,10 +29,11 @@ ENABLED_ENV = "NVIDIA_DECIDER_ENABLED"
 # gate in either direction, and a probability near the middle is exactly that.
 UNSAFE_AT_OR_BELOW = 0.10
 SAFE_AT_OR_ABOVE = 0.90
-# The endpoint answers in 16-22s. A timeout reads as unknown, so a hung
-# decider costs the caller this budget once and never changes a decision. The
-# owner can shorten or lengthen it without touching code.
-DEFAULT_TIMEOUT_SECONDS = 25
+# Measured answers run from 15.8s to 40.1s, so a 25s budget would have cut off
+# calls that did answer. A timeout reads as unknown, so a hung decider costs the
+# caller this budget once and never changes a decision. The owner can shorten or
+# lengthen it without touching code.
+DEFAULT_TIMEOUT_SECONDS = 60
 TIMEOUT_ENV = "NVIDIA_DECIDER_TIMEOUT_SECONDS"
 _MAX_TIMEOUT_SECONDS = 120.0
 # The only question tag the endpoint accepts besides choice and score.
@@ -140,6 +141,16 @@ def assess(
     key = source.get(key_name, "").strip()
     if not key:
         return RiskAssessment("unknown", detail=f"{key_name} is not set")
+    # The chat lanes may only select a model the owner listed as free. The
+    # decider is a different endpoint but the same account, so it answers to the
+    # same list rather than to an assumption about its price.
+    allowed = tuple(
+        item.strip() for item in source.get("NVIDIA_FREE_MODELS", "").split(",")
+        if item.strip()
+    )
+    if allowed and DECIDER_MODEL not in allowed:
+        return RiskAssessment(
+            "unknown", detail=f"{DECIDER_MODEL} is not in NVIDIA_FREE_MODELS")
 
     payload = {
         "model": DECIDER_MODEL,
@@ -163,6 +174,11 @@ def assess(
     except (URLError, TimeoutError, OSError) as error:
         return RiskAssessment(
             "unknown", detail=f"endpoint unreachable: {type(error).__name__}")
+    except (UnicodeDecodeError, ValueError) as error:
+        # A body that cannot be decoded never reaches the parser below, so it is
+        # caught here rather than escaping as a crash.
+        return RiskAssessment(
+            "unknown", detail=f"endpoint reply unreadable: {type(error).__name__}")
     # A reply that arrived but cannot be read is a different fault from one that
     # never arrived, and the caller reads the detail to tell them apart.
     try:

@@ -6,7 +6,7 @@ own terms with the single account key, on 2026-12-15.
 
 | Service | Endpoint | Result | Latency |
 | --- | --- | --- | --- |
-| Decider | `POST /v1/decisions` | 200, usable | 15.8s - 22.0s |
+| Decider | `POST /v1/decisions` | 200, usable | 15.8s - 40.1s |
 | Kumo Relational | `POST /v1/structured-data/nvidia/kumo-relational/predictions` | 200, usable | 0.2s |
 | cuOpt | `POST /v1/nvidia/cuopt` (on `optimize.api.nvidia.com`) | 200, usable | 1.0s |
 | Nemotron OCR v2 | `POST /v1/cv/nvidia/nemotron-ocr-v2` (on `ai.api.nvidia.com`) | timeout, twice | none inside 300s |
@@ -46,7 +46,7 @@ To enable it, set `NVIDIA_DECIDER_ENABLED=true` alongside the attestations the
 chat lanes already require (`NVIDIA_ZERO_COST_CONFIRMED`,
 `NVIDIA_FREE_DATA_POLICY_CONFIRMED`, `NVIDIA_API_KEY`). With the flag unset the
 module is never called, which a test pins. `NVIDIA_DECIDER_TIMEOUT_SECONDS`
-overrides the 25s budget within 1-120s; anything else falls back to the default,
+overrides the 60s budget within 1-120s; anything else falls back to the default,
 because `urlopen` reads a missing timeout as "wait forever" and a gate must not.
 
 **Kumo is not wired.** It predicts from relational tables, and the caller it
