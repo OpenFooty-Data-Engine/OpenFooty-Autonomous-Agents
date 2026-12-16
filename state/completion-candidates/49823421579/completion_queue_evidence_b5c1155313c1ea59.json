@@ -1,0 +1,1149 @@
+{
+  "discovery": {
+    "discovery_version": "evidence-discovery-v1",
+    "failures": [
+      {
+        "reason": "INVALID_SITEMAP: host is not allowlisted: eredivisie.com",
+        "source_id": "eredivisie",
+        "url": "https://eredivisie.com/sitemaps-1-sitemap.xml"
+      },
+      {
+        "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 401).",
+        "source_id": "premierleague",
+        "url": "https://www.premierleague.com/sitemap_index.xml"
+      },
+      {
+        "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 403).",
+        "source_id": "uefa",
+        "url": "https://www.uefa.com/sitemap.xml"
+      },
+      {
+        "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 401).",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/sitemap.xml"
+      },
+      {
+        "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 403).",
+        "source_id": "bayern",
+        "url": "https://fcbayern.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/sitemap_index.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/sitemap.xml.gz"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/wp-sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/sitemap_index.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/sitemap.xml.gz"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/wp-sitemap.xml"
+      },
+      {
+        "reason": "INVALID_SITEMAP: no <loc> entries found",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/it/xml-sitemap/sitemap_jofc.xml"
+      },
+      {
+        "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 401).",
+        "source_id": "tottenham",
+        "url": "https://www.tottenhamhotspur.com/sitemap.xml"
+      },
+      {
+        "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+        "source_id": "bundesliga",
+        "url": "https://www.bundesliga.com/de/bundesliga/news/sv-werder-bremen-bayer-04-leverkusen-spieltag-13-spielbericht-highlights-40414"
+      },
+      {
+        "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+        "source_id": "bundesliga",
+        "url": "https://www.bundesliga.com/de/bundesliga/news/1-fc-union-berlin-hamburger-sv-spieltag-12-spielbericht-highlights-40289"
+      },
+      {
+        "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+        "source_id": "bundesliga",
+        "url": "https://www.bundesliga.com/en/bundesliga/news/borussia-dortmund-eintracht-frankfurt-match-report-highlights-matchday-7-beier-guirassy-39714"
+      },
+      {
+        "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+        "source_id": "bundesliga",
+        "url": "https://www.bundesliga.com/en/bundesliga/videos/watch/borussia-dortmund-1-0-eintracht-frankfurt-gYJB5szD"
+      },
+      {
+        "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+        "source_id": "bundesliga",
+        "url": "https://www.bundesliga.com/en/bundesliga/videos/watch/borussia-dortmund-3-2-eintracht-frankfurt-6fnb61hJ"
+      },
+      {
+        "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+        "source_id": "bundesliga",
+        "url": "https://www.bundesliga.com/en/bundesliga/videos/watch/eintracht-frankfurt-3-3-borussia-dortmund-7PubJfmK"
+      }
+    ],
+    "generated_at_utc": "2026-12-16T14:46:02Z",
+    "summary": {
+      "evidence": 17,
+      "failures": 21,
+      "items": 20,
+      "items_with_evidence": 17,
+      "pages_failed": 0,
+      "pages_fetched": 2,
+      "sources_attempted": 9
+    }
+  },
+  "items": [
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "SV 07 Elversberg",
+        "away_team_id": "openfootball:team:432cf75d477f95ec9394",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:005e8c870c4a6b54dbb9",
+        "home_team": "SC Freiburg",
+        "home_team_id": "openfootball:team:4deeb1eedfffa3805843",
+        "kickoff_date": "2027-03-20",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:005e8c870c4a6b54dbb9",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_f3e6ee2e88d0cd06f6accfde",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83394,\"matchDateTime\":\"2027-03-20T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-03-20T14:30:00Z\",\"group\":{\"groupName\":\"27. Spieltag\",\"groupOrderID\":27,\"groupID\":50659},\"team1\":{\"teamId\":112,\"teamName\":\"SC Freiburg\",\"shortName\":\"Freiburg\",\"teamIconUrl\":\"https://i.imgur.com/r3mvi0h.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q106394\"},\"team2\":{\"teamId\":198,\"teamName\":\"SV 07 Elversberg\",\"shortName\":\"Elversberg\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/thumb/3/35/SV_Elversberg_Logo.svg/500px-SV_Elversberg_Logo.svg.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"lastUpdateDateTime\":\"2026-07-03T09:08:57.737\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [
+        {
+          "reason": "INVALID_SITEMAP: host is not allowlisted: eredivisie.com",
+          "source_id": "eredivisie",
+          "url": "https://eredivisie.com/sitemaps-1-sitemap.xml"
+        },
+        {
+          "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 401).",
+          "source_id": "premierleague",
+          "url": "https://www.premierleague.com/sitemap_index.xml"
+        },
+        {
+          "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 403).",
+          "source_id": "uefa",
+          "url": "https://www.uefa.com/sitemap.xml"
+        },
+        {
+          "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 401).",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/sitemap.xml"
+        },
+        {
+          "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 403).",
+          "source_id": "bayern",
+          "url": "https://fcbayern.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/sitemap_index.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/sitemap.xml.gz"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/wp-sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/sitemap_index.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/sitemap.xml.gz"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/wp-sitemap.xml"
+        },
+        {
+          "reason": "INVALID_SITEMAP: no <loc> entries found",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/it/xml-sitemap/sitemap_jofc.xml"
+        },
+        {
+          "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 401).",
+          "source_id": "tottenham",
+          "url": "https://www.tottenhamhotspur.com/sitemap.xml"
+        }
+      ],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "2265326b27a31df3c2da114de39be8f6933e739cc9cd27add069cf634bafc613",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Bayer 04 Leverkusen",
+        "away_team_id": "openfootball:team:c7685ddeeed81cf6be08",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:0068810a06e37945cd04",
+        "home_team": "SV Werder Bremen",
+        "home_team_id": "openfootball:team:9800a41314086f7fe0f4",
+        "kickoff_date": "2026-12-12",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:0068810a06e37945cd04",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_e5537f1786cdd0030b019400",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83271,\"matchDateTime\":\"2026-12-13T19:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2026-12-13T18:30:00Z\",\"group\":{\"groupName\":\"13. Spieltag\",\"groupOrderID\":13,\"groupID\":50645},\"team1\":{\"teamId\":134,\"teamName\":\"SV Werder Bremen\",\"shortName\":\"Bremen\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/b/be/SV-Werder-Bremen-Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"team2\":{\"teamId\":6,\"teamName\":\"Bayer 04 Leverkusen\",\"shortName\":\"Leverkusen\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/de/f/f7/Bayer_Leverkusen_Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q104761\"},\"lastUpdateDateTime\":\"2026-12-13T21:24:04.423\",\"matchIsFinished\":true,\"matchResults\":[{\"resultID\":132874,\"resultName\":\"Halbzeit\",\"pointsTeam1\":0,\"pointsTeam2\":1,\"resultOrderID\":1,\"resultTypeID\":1,\"resultTypeKind\":\"HalfTime\",\"resultDescription\":\"Ergebnis nach Ende der ersten Halbzeit\"},{\"resultID\":132875,\"resultName\":\"Endergebnis\",\"pointsTeam1\":0,\"pointsTeam2\":3,\"resultOrderID\":2,\"resultTypeID\":2,\"resultTypeKind\":\"After90Minutes\",\"resultDescription\":\"Ergebnis nach Ende der offiziellen Spielzeit\"}],\"goals\":[{\"goalID\":155862,\"scoreTeam1\":0,\"scoreTeam2\":1,\"matchMinute\":26,\"goalGetterID\":23576,\"goalGetterName\":\"C. Kofane\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":155879,\"scoreTeam1\":0,\"scoreTeam2\":2,\"matchMinute\":51,\"goalGetterID\":28268,\"goalGetterName\":\"A. Moreira\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":155883,\"scoreTeam1\":0,\"scoreTeam2\":3,\"matchMinute\":88,\"goalGetterID\":19030,\"goalGetterName\":\"M. Tillman\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null}],\"location\":{\"locationID\":36,\"locationCity\":\"Bremen\",\"locationStadium\":\"Weserstadion\"},\"numberOfViewers\":40157}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [
+        {
+          "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+          "source_id": "bundesliga",
+          "url": "https://www.bundesliga.com/de/bundesliga/news/sv-werder-bremen-bayer-04-leverkusen-spieltag-13-spielbericht-highlights-40414"
+        }
+      ],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "76a71dca54a208e31508f2b300f8ed7754bbef515bcfc15978c02c877e8b4f68",
+      "observations": [
+        {
+          "observed_value": "18:30:00",
+          "retrieved_at_utc": "2026-12-16T14:45:07Z",
+          "source_id": "raw",
+          "source_url": "https://www.football-charts.com/leagues/germany/bundesliga?ref=api"
+        }
+      ],
+      "observed_values": [
+        "18:30:00"
+      ],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "raw",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Eintracht Frankfurt",
+        "away_team_id": "openfootball:team:731a769d7692b18913d0",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:05394371371bfc37cdfb",
+        "home_team": "1. FC Köln",
+        "home_team_id": "openfootball:team:518e137f6dfca985127d",
+        "kickoff_date": "2027-02-27",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:05394371371bfc37cdfb",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_7d372a148675ad0d7d985004",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83361,\"matchDateTime\":\"2027-02-27T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-02-27T14:30:00Z\",\"group\":{\"groupName\":\"23. Spieltag\",\"groupOrderID\":23,\"groupID\":50655},\"team1\":{\"teamId\":65,\"teamName\":\"1. FC Köln\",\"shortName\":\"Köln\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/0/01/1._FC_Koeln_Logo_2014%E2%80%93.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q104770\"},\"team2\":{\"teamId\":91,\"teamName\":\"Eintracht Frankfurt\",\"shortName\":\"Frankfurt\",\"teamIconUrl\":\"https://i.imgur.com/X8NFkOb.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q38245\"},\"lastUpdateDateTime\":\"2026-07-03T08:54:05.92\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "2a0bfa368c47c5f0bb5fc795e378b89fa61738471b70c0362134b8c9b8043413",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "1. FC Union Berlin",
+        "away_team_id": "openfootball:team:457e07ce7bd09b8a83d7",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:05448b672bb926bd92ef",
+        "home_team": "SV 07 Elversberg",
+        "home_team_id": "openfootball:team:432cf75d477f95ec9394",
+        "kickoff_date": "2027-02-20",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:05448b672bb926bd92ef",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_8af28f56300e59df50623d06",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83353,\"matchDateTime\":\"2027-02-20T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-02-20T14:30:00Z\",\"group\":{\"groupName\":\"22. Spieltag\",\"groupOrderID\":22,\"groupID\":50654},\"team1\":{\"teamId\":198,\"teamName\":\"SV 07 Elversberg\",\"shortName\":\"Elversberg\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/thumb/3/35/SV_Elversberg_Logo.svg/500px-SV_Elversberg_Logo.svg.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"team2\":{\"teamId\":80,\"teamName\":\"1. FC Union Berlin\",\"shortName\":\"Union Berlin\",\"teamIconUrl\":\"https://assets.dfb.de/uploads/000/018/232/small_union-Berlin.jpg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q141971\"},\"lastUpdateDateTime\":\"2026-07-03T08:52:12.003\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "22da04442857405ccad8ede474b703615a11616ee8d0b8f6b08fc73fbc29c5ae",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "1. FC Union Berlin",
+        "away_team_id": "openfootball:team:457e07ce7bd09b8a83d7",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:06992dea6d56bdb287a7",
+        "home_team": "Hamburger SV",
+        "home_team_id": "openfootball:team:64a0f31ba58ee21eb82c",
+        "kickoff_date": "2027-04-10",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:06992dea6d56bdb287a7",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_e011eb8128d8e2ebb257c40d",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83413,\"matchDateTime\":\"2027-04-10T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-04-10T13:30:00Z\",\"group\":{\"groupName\":\"29. Spieltag\",\"groupOrderID\":29,\"groupID\":50661},\"team1\":{\"teamId\":100,\"teamName\":\"Hamburger SV\",\"shortName\":\"HSV\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/f/f7/Hamburger_SV_logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q51974\"},\"team2\":{\"teamId\":80,\"teamName\":\"1. FC Union Berlin\",\"shortName\":\"Union Berlin\",\"teamIconUrl\":\"https://assets.dfb.de/uploads/000/018/232/small_union-Berlin.jpg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q141971\"},\"lastUpdateDateTime\":\"2026-07-03T09:12:33.353\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [
+        {
+          "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+          "source_id": "bundesliga",
+          "url": "https://www.bundesliga.com/de/bundesliga/news/1-fc-union-berlin-hamburger-sv-spieltag-12-spielbericht-highlights-40289"
+        }
+      ],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "a32be6e95bc3cf47ce930fb88816204154c6a2f7d98980169a42666e2bf73e11",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "1. FC Union Berlin",
+        "away_team_id": "openfootball:team:457e07ce7bd09b8a83d7",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:073ab4b40c09dba5b3ab",
+        "home_team": "SV Werder Bremen",
+        "home_team_id": "openfootball:team:9800a41314086f7fe0f4",
+        "kickoff_date": "2027-01-09",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:073ab4b40c09dba5b3ab",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_1cfb60e93768ea3aea2d5d78",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83289,\"matchDateTime\":\"2027-01-10T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-01-10T14:30:00Z\",\"group\":{\"groupName\":\"15. Spieltag\",\"groupOrderID\":15,\"groupID\":50647},\"team1\":{\"teamId\":134,\"teamName\":\"SV Werder Bremen\",\"shortName\":\"Bremen\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/b/be/SV-Werder-Bremen-Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"team2\":{\"teamId\":80,\"teamName\":\"1. FC Union Berlin\",\"shortName\":\"Union Berlin\",\"teamIconUrl\":\"https://assets.dfb.de/uploads/000/018/232/small_union-Berlin.jpg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q141971\"},\"lastUpdateDateTime\":\"2026-11-05T13:19:47.32\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "d9937f2a63f199945d84756dc01e87469694acbb0c53cc2401143caa866e9a86",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Hamburger SV",
+        "away_team_id": "openfootball:team:64a0f31ba58ee21eb82c",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:089c836fbcbfb9891d4a",
+        "home_team": "RB Leipzig",
+        "home_team_id": "openfootball:team:dcde7302e1cfb2d32b65",
+        "kickoff_date": "2026-09-13",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:089c836fbcbfb9891d4a",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_8d11669025c1576cfcfca357",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83175,\"matchDateTime\":\"2026-09-13T15:30:00\",\"timeZoneID\":null,\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2026-09-13T13:30:00Z\",\"group\":{\"groupName\":\"3. Spieltag\",\"groupOrderID\":3,\"groupID\":50635},\"team1\":{\"teamId\":1635,\"teamName\":\"RB Leipzig\",\"shortName\":\"Leipzig\",\"teamIconUrl\":\"https://i.imgur.com/Rpwsjz1.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"team2\":{\"teamId\":100,\"teamName\":\"Hamburger SV\",\"shortName\":\"HSV\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/f/f7/Hamburger_SV_logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q51974\"},\"lastUpdateDateTime\":\"2026-09-13T17:23:23.893\",\"matchIsFinished\":true,\"matchResults\":[{\"resultID\":128294,\"resultName\":\"Halbzeit\",\"pointsTeam1\":2,\"pointsTeam2\":0,\"resultOrderID\":1,\"resultTypeID\":1,\"resultTypeKind\":\"HalfTime\",\"resultDescription\":\"Ergebnis nach Ende der ersten Halbzeit\"},{\"resultID\":128295,\"resultName\":\"Endergebnis\",\"pointsTeam1\":5,\"pointsTeam2\":0,\"resultOrderID\":2,\"resultTypeID\":2,\"resultTypeKind\":\"After90Minutes\",\"resultDescription\":\"Ergebnis nach Ende der offiziellen Spielzeit\"}],\"goals\":[{\"goalID\":147578,\"scoreTeam1\":1,\"scoreTeam2\":0,\"matchMinute\":17,\"goalGetterID\":27530,\"goalGetterName\":\"T. Gomis\",\"scoringTeamId\":1635,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":147582,\"scoreTeam1\":2,\"scoreTeam2\":0,\"matchMinute\":28,\"goalGetterID\":22891,\"goalGetterName\":\"A. Nusa\",\"scoringTeamId\":1635,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":147593,\"scoreTeam1\":3,\"scoreTeam2\":0,\"matchMinute\":72,\"goalGetterID\":23131,\"goalGetterName\":\"W. Orbán\",\"scoringTeamId\":1635,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":147595,\"scoreTeam1\":4,\"scoreTeam2\":0,\"matchMinute\":74,\"goalGetterID\":18782,\"goalGetterName\":\"C. Nkunku\",\"scoringTeamId\":1635,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":147596,\"scoreTeam1\":5,\"scoreTeam2\":0,\"matchMinute\":77,\"goalGetterID\":7906,\"goalGetterName\":\"Romulo\",\"scoringTeamId\":1635,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null}],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "6c84b650fa7aac75bee80c9c8962e1c45df62d41d3663bfc5cd972c53fa69c7b",
+      "observations": [
+        {
+          "observed_value": "15:30",
+          "retrieved_at_utc": "2026-12-16T09:57:43Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/de.1.json"
+        },
+        {
+          "observed_value": "13:30:00",
+          "retrieved_at_utc": "2026-12-16T14:45:07Z",
+          "source_id": "raw",
+          "source_url": "https://www.football-charts.com/leagues/germany/bundesliga?ref=api"
+        }
+      ],
+      "observed_values": [
+        "13:30:00",
+        "15:30"
+      ],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "canonical,raw",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "SC Freiburg",
+        "away_team_id": "openfootball:team:4deeb1eedfffa3805843",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:095a6a2e5dfb8653b4a9",
+        "home_team": "Hamburger SV",
+        "home_team_id": "openfootball:team:64a0f31ba58ee21eb82c",
+        "kickoff_date": "2027-05-15",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:095a6a2e5dfb8653b4a9",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_ab69bca677e4d7ee725f1123",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83450,\"matchDateTime\":\"2027-05-15T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-05-15T13:30:00Z\",\"group\":{\"groupName\":\"33. Spieltag\",\"groupOrderID\":33,\"groupID\":50665},\"team1\":{\"teamId\":100,\"teamName\":\"Hamburger SV\",\"shortName\":\"HSV\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/f/f7/Hamburger_SV_logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q51974\"},\"team2\":{\"teamId\":112,\"teamName\":\"SC Freiburg\",\"shortName\":\"Freiburg\",\"teamIconUrl\":\"https://i.imgur.com/r3mvi0h.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q106394\"},\"lastUpdateDateTime\":\"2026-07-03T09:20:12.887\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "fed3222c9e154d1b3296c1b587c4f663dad0d9964b096bf3c3cdb6575d8243f1",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "TSG 1899 Hoffenheim",
+        "away_team_id": "openfootball:team:6cb49024ee16fb359378",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:098d9901e08b147b65d5",
+        "home_team": "FC Bayern München",
+        "home_team_id": "openfootball:team:e911eec8032ea911d2fb",
+        "kickoff_date": "2027-04-17",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:098d9901e08b147b65d5",
+      "evidence": [],
+      "evidence_failures": [],
+      "evidence_status": "NONE",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "694ab69e059132be27cdff49f96750a990e82dc811f54c4532b7bab7749fc512",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "1. FC Köln",
+        "away_team_id": "openfootball:team:518e137f6dfca985127d",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:09f592a2b75485bc0466",
+        "home_team": "SC Freiburg",
+        "home_team_id": "openfootball:team:4deeb1eedfffa3805843",
+        "kickoff_date": "2027-05-08",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:09f592a2b75485bc0466",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_ec832fec39b41386ca4eda3c",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83438,\"matchDateTime\":\"2027-05-08T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-05-08T13:30:00Z\",\"group\":{\"groupName\":\"32. Spieltag\",\"groupOrderID\":32,\"groupID\":50664},\"team1\":{\"teamId\":112,\"teamName\":\"SC Freiburg\",\"shortName\":\"Freiburg\",\"teamIconUrl\":\"https://i.imgur.com/r3mvi0h.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q106394\"},\"team2\":{\"teamId\":65,\"teamName\":\"1. FC Köln\",\"shortName\":\"Köln\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/0/01/1._FC_Koeln_Logo_2014%E2%80%93.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q104770\"},\"lastUpdateDateTime\":\"2026-07-03T09:17:52.017\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "87998c3d990e09752256d631425eae7a1cd9fec12a60bd32fb2d1bcbce1d022c",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Borussia Dortmund",
+        "away_team_id": "openfootball:team:7c9a4ce79a5c17c6875a",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:0b637804cf32f2435c0b",
+        "home_team": "Eintracht Frankfurt",
+        "home_team_id": "openfootball:team:731a769d7692b18913d0",
+        "kickoff_date": "2027-03-03",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:0b637804cf32f2435c0b",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_1c6fcfa8b758d11f2a7ef60c",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83365,\"matchDateTime\":\"2027-03-02T20:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-03-02T19:30:00Z\",\"group\":{\"groupName\":\"24. Spieltag\",\"groupOrderID\":24,\"groupID\":50656},\"team1\":{\"teamId\":91,\"teamName\":\"Eintracht Frankfurt\",\"shortName\":\"Frankfurt\",\"teamIconUrl\":\"https://i.imgur.com/X8NFkOb.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q38245\"},\"team2\":{\"teamId\":7,\"teamName\":\"Borussia Dortmund\",\"shortName\":\"Dortmund\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/thumb/6/67/Borussia_Dortmund_logo.svg/960px-Borussia_Dortmund_logo.svg.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q41420\"},\"lastUpdateDateTime\":\"2026-07-03T08:55:25.557\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [
+        {
+          "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+          "source_id": "bundesliga",
+          "url": "https://www.bundesliga.com/en/bundesliga/news/borussia-dortmund-eintracht-frankfurt-match-report-highlights-matchday-7-beier-guirassy-39714"
+        },
+        {
+          "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+          "source_id": "bundesliga",
+          "url": "https://www.bundesliga.com/en/bundesliga/videos/watch/borussia-dortmund-1-0-eintracht-frankfurt-gYJB5szD"
+        },
+        {
+          "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+          "source_id": "bundesliga",
+          "url": "https://www.bundesliga.com/en/bundesliga/videos/watch/borussia-dortmund-3-2-eintracht-frankfurt-6fnb61hJ"
+        },
+        {
+          "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+          "source_id": "bundesliga",
+          "url": "https://www.bundesliga.com/en/bundesliga/videos/watch/eintracht-frankfurt-3-3-borussia-dortmund-7PubJfmK"
+        }
+      ],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "18841506939dcf304be190fe1a3785f6ad38e8a64f4166a7dc69aa45e23f0aff",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "TSG 1899 Hoffenheim",
+        "away_team_id": "openfootball:team:6cb49024ee16fb359378",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:0c86a517b8c59cdc8ab7",
+        "home_team": "SC Freiburg",
+        "home_team_id": "openfootball:team:4deeb1eedfffa3805843",
+        "kickoff_date": "2026-12-05",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:0c86a517b8c59cdc8ab7",
+      "evidence": [],
+      "evidence_failures": [],
+      "evidence_status": "NONE",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "ed5d7c04f0dcd7808e59c20334a5af7a45f7592b244ff081b2513f7fccb7994b",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "1. FSV Mainz 05",
+        "away_team_id": "openfootball:team:d31e9f18fb9e75bee5ce",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:0d00958e96f8edad267d",
+        "home_team": "VfB Stuttgart",
+        "home_team_id": "openfootball:team:154f4cef97befea7c433",
+        "kickoff_date": "2027-01-16",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:0d00958e96f8edad267d",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_5364a022fd3f0cd6a845fa58",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83301,\"matchDateTime\":\"2027-01-15T20:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-01-15T19:30:00Z\",\"group\":{\"groupName\":\"17. Spieltag\",\"groupOrderID\":17,\"groupID\":50649},\"team1\":{\"teamId\":16,\"teamName\":\"VfB Stuttgart\",\"shortName\":\"Stuttgart\",\"teamIconUrl\":\"https://i.imgur.com/v0tkpNx.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q4512\"},\"team2\":{\"teamId\":81,\"teamName\":\"1. FSV Mainz 05\",\"shortName\":\"Mainz\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/9/9e/Logo_Mainz_05.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q105254\"},\"lastUpdateDateTime\":\"2026-11-05T13:25:34.58\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "c350203499fdea85388c54761889befea0500413238bb844ed705cb767da26b0",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Bayer 04 Leverkusen",
+        "away_team_id": "openfootball:team:c7685ddeeed81cf6be08",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:0e621cd7b9a514cbac79",
+        "home_team": "Hamburger SV",
+        "home_team_id": "openfootball:team:64a0f31ba58ee21eb82c",
+        "kickoff_date": "2027-01-09",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:0e621cd7b9a514cbac79",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_95d18b6ac012da4674221eb9",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83287,\"matchDateTime\":\"2027-01-10T17:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-01-10T16:30:00Z\",\"group\":{\"groupName\":\"15. Spieltag\",\"groupOrderID\":15,\"groupID\":50647},\"team1\":{\"teamId\":100,\"teamName\":\"Hamburger SV\",\"shortName\":\"HSV\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/f/f7/Hamburger_SV_logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q51974\"},\"team2\":{\"teamId\":6,\"teamName\":\"Bayer 04 Leverkusen\",\"shortName\":\"Leverkusen\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/de/f/f7/Bayer_Leverkusen_Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q104761\"},\"lastUpdateDateTime\":\"2026-11-05T13:20:02.053\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "f8527ca0220822e5e7bca023a1fc1db40f7b897b7e57071eb8ebf852b77461d7",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Bayer 04 Leverkusen",
+        "away_team_id": "openfootball:team:c7685ddeeed81cf6be08",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:120ef5d7bb3f96f4e512",
+        "home_team": "RB Leipzig",
+        "home_team_id": "openfootball:team:dcde7302e1cfb2d32b65",
+        "kickoff_date": "2027-02-13",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:120ef5d7bb3f96f4e512",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_71feb3cd90286051202b4f13",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83337,\"matchDateTime\":\"2027-02-13T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-02-13T14:30:00Z\",\"group\":{\"groupName\":\"21. Spieltag\",\"groupOrderID\":21,\"groupID\":50653},\"team1\":{\"teamId\":1635,\"teamName\":\"RB Leipzig\",\"shortName\":\"Leipzig\",\"teamIconUrl\":\"https://i.imgur.com/Rpwsjz1.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"team2\":{\"teamId\":6,\"teamName\":\"Bayer 04 Leverkusen\",\"shortName\":\"Leverkusen\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/de/f/f7/Bayer_Leverkusen_Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q104761\"},\"lastUpdateDateTime\":\"2026-07-03T08:49:16.207\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "0e6391582011359ddab5d8541fa1c3c08de06404b2cc1d135fe39ff5e1435ce6",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "RB Leipzig",
+        "away_team_id": "openfootball:team:dcde7302e1cfb2d32b65",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:1280c5c11082dd875e90",
+        "home_team": "TSG 1899 Hoffenheim",
+        "home_team_id": "openfootball:team:6cb49024ee16fb359378",
+        "kickoff_date": "2027-01-16",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:1280c5c11082dd875e90",
+      "evidence": [],
+      "evidence_failures": [],
+      "evidence_status": "NONE",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "b9b7418f58027057b1a7fd9d13e89b61bf9bef141620cb4a9f4c5e75c184127c",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "FC Bayern München",
+        "away_team_id": "openfootball:team:e911eec8032ea911d2fb",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:1322dac0c01feea85324",
+        "home_team": "VfB Stuttgart",
+        "home_team_id": "openfootball:team:154f4cef97befea7c433",
+        "kickoff_date": "2027-01-23",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:1322dac0c01feea85324",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_71977d418a14bf426365ce18",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83309,\"matchDateTime\":\"2027-01-23T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-01-23T14:30:00Z\",\"group\":{\"groupName\":\"18. Spieltag\",\"groupOrderID\":18,\"groupID\":50650},\"team1\":{\"teamId\":16,\"teamName\":\"VfB Stuttgart\",\"shortName\":\"Stuttgart\",\"teamIconUrl\":\"https://i.imgur.com/v0tkpNx.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q4512\"},\"team2\":{\"teamId\":40,\"teamName\":\"FC Bayern München\",\"shortName\":\"Bayern\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/1/1f/Logo_FC_Bayern_M%C3%BCnchen_%282002%E2%80%932017%29.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q15789\"},\"lastUpdateDateTime\":\"2026-07-03T08:42:55.203\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "ca650668728746a5b5fe4f48aa698a4cb3ac8dde0ba281eecea60233cc00e2e3",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Borussia Mönchengladbach",
+        "away_team_id": "openfootball:team:4489b2ed8dbd9a2c63a2",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:13433c7df1cefdf15ad6",
+        "home_team": "1. FSV Mainz 05",
+        "home_team_id": "openfootball:team:d31e9f18fb9e75bee5ce",
+        "kickoff_date": "2027-02-13",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:13433c7df1cefdf15ad6",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_57ce23540b87db3615e74a65",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83341,\"matchDateTime\":\"2027-02-13T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-02-13T14:30:00Z\",\"group\":{\"groupName\":\"21. Spieltag\",\"groupOrderID\":21,\"groupID\":50653},\"team1\":{\"teamId\":81,\"teamName\":\"1. FSV Mainz 05\",\"shortName\":\"Mainz\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/9/9e/Logo_Mainz_05.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q105254\"},\"team2\":{\"teamId\":87,\"teamName\":\"Borussia Mönchengladbach\",\"shortName\":\"Gladbach\",\"teamIconUrl\":\"https://i.imgur.com/KSIk0Eu.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"lastUpdateDateTime\":\"2026-07-03T08:49:52.087\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "07b50642b1e7bd7e355c97ad188277eae5c059c498438d72740a67138ec59ff8",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "1. FC Union Berlin",
+        "away_team_id": "openfootball:team:457e07ce7bd09b8a83d7",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:13d71d7569f56fce3ca0",
+        "home_team": "SC Paderborn 07",
+        "home_team_id": "openfootball:team:17ba6980ea1fdf79cf0a",
+        "kickoff_date": "2027-05-15",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:13d71d7569f56fce3ca0",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_d69852cc3856b187ce110b69",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83452,\"matchDateTime\":\"2027-05-15T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-05-15T13:30:00Z\",\"group\":{\"groupName\":\"33. Spieltag\",\"groupOrderID\":33,\"groupID\":50665},\"team1\":{\"teamId\":31,\"teamName\":\"SC Paderborn 07\",\"shortName\":\"Paderborn\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/e/e3/SC_Paderborn_07_Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q160532\"},\"team2\":{\"teamId\":80,\"teamName\":\"1. FC Union Berlin\",\"shortName\":\"Union Berlin\",\"teamIconUrl\":\"https://assets.dfb.de/uploads/000/018/232/small_union-Berlin.jpg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q141971\"},\"lastUpdateDateTime\":\"2026-07-03T09:20:29.173\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "f9a37c8509eacbdaad689400c2cfdd175869d93a59b926424392b5e1e7f31a48",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "1. FSV Mainz 05",
+        "away_team_id": "openfootball:team:d31e9f18fb9e75bee5ce",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:1519dffebeec04e62b41",
+        "home_team": "1. FC Köln",
+        "home_team_id": "openfootball:team:518e137f6dfca985127d",
+        "kickoff_date": "2027-04-24",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:1519dffebeec04e62b41",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_be9e0d749c25ac468674f54d",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83432,\"matchDateTime\":\"2027-04-24T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-04-24T13:30:00Z\",\"group\":{\"groupName\":\"31. Spieltag\",\"groupOrderID\":31,\"groupID\":50663},\"team1\":{\"teamId\":65,\"teamName\":\"1. FC Köln\",\"shortName\":\"Köln\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/0/01/1._FC_Koeln_Logo_2014%E2%80%93.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q104770\"},\"team2\":{\"teamId\":81,\"teamName\":\"1. FSV Mainz 05\",\"shortName\":\"Mainz\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/9/9e/Logo_Mainz_05.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q105254\"},\"lastUpdateDateTime\":\"2026-07-03T09:16:39.61\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T144559Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:45:59Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "ba280df24b4a3da6fe41098424cbed0d0cc63a82b8b3b9398dfc3087a6a9176e",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    }
+  ],
+  "queue_sha256": "b5c1155313c1ea59375b0952468ac07e6fb970c3ef729905f6cfccfee467973a",
+  "queue_version": "completion-investigation-queue-v1"
+}
