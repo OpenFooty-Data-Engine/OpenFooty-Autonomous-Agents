@@ -103,12 +103,17 @@ class ProviderQuotaTests(unittest.TestCase):
                 "OPENFOOTY_PROVIDER_QUOTA_STORE": "githbu",
             })
 
-    def test_github_store_requires_a_token(self):
-        with self.assertRaises(ValueError):
-            quota_ledger_from_environment({
-                "OPENFOOTY_PROVIDER_QUOTA_ENABLED": "true",
-                "OPENFOOTY_PROVIDER_QUOTA_STORE": "github",
-            })
+    def test_github_store_without_a_token_falls_back_to_file(self):
+        ledger = quota_ledger_from_environment({
+            "OPENFOOTY_PROVIDER_QUOTA_ENABLED": "true",
+            "OPENFOOTY_PROVIDER_QUOTA_STORE": "github",
+            "OPENFOOTY_PROVIDER_QUOTA_PATH": str(
+                Path(self._temp.name) / "fallback-provider-quota.json"
+            ),
+        })
+
+        self.assertIn("GITHUB_TOKEN", ledger.configuration_error)
+        self.assertTrue(Path(ledger.store.path).name.endswith("fallback-provider-quota.json"))
 
     def test_ledger_save_preserves_unrelated_document_keys(self):
         from openfooty_agents.providers.provider_quota import _LedgerQuotaStore

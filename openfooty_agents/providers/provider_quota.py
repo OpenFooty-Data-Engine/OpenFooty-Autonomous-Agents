@@ -137,14 +137,23 @@ class ProviderQuotaLedger:
     @classmethod
     def from_environment(cls, environ: Mapping[str, str] | None = None):
         values = os.environ if environ is None else environ
-        configuration_error = None
+        errors = []
         try:
             limits = _limits_from_environment(values)
         except (ValueError, json.JSONDecodeError) as exc:
             limits = dict(DEFAULT_DAILY_LIMITS)
-            configuration_error = str(exc)
-        ledger = cls(default_quota_store(values), limits=limits)
-        ledger.configuration_error = configuration_error
+            errors.append(str(exc))
+        try:
+            store = default_quota_store(values)
+        except ValueError as exc:
+            if "GITHUB_TOKEN" not in str(exc):
+                raise
+            store = FileCooldownStore(
+                values.get("OPENFOOTY_PROVIDER_QUOTA_PATH", "").strip() or DEFAULT_PATH
+            )
+            errors.append(str(exc))
+        ledger = cls(store, limits=limits)
+        ledger.configuration_error = "; ".join(errors) or None
         return ledger
 
     def _load(self) -> dict:
