@@ -356,6 +356,16 @@ def validate_candidate(
         chosen = evidence_by_id.get(evidence_id)
         if chosen is None:
             return reject("EVIDENCE_ID_NOT_SUPPLIED")
+        authority = chosen.get("authority")
+        content_sha256 = str(chosen.get("content_sha256") or "").strip()
+        if (
+            isinstance(authority, bool)
+            or not isinstance(authority, (int, float))
+            or not 0 <= authority <= 1
+            or len(content_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in content_sha256)
+        ):
+            return reject("EVIDENCE_METADATA_MISSING")
         supplied_url = str(chosen.get("url") or "").strip()
         supplied_quote = str(chosen.get("quote") or "").strip()
         supplied_retrieved = str(chosen.get("retrieved_at_utc") or "").strip()

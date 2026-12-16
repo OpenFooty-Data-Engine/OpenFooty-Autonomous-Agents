@@ -233,7 +233,6 @@ jobs:
         with:
           name: agent-completion-candidates-${{ github.run_id }}
           path: |
-            completion-run/completion_queue_*.json
             completion-run/completion_prediction_queue_*.json
             completion-run/completion_investigation_queue.json
             completion-run/completion_candidates.json
