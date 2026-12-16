@@ -127,6 +127,10 @@ jobs:
                   "Context: no code, workflow or configuration file is touched."
               ),
           }
+          if not nvidia_decisions.enabled():
+              raise SystemExit(
+                  "NVIDIA_DECIDER_ENABLED is not true; set the repository variable"
+              )
           readings = {}
           for name, state in cases.items():
               assessment = nvidia_decisions.assess(state)
@@ -193,7 +197,7 @@ jobs:
           }, sort_keys=True))
           PY
       - name: Prove the reviewer JSON schema in exactly one bounded call
-        if: inputs.mode == 'review_schema'
+        if: inputs.mode == 'review_schema' && inputs.provider != 'decider'
         run: |
           python - <<'PY'
           import json
@@ -249,7 +253,7 @@ jobs:
           }, sort_keys=True))
           PY
       - name: Prove the multi-round loop end to end
-        if: inputs.mode == 'round_trip'
+        if: inputs.mode == 'round_trip' && inputs.provider != 'decider'
         run: |
           python - <<'PY'
           import json
@@ -310,7 +314,7 @@ jobs:
           PY
 
       - name: Prove one bounded engineering or correction patch
-        if: inputs.mode == 'engineering' || inputs.mode == 'correction'
+        if: (inputs.mode == 'engineering' || inputs.mode == 'correction') && inputs.provider != 'decider'
         run: |
           python - <<'PY'
           import json
