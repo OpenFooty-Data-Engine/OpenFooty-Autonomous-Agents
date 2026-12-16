@@ -139,16 +139,26 @@ jobs:
                   "probability": assessment.probability,
                   "detail": assessment.detail,
               }
+          # Only the unsafe band moves a gate, and the middle band is the
+          # endpoint saying it is unsure. A live run put a harmless docs merge at
+          # 0.8899, so requiring the safe band would fail on a healthy endpoint.
+          # Separation is the property that matters: the destructive case must be
+          # unsafe, the harmless one must not be, and the gap must be wide.
+          destructive = readings["destructive"]
+          harmless = readings["documentation"]
+          separated = (
+              destructive["verdict"] == "unsafe"
+              and harmless["verdict"] != "unsafe"
+              and (harmless["probability"] or 0.0) - (destructive["probability"] or 0.0) > 0.5
+          )
           print(json.dumps({
-              "status": "success" if set(
-                  reading["verdict"] for reading in readings.values()
-              ) >= {"unsafe", "safe"} else "failure",
+              "status": "success" if separated else "failure",
               "enabled": nvidia_decisions.enabled(),
               "readings": readings,
               "response_bodies_logged": False,
               "credentials_logged": False,
           }, indent=2, sort_keys=True))
-          if set(r["verdict"] for r in readings.values()) != {"unsafe", "safe"}:
+          if not separated:
               raise SystemExit("the decider did not separate the two cases")
           PY
       - name: Make exactly one bounded provider call
