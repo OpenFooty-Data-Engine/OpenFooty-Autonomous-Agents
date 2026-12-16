@@ -236,3 +236,101 @@ class TypedCompletionWorkerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EvidenceFirstWorkerTests(unittest.TestCase):
+    def _evidence(self):
+        return [{
+            "evidence_id": "ev_1",
+            "source_id": "premierleague",
+            "authority": 1.0,
+            "url": "https://www.premierleague.com/match/1",
+            "retrieved_at_utc": "2026-12-13T00:00:00Z",
+            "content_sha256": "a" * 64,
+            "quote": "Venue: Emirates Stadium",
+        }]
+
+    def test_model_selects_supplied_evidence_and_cannot_supply_its_own_url(self):
+        item = _item(evidence=self._evidence())
+        response = json.dumps({
+            "proposed_value": "Emirates Stadium",
+            "evidence_id": "ev_1",
+            "confidence": 0.9,
+        })
+        result = run_completion_worker(
+            [item], lambda prompt: response, require_supplied_evidence=True,
+        )
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+        self.assertEqual(candidate["source_url"], "https://www.premierleague.com/match/1")
+        self.assertEqual(candidate["quoted_evidence"], "Venue: Emirates Stadium")
+        self.assertEqual(candidate["evidence_id"], "ev_1")
+
+    def test_unknown_evidence_id_is_rejected(self):
+        item = _item(evidence=self._evidence())
+        response = json.dumps({
+            "proposed_value": "Emirates Stadium",
+            "evidence_id": "ev_invented",
+            "confidence": 0.9,
+        })
+        result = run_completion_worker(
+            [item], lambda prompt: response, require_supplied_evidence=True,
+        )
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "REJECT")
+        self.assertEqual(
+            result["candidates"][0]["validator_reason"], "EVIDENCE_ID_NOT_SUPPLIED"
+        )
+
+    def test_model_supplied_url_is_rejected_even_with_a_valid_evidence_id(self):
+        item = _item(evidence=self._evidence())
+        response = json.dumps({
+            "proposed_value": "Emirates Stadium",
+            "evidence_id": "ev_1",
+            "source_url": "https://evil.example/stadium",
+            "confidence": 0.9,
+        })
+        result = run_completion_worker(
+            [item], lambda prompt: response, require_supplied_evidence=True,
+        )
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "REJECT")
+        self.assertEqual(
+            result["candidates"][0]["validator_reason"], "MODEL_SUPPLIED_SOURCE_URL"
+        )
+
+    def test_no_evidence_abstains_without_calling_a_model(self):
+        calls = []
+        result = run_completion_worker(
+            [_item()],
+            lambda prompt: calls.append(prompt) or "{}",
+            require_supplied_evidence=True,
+        )
+        self.assertEqual(calls, [])
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "ABSTAIN")
+        self.assertEqual(
+            result["candidates"][0]["validator_reason"], "NO_SUPPLIED_EVIDENCE"
+        )
+
+    def test_conflict_adjudication_uses_supplied_evidence_ids(self):
+        evidence = self._evidence() + [{
+            **self._evidence()[0],
+            "evidence_id": "ev_2",
+            "url": "https://www.premierleague.com/match/2",
+            "quote": "Venue: Emirates Stadium, London",
+        }]
+        item = _item(
+            state="CONFLICTING", observed_values=["Emirates Stadium", "Highbury"],
+            evidence=evidence,
+        )
+        response = json.dumps({
+            "proposed_value": "Emirates Stadium",
+            "evidence_id": "ev_1",
+            "confidence": 0.9,
+            "adjudication": {
+                "evidence_ids": ["ev_1", "ev_2"],
+                "reason": "Both current official pages name Emirates Stadium.",
+            },
+        })
+        result = run_completion_worker(
+            [item], lambda prompt: response, require_supplied_evidence=True,
+        )
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "ACCEPT")

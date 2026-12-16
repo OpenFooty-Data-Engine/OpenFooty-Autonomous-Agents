@@ -154,10 +154,25 @@ jobs:
           }, indent=2, sort_keys=True))
           PY
 
-      - name: Investigate queued fields with grounded Gemini
+      - name: Discover independent evidence for queued fields
+        id: evidence
+        env:
+          COMPLETION_MAX_ITEMS: ${{ github.event.inputs.max_items || '20' }}
+        run: |
+          openfooty discover-evidence \
+            --queue "${{ steps.combined_queue.outputs.path }}" \
+            --sources engine/config/evidence_sources.json \
+            --max-items "$COMPLETION_MAX_ITEMS" \
+            --output completion-run \
+            --evidence-dir completion-run/evidence
+          EVIDENCE_QUEUE="$(ls -t completion-run/completion_queue_evidence_*.json | head -1)"
+          echo "path=$EVIDENCE_QUEUE" >> "$GITHUB_OUTPUT"
+          echo "Evidence queue: $EVIDENCE_QUEUE"
+
+      - name: Investigate queued fields from supplied evidence
         env:
           PYTHONPATH: ${{ github.workspace }}
-          QUEUE_PATH: ${{ steps.combined_queue.outputs.path }}
+          QUEUE_PATH: ${{ steps.evidence.outputs.path }}
           COMPLETION_MAX_ITEMS: ${{ github.event.inputs.max_items || '20' }}
           COMPLETION_MAX_REQUESTS: "20"
           COMPLETION_MAX_TOKENS: "20000"
@@ -172,7 +187,7 @@ jobs:
               DEFAULT_AGGREGATOR_HOSTS, DEFAULT_ALLOWED_HOSTS,
               run_completion_worker, write_worker_artifacts,
           )
-          from openfooty_agents.providers.completion_route import build_grounded_investigator
+          from openfooty_agents.providers.completion_route import build_evidence_investigator
           from openfooty_agents.providers.gemini_model_router import QuotaLedger
           from openfooty_agents.providers.investigation_budget import InvestigationBudget
 
@@ -188,11 +203,12 @@ jobs:
           ledger = QuotaLedger("completion-run/gemini_quota_ledger.json")
           result = run_completion_worker(
               items,
-              build_grounded_investigator(ledger=ledger),
+              build_evidence_investigator(ledger=ledger),
               budget=budget,
-              model_id=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
+              model_id=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"),
               allowed_hosts=config.get("allowed_hosts") or DEFAULT_ALLOWED_HOSTS,
               aggregator_hosts=config.get("aggregator_hosts") or DEFAULT_AGGREGATOR_HOSTS,
+              require_supplied_evidence=True,
           )
           result["queue_sha256"] = queue.get("queue_sha256")
           write_worker_artifacts(result, "completion-run")
@@ -202,12 +218,12 @@ jobs:
       - name: Validate candidates against the evidence contract
         run: |
           openfooty completion-validate completion-run/completion_candidates.json \
-            --queue "${{ steps.combined_queue.outputs.path }}" --output completion-run
+            --queue "${{ steps.evidence.outputs.path }}" --output completion-run
 
       - name: Report the completeness delta
         run: |
           openfooty completion-report \
-            --queue "${{ steps.combined_queue.outputs.path }}" \
+            --queue "${{ steps.evidence.outputs.path }}" \
             --candidates "$(ls -t completion-run/completion_candidates_*.json | head -1)" \
             --output completion-run
 
@@ -225,6 +241,8 @@ jobs:
             completion-run/completion_report_*.json
             completion-run/completion_report_*.md
             completion-run/completion_worker_report.json
+            completion-run/completion_queue_evidence_*.json
+            completion-run/evidence/
           if-no-files-found: warn
           retention-days: 30
 
