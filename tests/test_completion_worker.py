@@ -310,6 +310,48 @@ class EvidenceFirstWorkerTests(unittest.TestCase):
             result["candidates"][0]["validator_reason"], "NO_SUPPLIED_EVIDENCE"
         )
 
+    def test_date_only_kickoff_evidence_abstains_without_calling_a_model(self):
+        calls = []
+        item = _item(
+            field_name="kickoff_time_local",
+            evidence=[{
+                **self._evidence()[0],
+                "quote": '{"date": "2027-05-09", "team1": "Valencia CF", '
+                         '"team2": "Club Atletico de Madrid"}',
+            }],
+        )
+        result = run_completion_worker(
+            [item], lambda prompt: calls.append(prompt) or json.dumps(_envelope()),
+            require_supplied_evidence=True,
+        )
+        self.assertEqual(calls, [])
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "ABSTAIN")
+        self.assertEqual(
+            result["candidates"][0]["validator_reason"], "NO_PUBLISHED_KICKOFF_TIME"
+        )
+        self.assertEqual(result["budget"]["requests"], 0)
+
+    def test_kickoff_evidence_with_a_clock_is_not_abstained(self):
+        calls = []
+        item = _item(
+            field_name="kickoff_time_local",
+            evidence=[{
+                **self._evidence()[0],
+                "source_name": "Premier League",
+                "quote": '{"time": "20:30", "date": "2026-12-19"}',
+            }],
+        )
+        response = json.dumps({
+            "proposed_value": "20:30",
+            "evidence_id": "ev_1",
+            "confidence": 0.9,
+        })
+        result = run_completion_worker(
+            [item], lambda prompt: calls.append(prompt) or response,
+            require_supplied_evidence=True,
+        )
+        self.assertEqual(result["candidates"][0]["validator_outcome"], "ACCEPT")
+
     def test_conflict_adjudication_uses_supplied_evidence_ids(self):
         evidence = self._evidence() + [{
             **self._evidence()[0],
