@@ -1,0 +1,70 @@
+{
+  "candidates": [
+    {
+      "abstain_reason": "NO_SUPPLIED_EVIDENCE",
+      "confidence": 0,
+      "current_state": "MISSING",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity_key": "openfootball:fixture:005e8c870c4a6b54dbb9",
+      "field_name": "kickoff_time_local",
+      "model_id": "gemini-3.5-flash-lite",
+      "prompt_sha256": "dc2c7ba55f8b41f05beefd0302b574d9b9e8d6b19a5d3827443c81d009552be5",
+      "proposed_value": "",
+      "quoted_evidence": "",
+      "response_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "retrieved_at_utc": "",
+      "source_url": "",
+      "validator_outcome": "ABSTAIN",
+      "validator_reason": "NO_SUPPLIED_EVIDENCE"
+    },
+    {
+      "adjudication": {
+        "evidence_ids": [
+          "ev_e5537f1786cdd0030b019400"
+        ],
+        "reason": "The observed value (18:30:00) represents the UTC time from the match data, while the field kickoff_time_local should reflect the timeZoneID (W. Europe Standard Time) provided in the evidence as 19:30:00."
+      },
+      "confidence": 1.0,
+      "current_state": "MISSING",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity_key": "openfootball:fixture:0068810a06e37945cd04",
+      "evidence_authority": 0.8,
+      "evidence_content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+      "evidence_id": "ev_e5537f1786cdd0030b019400",
+      "evidence_sha256": "6ef2b4e6c2b8de73c4a5730adb50574b10ce29172e35cbeb3657b1478bc539fb",
+      "evidence_source_id": "openligadb",
+      "field_name": "kickoff_time_local",
+      "model_id": "gemini-3.1-flash-lite",
+      "prompt_sha256": "b8698a0e7d5dfade0c541a488cb1c0e2ca53df3ef217af2d5420caa1c75773ea",
+      "proposed_value": "19:30:00",
+      "quoted_evidence": "{\"matchID\":83271,\"matchDateTime\":\"2026-12-13T19:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2026-12-13T18:30:00Z\",\"group\":{\"groupName\":\"13. Spieltag\",\"groupOrderID\":13,\"groupID\":50645},\"team1\":{\"teamId\":134,\"teamName\":\"SV Werder Bremen\",\"shortName\":\"Bremen\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/b/be/SV-Werder-Bremen-Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"team2\":{\"teamId\":6,\"teamName\":\"Bayer 04 Leverkusen\",\"shortName\":\"Leverkusen\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/de/f/f7/Bayer_Leverkusen_Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q104761\"},\"lastUpdateDateTime\":\"2026-12-13T21:24:04.423\",\"matchIsFinished\":true,\"matchResults\":[{\"resultID\":132874,\"resultName\":\"Halbzeit\",\"pointsTeam1\":0,\"pointsTeam2\":1,\"resultOrderID\":1,\"resultTypeID\":1,\"resultTypeKind\":\"HalfTime\",\"resultDescription\":\"Ergebnis nach Ende der ersten Halbzeit\"},{\"resultID\":132875,\"resultName\":\"Endergebnis\",\"pointsTeam1\":0,\"pointsTeam2\":3,\"resultOrderID\":2,\"resultTypeID\":2,\"resultTypeKind\":\"After90Minutes\",\"resultDescription\":\"Ergebnis nach Ende der offiziellen Spielzeit\"}],\"goals\":[{\"goalID\":155862,\"scoreTeam1\":0,\"scoreTeam2\":1,\"matchMinute\":26,\"goalGetterID\":23576,\"goalGetterName\":\"C. Kofane\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":155879,\"scoreTeam1\":0,\"scoreTeam2\":2,\"matchMinute\":51,\"goalGetterID\":28268,\"goalGetterName\":\"A. Moreira\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":155883,\"scoreTeam1\":0,\"scoreTeam2\":3,\"matchMinute\":88,\"goalGetterID\":19030,\"goalGetterName\":\"M. Tillman\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null}],\"location\":{\"locationID\":36,\"locationCity\":\"Bremen\",\"locationStadium\":\"Weserstadion\"},\"numberOfViewers\":40157}",
+      "response_sha256": "701a913f05d2e41d0e32bc4bd86a25f1e9d0423fd92591ce25480b8cc30d360e",
+      "retrieved_at_utc": "2026-12-16T15:34:42Z",
+      "source_url": "https://api.openligadb.de/getmatchdata/bl1/2026/",
+      "timezone_source": "OpenLigaDB",
+      "validator_outcome": "ACCEPT",
+      "validator_reason": ""
+    },
+    {
+      "abstain_reason": "NO_SUPPLIED_EVIDENCE",
+      "confidence": 0,
+      "current_state": "MISSING",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity_key": "openfootball:fixture:05394371371bfc37cdfb",
+      "field_name": "kickoff_time_local",
+      "model_id": "gemini-3.5-flash-lite",
+      "prompt_sha256": "6b38bcc27cb08816989234309fb69739b796aaa52500f2f3664bc2abf5c7df41",
+      "proposed_value": "",
+      "quoted_evidence": "",
+      "response_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "retrieved_at_utc": "",
+      "source_url": "",
+      "validator_outcome": "ABSTAIN",
+      "validator_reason": "NO_SUPPLIED_EVIDENCE"
+    }
+  ],
+  "worker_version": "completion-worker-v1"
+}
