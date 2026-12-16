@@ -1,0 +1,239 @@
+{
+  "discovery": {
+    "discovery_version": "evidence-discovery-v1",
+    "failures": [
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/sitemap.xml"
+      },
+      {
+        "reason": "INVALID_SITEMAP: no <loc> entries found",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/en/sitemap/galleries/index.xml"
+      },
+      {
+        "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy: The read operation timed out",
+        "source_id": "bayern",
+        "url": "https://fcbayern.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/sitemap.xml"
+      },
+      {
+        "reason": "INVALID_SITEMAP: no <loc> entries found",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/it/xml-sitemap/sitemap_jofc.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "tottenham",
+        "url": "https://www.tottenhamhotspur.com/sitemap.xml"
+      },
+      {
+        "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+        "source_id": "bundesliga",
+        "url": "https://www.bundesliga.com/de/bundesliga/news/sv-werder-bremen-bayer-04-leverkusen-spieltag-13-spielbericht-highlights-40414"
+      }
+    ],
+    "generated_at_utc": "2026-12-16T15:44:23Z",
+    "summary": {
+      "evidence": 1,
+      "failures": 8,
+      "items": 5,
+      "items_with_evidence": 1,
+      "pages_failed": 0,
+      "pages_fetched": 2,
+      "sources_attempted": 6
+    }
+  },
+  "items": [
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "dependency_reason": "",
+      "dependency_status": "READY",
+      "depends_on": [
+        "teams"
+      ],
+      "entity_key": "openfootball:fixture:005e8c870c4a6b54dbb9",
+      "evidence": [],
+      "evidence_failures": [
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/sitemap.xml"
+        },
+        {
+          "reason": "INVALID_SITEMAP: no <loc> entries found",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/en/sitemap/galleries/index.xml"
+        },
+        {
+          "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy: The read operation timed out",
+          "source_id": "bayern",
+          "url": "https://fcbayern.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/sitemap.xml"
+        },
+        {
+          "reason": "INVALID_SITEMAP: no <loc> entries found",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/it/xml-sitemap/sitemap_jofc.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "tottenham",
+          "url": "https://www.tottenhamhotspur.com/sitemap.xml"
+        }
+      ],
+      "evidence_status": "NONE",
+      "field_name": "kickoff_time_local",
+      "investigable": true,
+      "priority": "P0",
+      "season_id": "de-bundesliga:2026-27",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Bayer 04 Leverkusen",
+        "away_team_id": "openfootball:team:c7685ddeeed81cf6be08",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:0068810a06e37945cd04",
+        "home_team": "SV Werder Bremen",
+        "home_team_id": "openfootball:team:9800a41314086f7fe0f4",
+        "kickoff_date": "2026-12-12",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:0068810a06e37945cd04",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_e5537f1786cdd0030b019400",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T154421Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83271,\"matchDateTime\":\"2026-12-13T19:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2026-12-13T18:30:00Z\",\"group\":{\"groupName\":\"13. Spieltag\",\"groupOrderID\":13,\"groupID\":50645},\"team1\":{\"teamId\":134,\"teamName\":\"SV Werder Bremen\",\"shortName\":\"Bremen\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/b/be/SV-Werder-Bremen-Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"team2\":{\"teamId\":6,\"teamName\":\"Bayer 04 Leverkusen\",\"shortName\":\"Leverkusen\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/de/f/f7/Bayer_Leverkusen_Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q104761\"},\"lastUpdateDateTime\":\"2026-12-13T21:24:04.423\",\"matchIsFinished\":true,\"matchResults\":[{\"resultID\":132874,\"resultName\":\"Halbzeit\",\"pointsTeam1\":0,\"pointsTeam2\":1,\"resultOrderID\":1,\"resultTypeID\":1,\"resultTypeKind\":\"HalfTime\",\"resultDescription\":\"Ergebnis nach Ende der ersten Halbzeit\"},{\"resultID\":132875,\"resultName\":\"Endergebnis\",\"pointsTeam1\":0,\"pointsTeam2\":3,\"resultOrderID\":2,\"resultTypeID\":2,\"resultTypeKind\":\"After90Minutes\",\"resultDescription\":\"Ergebnis nach Ende der offiziellen Spielzeit\"}],\"goals\":[{\"goalID\":155862,\"scoreTeam1\":0,\"scoreTeam2\":1,\"matchMinute\":26,\"goalGetterID\":23576,\"goalGetterName\":\"C. Kofane\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":155879,\"scoreTeam1\":0,\"scoreTeam2\":2,\"matchMinute\":51,\"goalGetterID\":28268,\"goalGetterName\":\"A. Moreira\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":155883,\"scoreTeam1\":0,\"scoreTeam2\":3,\"matchMinute\":88,\"goalGetterID\":19030,\"goalGetterName\":\"M. Tillman\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null}],\"location\":{\"locationID\":36,\"locationCity\":\"Bremen\",\"locationStadium\":\"Weserstadion\"},\"numberOfViewers\":40157}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T154421Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T15:44:21Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [
+        {
+          "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+          "source_id": "bundesliga",
+          "url": "https://www.bundesliga.com/de/bundesliga/news/sv-werder-bremen-bayer-04-leverkusen-spieltag-13-spielbericht-highlights-40414"
+        }
+      ],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "76a71dca54a208e31508f2b300f8ed7754bbef515bcfc15978c02c877e8b4f68",
+      "observations": [
+        {
+          "observed_value": "18:30:00",
+          "retrieved_at_utc": "2026-12-16T15:42:52Z",
+          "source_id": "raw",
+          "source_url": "https://www.football-charts.com/leagues/germany/bundesliga?ref=api"
+        }
+      ],
+      "observed_values": [
+        "18:30:00"
+      ],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "raw",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "dependency_reason": "",
+      "dependency_status": "READY",
+      "depends_on": [
+        "teams"
+      ],
+      "entity_key": "openfootball:fixture:05394371371bfc37cdfb",
+      "evidence": [],
+      "evidence_failures": [],
+      "evidence_status": "NONE",
+      "field_name": "kickoff_time_local",
+      "investigable": true,
+      "priority": "P0",
+      "season_id": "de-bundesliga:2026-27",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "dependency_reason": "",
+      "dependency_status": "READY",
+      "depends_on": [
+        "teams"
+      ],
+      "entity_key": "openfootball:fixture:05448b672bb926bd92ef",
+      "evidence": [],
+      "evidence_failures": [],
+      "evidence_status": "NONE",
+      "field_name": "kickoff_time_local",
+      "investigable": true,
+      "priority": "P0",
+      "season_id": "de-bundesliga:2026-27",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "dependency_reason": "",
+      "dependency_status": "READY",
+      "depends_on": [
+        "teams"
+      ],
+      "entity_key": "openfootball:fixture:06992dea6d56bdb287a7",
+      "evidence": [],
+      "evidence_failures": [],
+      "evidence_status": "NONE",
+      "field_name": "kickoff_time_local",
+      "investigable": true,
+      "priority": "P0",
+      "season_id": "de-bundesliga:2026-27",
+      "state": "MISSING"
+    }
+  ],
+  "queue_sha256": "a566a60d168a14990e08c491796f785e4f0ea4c1f124075f70566ec57baa6966",
+  "queue_version": "completion-investigation-queue-v1"
+}
