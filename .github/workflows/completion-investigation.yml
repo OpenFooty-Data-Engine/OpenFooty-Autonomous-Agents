@@ -16,6 +16,7 @@ on:
         default: "2026-27"
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -46,19 +47,83 @@ jobs:
       - name: Install engine
         run: python -m pip install -e ./engine
 
+      - name: Restore latest canonical collection snapshot
+        id: canonical_data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          engine_repo="OpenFooty-Data-Engine/OpenFooty-Data-Engine"
+          run_id="$(gh run list --repo "$engine_repo" --workflow collect-football-data.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -z "$run_id" ]; then
+            echo "::error::No successful engine collection run is available; refusing to build a queue from an empty snapshot."
+            exit 1
+          fi
+          artifact="$(gh api "repos/$engine_repo/actions/runs/$run_id/artifacts" --jq '.artifacts[] | select(.name | startswith("openfooty-csv-")) | .name' | head -1)"
+          if [ -z "$artifact" ]; then
+            echo "::error::Engine run $run_id has no openfooty-csv artifact; refusing to build a queue from an empty snapshot."
+            exit 1
+          fi
+          rm -rf canonical-artifact
+          mkdir -p canonical-artifact
+          gh run download "$run_id" --repo "$engine_repo" --name "$artifact" --dir canonical-artifact
+          data_dir="$(find canonical-artifact -name fixtures.csv -printf '%h\n' | head -1)"
+          if [ -z "$data_dir" ]; then
+            echo "::error::Canonical artifact $artifact contains no fixtures.csv."
+            exit 1
+          fi
+          for name in teams.csv seasons.csv fixtures.csv; do
+            if [ ! -s "$data_dir/$name" ]; then
+              echo "::error::Canonical snapshot is missing $name in $data_dir"
+              exit 1
+            fi
+          done
+          echo "data_dir=$data_dir" >> "$GITHUB_OUTPUT"
+          echo "Canonical data directory: $data_dir (engine run $run_id, artifact $artifact)"
+
+      - name: Download recent quarantine artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          mkdir -p quarantine-inputs
+          download() {
+            wf="$1"; prefix="$2"; dest="$3"
+            run_id="$(gh run list --repo OpenFooty-Data-Engine/OpenFooty-Data-Engine --workflow "$wf" --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)"
+            if [ -z "$run_id" ]; then
+              echo "No successful $wf run is available."
+              return 0
+            fi
+            artifact="$(gh api "repos/OpenFooty-Data-Engine/OpenFooty-Data-Engine/actions/runs/$run_id/artifacts" --jq ".artifacts[] | select(.name | startswith(\"$prefix\")) | .name" 2>/dev/null | head -1)"
+            if [ -z "$artifact" ]; then
+              echo "No $prefix artifact on $wf run $run_id."
+              return 0
+            fi
+            mkdir -p "$dest"
+            gh run download "$run_id" --repo OpenFooty-Data-Engine/OpenFooty-Data-Engine --name "$artifact" --dir "$dest" || true
+            echo "Downloaded $artifact from $wf run $run_id"
+          }
+          download football_charts_fixture_quarantine.yml football-charts-daily- quarantine-inputs/football-charts
+          download goal-api-multicomp-fixture-capture.yml goal-api-multicomp-fixtures- quarantine-inputs/goal-api
+          download api-ninjas-daily-fixture-snapshot.yml api-ninjas-daily-fixture-snapshot- quarantine-inputs/api-ninjas
+          download collect-datasportsapi-fixture-statistics.yml datasportsapi-fixture-statistics- quarantine-inputs/datasportsapi
+
       - name: Build the field-level completion queue
         id: queue
         env:
           COMPLETION_SEASON: ${{ github.event.inputs.season || '2026-27' }}
+          CANONICAL_DATA_DIR: ${{ steps.canonical_data.outputs.data_dir }}
         run: |
           python - <<'PY'
           import json, os
           from openfooty.completion_queue import build_completion_queue, write_completion_queue
           from openfooty.csv_store import CsvStore
 
+          observations = ["quarantine-inputs"] if os.path.isdir("quarantine-inputs") else []
           queue = build_completion_queue(
-              CsvStore("engine/data/processed"),
+              CsvStore(os.environ["CANONICAL_DATA_DIR"]),
               current_season=os.environ["COMPLETION_SEASON"],
+              observation_paths=observations,
           )
           path = write_completion_queue(queue, "completion-run")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
@@ -75,6 +140,7 @@ jobs:
         id: prediction_queue
         env:
           COMPLETION_SEASON: ${{ github.event.inputs.season || '2026-27' }}
+          CANONICAL_DATA_DIR: ${{ steps.canonical_data.outputs.data_dir }}
         run: |
           python - <<'PY'
           import json, os
@@ -85,7 +151,7 @@ jobs:
           from openfooty.csv_store import CsvStore
 
           queue = build_prediction_completion_queue_from_store(
-              CsvStore("engine/data/processed"),
+              CsvStore(os.environ["CANONICAL_DATA_DIR"]),
           )
           path = write_prediction_completion_queue(queue, "completion-run")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
