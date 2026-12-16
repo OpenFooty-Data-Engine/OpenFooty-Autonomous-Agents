@@ -349,6 +349,14 @@ def validate_candidate(
             "validator_reason": reason,
         }
 
+    hard = str(item.get("abstain_reason") or "").strip()
+    if hard:
+        return {
+            **base, "proposed_value": "", "source_url": "", "retrieved_at_utc": "",
+            "quoted_evidence": "", "confidence": 0, "abstain_reason": hard,
+            "validator_outcome": "ABSTAIN", "validator_reason": hard,
+        }
+
     if supplied:
         evidence_id = str(envelope.get("evidence_id") or "").strip()
         if not evidence_id:
@@ -378,14 +386,6 @@ def validate_candidate(
             "source_url": supplied_url,
             "retrieved_at_utc": supplied_retrieved,
             "quoted_evidence": supplied_quote,
-        }
-
-    hard = str(item.get("abstain_reason") or "").strip()
-    if hard:
-        return {
-            **base, "proposed_value": "", "source_url": "", "retrieved_at_utc": "",
-            "quoted_evidence": "", "confidence": 0, "abstain_reason": hard,
-            "validator_outcome": "ABSTAIN", "validator_reason": hard,
         }
 
     try:
