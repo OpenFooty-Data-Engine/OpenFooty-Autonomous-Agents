@@ -124,7 +124,6 @@ def build_evidence_investigator(
     model_overrides: Mapping[str, str] | None = None,
 ) -> Callable[[str], Any]:
     """Return an evidence-first investigator using only explicit free routes."""
-    quota_ledger = ledger if ledger is not None else GitHubQuotaLedger()
     ordered = tuple(
         provider.strip().lower() for provider in providers
         if provider.strip().lower() in FREE_INVESTIGATOR_ORDER
@@ -132,6 +131,7 @@ def build_evidence_investigator(
     if not ordered:
         raise ValueError("At least one free investigator provider is required")
     _validate_model_overrides(ordered, model_overrides)
+    quota_ledger = ledger if ledger is not None else GitHubQuotaLedger()
 
     def investigate(prompt: str):
         last_error: ProviderError | None = None

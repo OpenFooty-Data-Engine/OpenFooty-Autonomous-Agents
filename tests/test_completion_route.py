@@ -197,6 +197,7 @@ class FreeOverrideValidationTests(unittest.TestCase):
         from openfooty_agents.providers.completion_route import build_evidence_investigator
 
         build_evidence_investigator(
+            ledger=object(),
             providers=("cloudflare",),
             model_overrides={"cloudflare": "@cf/meta/llama-3.1-8b-instruct"},
         )
