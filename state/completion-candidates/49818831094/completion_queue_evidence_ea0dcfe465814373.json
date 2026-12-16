@@ -1,0 +1,383 @@
+{
+  "discovery": {
+    "discovery_version": "evidence-discovery-v1",
+    "failures": [
+      {
+        "reason": "INVALID_SITEMAP: host is not allowlisted: eredivisie.com",
+        "source_id": "eredivisie",
+        "url": "https://eredivisie.com/sitemaps-1-sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/sitemap_index.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/sitemap.xml.gz"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/wp-sitemap.xml"
+      },
+      {
+        "reason": "INVALID_SITEMAP: no <loc> entries found",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/en/sitemap/galleries/index.xml"
+      },
+      {
+        "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy: The read operation timed out",
+        "source_id": "bayern",
+        "url": "https://fcbayern.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/sitemap_index.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/sitemap.xml.gz"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/wp-sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/sitemap_index.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/sitemap.xml.gz"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/wp-sitemap.xml"
+      },
+      {
+        "reason": "INVALID_SITEMAP: no <loc> entries found",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/it/xml-sitemap/sitemap_jofc.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "tottenham",
+        "url": "https://www.tottenhamhotspur.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "tottenham",
+        "url": "https://www.tottenhamhotspur.com/sitemap_index.xml"
+      },
+      {
+        "reason": "INVALID_SITEMAP: no <loc> entries found",
+        "source_id": "tottenham",
+        "url": "https://www.tottenhamhotspur.com/sitemap.xml.gz"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "tottenham",
+        "url": "https://www.tottenhamhotspur.com/wp-sitemap.xml"
+      },
+      {
+        "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+        "source_id": "bundesliga",
+        "url": "https://www.bundesliga.com/de/bundesliga/news/sv-werder-bremen-bayer-04-leverkusen-spieltag-13-spielbericht-highlights-40414"
+      }
+    ],
+    "generated_at_utc": "2026-12-16T14:25:27Z",
+    "summary": {
+      "evidence": 3,
+      "failures": 21,
+      "items": 3,
+      "items_with_evidence": 3,
+      "pages_failed": 0,
+      "pages_fetched": 2,
+      "sources_attempted": 7
+    }
+  },
+  "items": [
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "SV 07 Elversberg",
+        "away_team_id": "openfootball:team:432cf75d477f95ec9394",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:005e8c870c4a6b54dbb9",
+        "home_team": "SC Freiburg",
+        "home_team_id": "openfootball:team:4deeb1eedfffa3805843",
+        "kickoff_date": "2027-03-20",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:005e8c870c4a6b54dbb9",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_f3e6ee2e88d0cd06f6accfde",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T142525Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83394,\"matchDateTime\":\"2027-03-20T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-03-20T14:30:00Z\",\"group\":{\"groupName\":\"27. Spieltag\",\"groupOrderID\":27,\"groupID\":50659},\"team1\":{\"teamId\":112,\"teamName\":\"SC Freiburg\",\"shortName\":\"Freiburg\",\"teamIconUrl\":\"https://i.imgur.com/r3mvi0h.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q106394\"},\"team2\":{\"teamId\":198,\"teamName\":\"SV 07 Elversberg\",\"shortName\":\"Elversberg\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/thumb/3/35/SV_Elversberg_Logo.svg/500px-SV_Elversberg_Logo.svg.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"lastUpdateDateTime\":\"2026-07-03T09:08:57.737\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T142525Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:25:25Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [
+        {
+          "reason": "INVALID_SITEMAP: host is not allowlisted: eredivisie.com",
+          "source_id": "eredivisie",
+          "url": "https://eredivisie.com/sitemaps-1-sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/sitemap_index.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/sitemap.xml.gz"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/wp-sitemap.xml"
+        },
+        {
+          "reason": "INVALID_SITEMAP: no <loc> entries found",
+          "source_id": "barcelona",
+          "url": "https://www.fcbarcelona.com/en/sitemap/galleries/index.xml"
+        },
+        {
+          "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy: The read operation timed out",
+          "source_id": "bayern",
+          "url": "https://fcbayern.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/sitemap_index.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/sitemap.xml.gz"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "chelsea",
+          "url": "https://www.chelseafc.com/wp-sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/sitemap_index.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/sitemap.xml.gz"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/wp-sitemap.xml"
+        },
+        {
+          "reason": "INVALID_SITEMAP: no <loc> entries found",
+          "source_id": "juventus",
+          "url": "https://www.juventus.com/it/xml-sitemap/sitemap_jofc.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "tottenham",
+          "url": "https://www.tottenhamhotspur.com/sitemap.xml"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "tottenham",
+          "url": "https://www.tottenhamhotspur.com/sitemap_index.xml"
+        },
+        {
+          "reason": "INVALID_SITEMAP: no <loc> entries found",
+          "source_id": "tottenham",
+          "url": "https://www.tottenhamhotspur.com/sitemap.xml.gz"
+        },
+        {
+          "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+          "source_id": "tottenham",
+          "url": "https://www.tottenhamhotspur.com/wp-sitemap.xml"
+        }
+      ],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "2265326b27a31df3c2da114de39be8f6933e739cc9cd27add069cf634bafc613",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Bayer 04 Leverkusen",
+        "away_team_id": "openfootball:team:c7685ddeeed81cf6be08",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:0068810a06e37945cd04",
+        "home_team": "SV Werder Bremen",
+        "home_team_id": "openfootball:team:9800a41314086f7fe0f4",
+        "kickoff_date": "2026-12-12",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:0068810a06e37945cd04",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_e5537f1786cdd0030b019400",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T142525Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83271,\"matchDateTime\":\"2026-12-13T19:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2026-12-13T18:30:00Z\",\"group\":{\"groupName\":\"13. Spieltag\",\"groupOrderID\":13,\"groupID\":50645},\"team1\":{\"teamId\":134,\"teamName\":\"SV Werder Bremen\",\"shortName\":\"Bremen\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/b/be/SV-Werder-Bremen-Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":null},\"team2\":{\"teamId\":6,\"teamName\":\"Bayer 04 Leverkusen\",\"shortName\":\"Leverkusen\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/de/f/f7/Bayer_Leverkusen_Logo.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q104761\"},\"lastUpdateDateTime\":\"2026-12-13T21:24:04.423\",\"matchIsFinished\":true,\"matchResults\":[{\"resultID\":132874,\"resultName\":\"Halbzeit\",\"pointsTeam1\":0,\"pointsTeam2\":1,\"resultOrderID\":1,\"resultTypeID\":1,\"resultTypeKind\":\"HalfTime\",\"resultDescription\":\"Ergebnis nach Ende der ersten Halbzeit\"},{\"resultID\":132875,\"resultName\":\"Endergebnis\",\"pointsTeam1\":0,\"pointsTeam2\":3,\"resultOrderID\":2,\"resultTypeID\":2,\"resultTypeKind\":\"After90Minutes\",\"resultDescription\":\"Ergebnis nach Ende der offiziellen Spielzeit\"}],\"goals\":[{\"goalID\":155862,\"scoreTeam1\":0,\"scoreTeam2\":1,\"matchMinute\":26,\"goalGetterID\":23576,\"goalGetterName\":\"C. Kofane\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":155879,\"scoreTeam1\":0,\"scoreTeam2\":2,\"matchMinute\":51,\"goalGetterID\":28268,\"goalGetterName\":\"A. Moreira\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null},{\"goalID\":155883,\"scoreTeam1\":0,\"scoreTeam2\":3,\"matchMinute\":88,\"goalGetterID\":19030,\"goalGetterName\":\"M. Tillman\",\"scoringTeamId\":6,\"isPenalty\":false,\"isOwnGoal\":false,\"isOvertime\":false,\"comment\":null}],\"location\":{\"locationID\":36,\"locationCity\":\"Bremen\",\"locationStadium\":\"Weserstadion\"},\"numberOfViewers\":40157}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T142525Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:25:25Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [
+        {
+          "reason": "SOURCE_REQUEST_BUDGET_EXHAUSTED",
+          "source_id": "bundesliga",
+          "url": "https://www.bundesliga.com/de/bundesliga/news/sv-werder-bremen-bayer-04-leverkusen-spieltag-13-spielbericht-highlights-40414"
+        }
+      ],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "76a71dca54a208e31508f2b300f8ed7754bbef515bcfc15978c02c877e8b4f68",
+      "observations": [
+        {
+          "observed_value": "18:30:00",
+          "retrieved_at_utc": "2026-12-16T14:23:23Z",
+          "source_id": "raw",
+          "source_url": "https://www.football-charts.com/leagues/germany/bundesliga?ref=api"
+        }
+      ],
+      "observed_values": [
+        "18:30:00"
+      ],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "raw",
+      "state": "MISSING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "de-bundesliga",
+      "current_value": "",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Eintracht Frankfurt",
+        "away_team_id": "openfootball:team:731a769d7692b18913d0",
+        "competition_id": "de-bundesliga",
+        "fixture_id": "openfootball:fixture:05394371371bfc37cdfb",
+        "home_team": "1. FC Köln",
+        "home_team_id": "openfootball:team:518e137f6dfca985127d",
+        "kickoff_date": "2027-02-27",
+        "kickoff_utc": "",
+        "season_id": "de-bundesliga:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:05394371371bfc37cdfb",
+      "evidence": [
+        {
+          "authority": 0.8,
+          "content_sha256": "1208c4d0495b37664233b93f884262edbc3a023a6d89617e7007f41605f55a08",
+          "evidence_id": "ev_7d372a148675ad0d7d985004",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openligadb",
+          "metadata_path": "completion-run/evidence/openligadb/20261216T142525Z_1208c4d0495b3766.metadata.json",
+          "quote": "{\"matchID\":83361,\"matchDateTime\":\"2027-02-27T15:30:00\",\"timeZoneID\":\"W. Europe Standard Time\",\"leagueId\":4937,\"leagueName\":\"1. Fußball-Bundesliga 2026/2027\",\"leagueSeason\":2026,\"leagueShortcut\":\"bl1\",\"matchDateTimeUTC\":\"2027-02-27T14:30:00Z\",\"group\":{\"groupName\":\"23. Spieltag\",\"groupOrderID\":23,\"groupID\":50655},\"team1\":{\"teamId\":65,\"teamName\":\"1. FC Köln\",\"shortName\":\"Köln\",\"teamIconUrl\":\"https://upload.wikimedia.org/wikipedia/commons/0/01/1._FC_Koeln_Logo_2014%E2%80%93.svg\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q104770\"},\"team2\":{\"teamId\":91,\"teamName\":\"Eintracht Frankfurt\",\"shortName\":\"Frankfurt\",\"teamIconUrl\":\"https://i.imgur.com/X8NFkOb.png\",\"teamGroupName\":null,\"tla\":null,\"wikidataId\":\"Q38245\"},\"lastUpdateDateTime\":\"2026-07-03T08:54:05.92\",\"matchIsFinished\":false,\"matchResults\":[],\"goals\":[],\"location\":null,\"numberOfViewers\":null}",
+          "raw_evidence_path": "completion-run/evidence/openligadb/20261216T142525Z_1208c4d0495b3766.json",
+          "retrieved_at_utc": "2026-12-16T14:25:25Z",
+          "source_category": "public_dataset",
+          "source_id": "openligadb",
+          "source_name": "OpenLigaDB",
+          "url": "https://api.openligadb.de/getmatchdata/bl1/2026/"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "2a0bfa368c47c5f0bb5fc795e378b89fa61738471b70c0362134b8c9b8043413",
+      "observations": [],
+      "observed_values": [],
+      "season_id": "de-bundesliga:2026-27",
+      "source_id": "",
+      "state": "MISSING"
+    }
+  ],
+  "queue_sha256": "ea0dcfe465814373ad3d3964d2dcf0fb9bd1f520e6a6ba26599bc7c80a7a2f8d",
+  "queue_version": "completion-investigation-queue-v1"
+}

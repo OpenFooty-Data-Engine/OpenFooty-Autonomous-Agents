@@ -1,0 +1,43 @@
+{
+  "current_season": null,
+  "generated_at_utc": "2026-12-16T14:25:37.772431Z",
+  "groups": [
+    {
+      "abstained": 0,
+      "accepted": 2,
+      "accepted_share_of_queued": 1.0,
+      "competition_id": "de-bundesliga",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 2,
+      "provider": "canonical",
+      "queued_incomplete": 2,
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 2
+    },
+    {
+      "abstained": 0,
+      "accepted": 1,
+      "accepted_share_of_queued": 1.0,
+      "competition_id": "de-bundesliga",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 1,
+      "provider": "raw",
+      "queued_incomplete": 1,
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 1
+    }
+  ],
+  "queue_sha256": "ea0dcfe465814373ad3d3964d2dcf0fb9bd1f520e6a6ba26599bc7c80a7a2f8d",
+  "report_sha256": "e95118faebde1f8a6bd8eda08c2c4067f51b7b7d723fb7495cdb8a617c39310e",
+  "report_version": "completion-report-v1",
+  "summary": {
+    "abstained": 0,
+    "accepted": 3,
+    "important_limit": "verified_completeness_after_if_promoted counts accepted candidates only. No candidate is promoted by this report; canonical fixtures and results are unchanged.",
+    "proposed": 3,
+    "queued_incomplete": 3,
+    "rejected": 0
+  }
+}
