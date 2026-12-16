@@ -104,8 +104,13 @@ def default_quota_store(environ: Mapping[str, str] | None = None):
     )
 
 
-def quota_ledger_from_environment(environ: Mapping[str, str] | None = None):
-    """Return a ledger only when the owner explicitly enabled provider quotas."""
+def quota_ledger_from_environment(
+    environ: Mapping[str, str] | None = None,
+) -> ProviderQuotaLedger | None:
+    """Return a ledger only when the owner explicitly enabled provider quotas.
+
+    Callers must treat None as "tracking disabled", not as an empty ledger.
+    """
     values = os.environ if environ is None else environ
     if values.get("OPENFOOTY_PROVIDER_QUOTA_ENABLED", "").strip().lower() != "true":
         return None

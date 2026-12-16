@@ -137,6 +137,31 @@ class ProviderQuotaTests(unittest.TestCase):
         self.assertEqual(document["providers"]["gemini"]["requests_today"], 1)
         self.assertEqual(document["providers"]["cloudflare"]["requests_today"], 2)
 
+    def test_ledger_save_reloads_after_a_cas_conflict(self):
+        from openfooty_agents.coordinator.ledger import LedgerConflictError
+        from openfooty_agents.providers.provider_quota import _LedgerQuotaStore
+
+        class ConflictStore:
+            def __init__(self):
+                self.attempts = 0
+
+            def load_json_document(self):
+                self.attempts += 1
+                return {
+                    "version": 1,
+                    "providers": {"gemini": {"requests_today": self.attempts}},
+                }, f"sha-{self.attempts}"
+
+            def save_json_document(self, document, expected_blob_sha):
+                if expected_blob_sha == "sha-1":
+                    raise LedgerConflictError("conflict")
+                return "sha-2"
+
+        store = ConflictStore()
+        _LedgerQuotaStore(store).save({"cloudflare": {"requests_today": 3}})
+
+        self.assertEqual(store.attempts, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
