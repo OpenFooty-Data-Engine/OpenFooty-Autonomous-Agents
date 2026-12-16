@@ -102,6 +102,18 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         item = _item("kickoff_time_local", quote, state="CONFLICTING")
         self.assertIsNone(extract_supplied_value(item))
 
+    def test_top_level_venue_is_used_when_the_container_has_no_venue(self):
+        quote = json.dumps({
+            "location": {"city": "Dortmund"},
+            "venue": "Emirates Stadium",
+        })
+        envelope = extract_supplied_value(_item("venue", quote))
+        self.assertEqual(envelope["proposed_value"], "Emirates Stadium")
+
+    def test_date_only_value_is_not_a_local_kickoff_time(self):
+        quote = json.dumps({"matchDateTime": "2026-12-19"})
+        self.assertIsNone(extract_supplied_value(_item("kickoff_time_local", quote)))
+
     def test_nested_stadium_wins_over_a_top_level_location_string(self):
         quote = json.dumps({
             "location": "Dortmund",

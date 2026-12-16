@@ -24,6 +24,8 @@ _FIELD_ALIASES: dict[str, tuple[str, ...]] = {
 
 
 def _time_part(value: str) -> str:
+    # A date without a clock time cannot satisfy kickoff_time_local. Return
+    # empty so the worker falls back instead of proposing a misleading value.
     text = value.strip()
     if "T" in text:
         text = text.split("T", 1)[1]
