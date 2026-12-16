@@ -100,7 +100,7 @@ jobs:
               return 0
             fi
             mkdir -p "$dest"
-            gh run download "$run_id" --repo OpenFooty-Data-Engine/OpenFooty-Data-Engine --name "$artifact" --dir "$dest" || true
+            gh run download "$run_id" --repo OpenFooty-Data-Engine/OpenFooty-Data-Engine --name "$artifact" --dir "$dest"
             echo "Downloaded $artifact from $wf run $run_id"
           }
           download football_charts_fixture_quarantine.yml football-charts-daily- quarantine-inputs/football-charts
