@@ -82,6 +82,10 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         item = _item("kickoff_time_local", quote, state="CONFLICTING")
         self.assertIsNone(extract_supplied_value(item))
 
+    def test_nested_unrelated_key_is_not_used_for_the_field(self):
+        quote = json.dumps({"location": {"matchDateTime": "2026-12-19T15:30:00"}})
+        self.assertIsNone(extract_supplied_value(_item("venue", quote)))
+
     def test_value_must_come_from_the_requested_field_alias(self):
         quote = json.dumps({"note": "15:30", "attendance": 75000})
         item = _item("kickoff_time_local", quote)

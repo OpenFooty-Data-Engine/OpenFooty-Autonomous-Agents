@@ -34,31 +34,41 @@ def _time_part(value: str) -> str:
     return ""
 
 
-def _walk(value: Any, aliases: tuple[str, ...]) -> tuple[str, str]:
-    if isinstance(value, Mapping):
-        for alias in aliases:
-            candidate = value.get(alias)
-            if isinstance(candidate, str) and candidate.strip():
-                return alias, candidate.strip()
-        for nested in value.values():
-            found = _walk(nested, aliases)
-            if found[0]:
-                return found
-    elif isinstance(value, list):
-        for nested in value:
-            found = _walk(nested, aliases)
-            if found[0]:
-                return found
-    return "", ""
+_TOP_LEVEL_ALIASES: dict[str, tuple[str, ...]] = {
+    "kickoff_time_local": (
+        "kickoff_time_local", "matchDateTime", "kickoffTime", "kickoff_time", "time",
+    ),
+    "kickoff_timezone": ("kickoff_timezone", "timeZoneID", "timezone", "time_zone"),
+}
+
+_NESTED_ALIASES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "venue": ("location", ("locationStadium", "locationCity", "venue", "stadium")),
+    "round": ("group", ("groupName", "round", "matchday")),
+}
+
+
+def _string(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 def _value_for(field_name: str, payload: Mapping[str, Any]) -> tuple[str, str]:
-    alias, raw = _walk(payload, _FIELD_ALIASES[field_name])
-    if not alias or not raw:
-        return "", ""
-    if field_name == "kickoff_time_local":
-        return alias, _time_part(raw)
-    return alias, raw
+    aliases = _FIELD_ALIASES[field_name]
+    for alias in aliases:
+        value = _string(payload.get(alias))
+        if value:
+            if field_name == "kickoff_time_local":
+                value = _time_part(value)
+            return alias, value
+    container_key, nested_aliases = _NESTED_ALIASES.get(field_name, ("", ()))
+    container = payload.get(container_key) if container_key else None
+    if isinstance(container, Mapping):
+        for alias in nested_aliases:
+            value = _string(container.get(alias))
+            if value:
+                if field_name == "kickoff_time_local":
+                    value = _time_part(value)
+                return alias, value
+    return "", ""
 
 
 def extract_supplied_value(item: Mapping[str, Any]) -> dict[str, Any] | None:
