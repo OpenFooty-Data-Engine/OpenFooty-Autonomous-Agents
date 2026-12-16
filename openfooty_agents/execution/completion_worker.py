@@ -84,7 +84,12 @@ DEFAULT_ALLOWED_HOSTS = frozenset({
     "datencenter.dfb.de", "www.eredivisie.nl", "www.ligaportugal.pt",
     "www.espn.com", "www.openligadb.de", "api.openligadb.de",
     "www.football-data.co.uk", "raw.githubusercontent.com", "github.com",
-    "www.statsbomb.com",
+    "www.statsbomb.com", "www.arsenal.com", "www.chelseafc.com",
+    "www.liverpoolfc.com", "www.mancity.com", "www.manutd.com",
+    "www.tottenhamhotspur.com", "www.nottinghamforest.co.uk",
+    "www.realmadrid.com", "www.fcbarcelona.com", "fcbayern.com",
+    "www.juventus.com", "www.psg.fr", "www.thefa.com",
+    "www.wikidata.org", "query.wikidata.org", "web.archive.org", "archive.org",
 })
 DEFAULT_AGGREGATOR_HOSTS = frozenset({
     "open-matchday", "strikerapi", "sportstatsapi", "sportsapipro",
@@ -120,27 +125,69 @@ def is_aggregator_host(url: str, aggregator_hosts: Iterable[str] = DEFAULT_AGGRE
     return bool(host) and _host_matches(host, aggregator_hosts)
 
 
-def build_investigation_prompt(item: Mapping[str, Any]) -> str:
+def build_investigation_prompt(
+    item: Mapping[str, Any],
+    *,
+    require_supplied_evidence: bool = False,
+) -> str:
     """Build one deterministic, read-only investigation prompt."""
-    return (
-        "You are a football data-completion investigator. Use public web search to "
-        "find evidence for exactly one field. Never guess and never use an aggregator "
-        "mirror as independent evidence.\n\n"
+    evidence = [
+        row for row in (item.get("evidence") or [])
+        if isinstance(row, Mapping)
+    ]
+    header = (
+        "You are a football data-completion investigator. Interpret only the "
+        "evidence supplied below. Do not search the web, do not invent a URL, "
+        "and do not quote a page that is not supplied.\n\n"
+    )
+    body = (
         f"dataset: {item.get('dataset')}\n"
         f"entity_key: {item.get('entity_key')}\n"
         f"field_name: {item.get('field_name')}\n"
         f"current_state: {item.get('state')}\n"
         f"current_value: {item.get('current_value') or ''}\n"
-        f"observed_values: {json.dumps(item.get('observed_values') or [], sort_keys=True)}\n\n"
+        f"observed_values: {json.dumps(item.get('observed_values') or [], sort_keys=True)}\n"
+    )
+    if evidence:
+        supplied = [
+            {
+                "evidence_id": row.get("evidence_id"),
+                "source_id": row.get("source_id"),
+                "url": row.get("url"),
+                "retrieved_at_utc": row.get("retrieved_at_utc"),
+                "quote": row.get("quote"),
+            }
+            for row in evidence
+        ]
+        return (
+            header
+            + body
+            + "\nSupplied evidence:\n"
+            + json.dumps(supplied, indent=2, sort_keys=True)
+            + "\n\nReturn exactly one JSON object with these keys:\n"
+            "- proposed_value: string copied or normalized from one supplied quote\n"
+            "- evidence_id: the exact evidence_id that supports proposed_value\n"
+            "- confidence: number between 0 and 1\n"
+            "- adjudication: optional object with evidence_ids (at least two supplied "
+            "IDs) and reason, required when observed_values disagree\n\n"
+            "Do not return source_url or quoted_evidence. If no supplied evidence "
+            "supports a value, return {\"proposed_value\": \"\", \"evidence_id\": \"\", "
+            "\"confidence\": 0}. Do not explain outside JSON."
+        )
+    if require_supplied_evidence:
+        return header + body + "\nNo verified evidence was supplied; abstain.\n"
+    return (
+        header
+        + body
+        + "\nNo supplied evidence is available. This legacy route may cite one "
+        "HTTPS official source.\n\n"
         "Return exactly one JSON object with these keys:\n"
-        "- proposed_value: string (the value you found)\n"
+        "- proposed_value: string\n"
         "- source_url: HTTPS URL on an official league/club or approved public source\n"
         "- retrieved_at_utc: ISO-8601 timestamp with Z or an offset\n"
-        "- quoted_evidence: the verbatim sentence/table row from the source that "
-        "supports proposed_value (for a timezone, include the UTC offset)\n"
+        "- quoted_evidence: the verbatim sentence/table row that supports proposed_value\n"
         "- confidence: number between 0 and 1\n"
-        "- adjudication: optional object with sources (list of at least two HTTPS "
-        "URLs) and reason, required when observed_values disagree\n\n"
+        "- adjudication: optional object with sources (at least two HTTPS URLs) and reason\n\n"
         "If you cannot find a source, return {\"proposed_value\": \"\", "
         "\"source_url\": \"\", \"retrieved_at_utc\": \"\", \"quoted_evidence\": \"\", "
         "\"confidence\": 0}. Do not explain outside JSON."
@@ -270,6 +317,7 @@ def validate_candidate(
     response_sha256: str,
     allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_HOSTS,
     aggregator_hosts: Iterable[str] = DEFAULT_AGGREGATOR_HOSTS,
+    evidence: Iterable[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Return an envelope with validator_outcome/validator_reason filled in."""
     base = {
@@ -282,6 +330,25 @@ def validate_candidate(
         "prompt_sha256": prompt_sha256,
         "response_sha256": response_sha256,
     }
+    supplied = [row for row in evidence if isinstance(row, Mapping)]
+    evidence_by_id = {
+        str(row.get("evidence_id") or "").strip(): row
+        for row in supplied
+        if str(row.get("evidence_id") or "").strip()
+    }
+
+    def reject(reason: str) -> dict[str, Any]:
+        return {
+            **base,
+            "proposed_value": str(envelope.get("proposed_value") or ""),
+            "source_url": str(envelope.get("source_url") or ""),
+            "retrieved_at_utc": str(envelope.get("retrieved_at_utc") or ""),
+            "quoted_evidence": str(envelope.get("quoted_evidence") or ""),
+            "confidence": envelope.get("confidence"),
+            "validator_outcome": "REJECT",
+            "validator_reason": reason,
+        }
+
     hard = str(item.get("abstain_reason") or "").strip()
     if hard:
         return {
@@ -290,8 +357,51 @@ def validate_candidate(
             "validator_outcome": "ABSTAIN", "validator_reason": hard,
         }
 
+    if supplied:
+        evidence_id = str(envelope.get("evidence_id") or "").strip()
+        if not evidence_id:
+            return reject("EVIDENCE_ID_REQUIRED")
+        chosen = evidence_by_id.get(evidence_id)
+        if chosen is None:
+            return reject("EVIDENCE_ID_NOT_SUPPLIED")
+        authority = chosen.get("authority")
+        content_sha256 = str(chosen.get("content_sha256") or "").strip()
+        if (
+            isinstance(authority, bool)
+            or not isinstance(authority, (int, float))
+            or not 0 <= authority <= 1
+            or len(content_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in content_sha256)
+        ):
+            return reject("EVIDENCE_METADATA_MISSING")
+        if (
+            str(item.get("field_name") or "") in {
+                "kickoff_utc", "kickoff_time_local", "kickoff_timezone",
+            }
+            and not str(chosen.get("source_name") or "").strip()
+        ):
+            return reject("EVIDENCE_SOURCE_NAME_REQUIRED")
+        supplied_url = str(chosen.get("url") or "").strip()
+        supplied_quote = str(chosen.get("quote") or "").strip()
+        supplied_retrieved = str(chosen.get("retrieved_at_utc") or "").strip()
+        if envelope.get("source_url") and str(envelope.get("source_url")).strip() != supplied_url:
+            return reject("MODEL_SUPPLIED_SOURCE_URL")
+        if envelope.get("quoted_evidence") and str(envelope.get("quoted_evidence")).strip() != supplied_quote:
+            return reject("MODEL_SUPPLIED_QUOTE")
+        envelope = {
+            **envelope,
+            "source_url": supplied_url,
+            "retrieved_at_utc": supplied_retrieved,
+            "quoted_evidence": supplied_quote,
+        }
+
     try:
         value = str(envelope.get("proposed_value") or "").strip()
+        if str(item.get("field_name") or "") == "kickoff_time_local" and "T" in value:
+            try:
+                value = datetime.fromisoformat(value).strftime("%H:%M")
+            except ValueError:
+                pass
         source_url = str(envelope.get("source_url") or "").strip()
         quote = str(envelope.get("quoted_evidence") or "").strip()
         confidence = envelope.get("confidence")
@@ -358,17 +468,28 @@ def validate_candidate(
         if not isinstance(adjudication, Mapping):
             reasons.append("CONTRADICTION_REQUIRES_ADJUDICATION")
         else:
-            sources = adjudication.get("sources")
             reason = adjudication.get("reason")
-            if not isinstance(sources, list) or len(sources) < 2:
-                reasons.append("ADJUDICATION_REQUIRES_TWO_SOURCES")
-            elif any(not isinstance(url, str) or urlparse(url).scheme != "https" for url in sources):
-                reasons.append("ADJUDICATION_SOURCES_MUST_BE_HTTPS")
-            elif not any(is_allowlisted_host(url, allowed_hosts) for url in sources):
-                reasons.append("ADJUDICATION_REQUIRES_AN_OFFICIAL_SOURCE")
+            if supplied:
+                evidence_ids = adjudication.get("evidence_ids")
+                if not isinstance(evidence_ids, list) or len(evidence_ids) < 2:
+                    reasons.append("ADJUDICATION_REQUIRES_TWO_EVIDENCE_IDS")
+                elif any(
+                    not isinstance(value, str) or value not in evidence_by_id
+                    for value in evidence_ids
+                ):
+                    reasons.append("ADJUDICATION_EVIDENCE_ID_NOT_SUPPLIED")
+            else:
+                sources = adjudication.get("sources")
+                if not isinstance(sources, list) or len(sources) < 2:
+                    reasons.append("ADJUDICATION_REQUIRES_TWO_SOURCES")
+                elif any(not isinstance(url, str) or urlparse(url).scheme != "https" for url in sources):
+                    reasons.append("ADJUDICATION_SOURCES_MUST_BE_HTTPS")
+                elif not any(is_allowlisted_host(url, allowed_hosts) for url in sources):
+                    reasons.append("ADJUDICATION_REQUIRES_AN_OFFICIAL_SOURCE")
             if not isinstance(reason, str) or not reason.strip():
                 reasons.append("ADJUDICATION_REQUIRES_A_REASON")
 
+    chosen = evidence_by_id.get(str(envelope.get("evidence_id") or "").strip(), {})
     return {
         **base,
         "proposed_value": value,
@@ -376,6 +497,17 @@ def validate_candidate(
         "retrieved_at_utc": retrieved,
         "quoted_evidence": quote,
         "evidence_sha256": hashlib.sha256(quote.encode("utf-8")).hexdigest(),
+        "evidence_id": str(envelope.get("evidence_id") or "").strip(),
+        "evidence_source_id": str(chosen.get("source_id") or ""),
+        "evidence_authority": chosen.get("authority"),
+        "evidence_content_sha256": str(chosen.get("content_sha256") or ""),
+        "timezone_source": (
+            str(chosen.get("source_name") or chosen.get("source_id") or "")
+            if str(item.get("field_name") or "") in {
+                "kickoff_utc", "kickoff_time_local", "kickoff_timezone",
+            }
+            else ""
+        ),
         "confidence": float(confidence),
         "adjudication": envelope.get("adjudication"),
         "validator_outcome": "REJECT" if reasons else "ACCEPT",
@@ -392,6 +524,7 @@ def run_completion_worker(
     allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_HOSTS,
     aggregator_hosts: Iterable[str] = DEFAULT_AGGREGATOR_HOSTS,
     generated_at_utc: str | None = None,
+    require_supplied_evidence: bool = False,
 ) -> dict[str, Any]:
     """Investigate queued items within a bounded budget and emit candidates."""
     active_budget = budget or InvestigationBudget()
@@ -399,16 +532,35 @@ def run_completion_worker(
     candidates: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
     for item in queue_items:
+        evidence = [
+            row for row in (item.get("evidence") or [])
+            if isinstance(row, Mapping)
+        ]
         if str(item.get("abstain_reason") or "").strip():
-            prompt = build_investigation_prompt(item)
+            prompt = build_investigation_prompt(
+                item, require_supplied_evidence=require_supplied_evidence
+            )
             candidates.append(validate_candidate(
                 item, {}, model_id=model_id,
                 prompt_sha256=_canonical_sha256(prompt),
                 response_sha256=_canonical_sha256(""),
                 allowed_hosts=allowed_hosts, aggregator_hosts=aggregator_hosts,
+                evidence=evidence,
             ))
             continue
-        prompt = build_investigation_prompt(item)
+        if require_supplied_evidence and not evidence:
+            prompt = build_investigation_prompt(item, require_supplied_evidence=True)
+            candidates.append(validate_candidate(
+                {**item, "abstain_reason": "NO_SUPPLIED_EVIDENCE"},
+                {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
+                response_sha256=_canonical_sha256(""),
+                allowed_hosts=allowed_hosts, aggregator_hosts=aggregator_hosts,
+                evidence=evidence,
+            ))
+            continue
+        prompt = build_investigation_prompt(
+            item, require_supplied_evidence=require_supplied_evidence
+        )
         try:
             active_budget.consume(estimate_tokens(prompt))
         except BudgetExhausted as exc:
@@ -437,7 +589,7 @@ def run_completion_worker(
                 {**item, "abstain_reason": "ABSTAINED_NO_MODEL"},
                 {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
                 response_sha256=_canonical_sha256(response_text), allowed_hosts=allowed_hosts,
-                aggregator_hosts=aggregator_hosts,
+                aggregator_hosts=aggregator_hosts, evidence=evidence,
             ))
             continue
         except (ValueError, json.JSONDecodeError):
@@ -462,7 +614,7 @@ def run_completion_worker(
                 {**item, "abstain_reason": "ABSTAINED_INVESTIGATION_ERROR"},
                 {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
                 response_sha256=_canonical_sha256(response_text), allowed_hosts=allowed_hosts,
-                aggregator_hosts=aggregator_hosts,
+                aggregator_hosts=aggregator_hosts, evidence=evidence,
             ))
             continue
 
@@ -471,6 +623,7 @@ def run_completion_worker(
             prompt_sha256=_canonical_sha256(prompt),
             response_sha256=_canonical_sha256(response_text),
             allowed_hosts=allowed_hosts, aggregator_hosts=aggregator_hosts,
+            evidence=evidence,
         ))
 
     counts = {"ACCEPT": 0, "REJECT": 0, "ABSTAIN": 0}
@@ -487,6 +640,13 @@ def run_completion_worker(
             "rejected": counts["REJECT"],
             "abstained": counts["ABSTAIN"],
             "errors": len(errors),
+            "evidence_required": require_supplied_evidence,
+            "items_with_supplied_evidence": sum(
+                1 for item in queue_items if item.get("evidence")
+            ),
+            "items_without_supplied_evidence": sum(
+                1 for item in queue_items if not item.get("evidence")
+            ),
         },
         "candidates": candidates,
         "errors": errors,
