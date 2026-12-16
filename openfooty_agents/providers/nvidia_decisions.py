@@ -141,14 +141,14 @@ def assess(
     key = source.get(key_name, "").strip()
     if not key:
         return RiskAssessment("unknown", detail=f"{key_name} is not set")
-    # The chat lanes may only select a model the owner listed as free. The
-    # decider is a different endpoint but the same account, so it answers to the
-    # same list rather than to an assumption about its price.
+    # The chat lanes may only select a model the owner listed as free, and an
+    # empty list refuses every model there. The decider is a different endpoint
+    # but the same account, so it fails closed the same way.
     allowed = tuple(
         item.strip() for item in source.get("NVIDIA_FREE_MODELS", "").split(",")
         if item.strip()
     )
-    if allowed and DECIDER_MODEL not in allowed:
+    if DECIDER_MODEL not in allowed:
         return RiskAssessment(
             "unknown", detail=f"{DECIDER_MODEL} is not in NVIDIA_FREE_MODELS")
 

@@ -56,18 +56,14 @@ class GateTests(unittest.TestCase):
         self.assertIn("not in NVIDIA_FREE_MODELS", result.detail)
         self.assertFalse(post.called)
 
-    def test_an_unset_allowlist_does_not_block_the_decider(self):
+    def test_an_empty_allowlist_refuses_like_the_chat_lanes(self):
         values = dict(ATTESTED)
-        values.pop("NVIDIA_FREE_MODELS")
-        seen = []
-
-        def post(url, payload, headers, timeout):
-            seen.append(payload["model"])
-            return reply(0.97)
-
-        result = assess("merge this", values=values, post=post)
-        self.assertEqual(result.verdict, "safe")
-        self.assertEqual(seen, ["perplexity-ai/pplx-decider-v1.3"])
+        values["NVIDIA_FREE_MODELS"] = ""
+        with patch.object(nvidia_decisions, "_post") as post:
+            result = assess("merge this", values=values)
+        self.assertEqual(result.verdict, "unknown")
+        self.assertIn("not in NVIDIA_FREE_MODELS", result.detail)
+        self.assertFalse(post.called)
 
     def test_a_body_that_cannot_be_decoded_is_unknown(self):
         def post(url, payload, headers, timeout):
