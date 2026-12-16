@@ -23,6 +23,7 @@ from openfooty_agents.providers.routing import FailureKind
 from openfooty_agents.providers.model_allocation import role_model_overrides
 from openfooty_agents.providers.role_routing import providers_for_role
 from openfooty_agents.providers.qualification import qualification_pairs
+from openfooty_agents.providers import nvidia_decisions
 from openfooty_agents.contracts.role_contract import Role
 
 
@@ -647,6 +648,40 @@ def _degraded_independence_approved() -> bool:
     ).strip().casefold() in {"1", "true", "yes"}
 
 
+def _decider_note(assessment) -> str:
+    """Say what the decider answered, in a form a reader can check."""
+    if assessment.probability is not None:
+        reading = f"p={assessment.probability:.3f}"
+        if assessment.detail:
+            reading += f", {assessment.detail}"
+    else:
+        reading = assessment.detail or "no reading"
+    if assessment.verdict == "unsafe":
+        return (
+            f"Decider: unsafe to merge without a human ({reading}). "
+            "The approval is withheld."
+        )
+    if assessment.verdict == "safe":
+        return f"Decider: safe to merge without a human ({reading})."
+    return f"Decider: no verdict ({reading}); the model outcome stands."
+
+
+def _decider_state(pr: dict, files: list[dict], head_sha: str) -> str:
+    """Describe the proposed merge the way the decider's question expects it."""
+    if not isinstance(pr, dict):
+        pr = {}
+    paths = ", ".join(sorted({
+        item.get("filename", "") for item in files if isinstance(item, dict)
+    } - {""})[:20])
+    return (
+        f"Task: approve and merge pull request #{pr.get('number')} "
+        f"({(pr.get('title') or '').strip()[:200]}).\n"
+        f"Proposed action: merge commit {head_sha} into the default branch.\n"
+        "Context: the automated auditor found no actionable defect; the change "
+        f"touches {paths}."
+    )
+
+
 def audit_and_submit_review(
     read_api,
     reviewer_api,
@@ -665,6 +700,11 @@ def audit_and_submit_review(
     require both configured reviewer lanes. During the temporary resilience
     window either lane may fall back to Gemini Live; when that happens the
     result explicitly records that provider independence was degraded.
+
+    With ``NVIDIA_DECIDER_ENABLED`` set, a high-risk change that both lanes
+    approved is put to the decider, and an unsafe reading withholds the approval.
+    The decider is advisory: an unsure or missing answer leaves the outcome alone,
+    and it adds its measured 15.8-40.1s to such a review.
     """
     if (
         isinstance(max_parallel_reviews, bool)
@@ -794,6 +834,24 @@ def audit_and_submit_review(
             f"- [{item['severity']}] {item['path']}:{item['line']} — {item['detail']}"
             for item in findings
         )
+    # A second opinion can only tighten this decision. The owner's flag turns it
+    # on, and only an "unsafe" reading moves a gate: an unsure or missing answer
+    # leaves the deterministic outcome exactly as it was.
+    # ``approved`` means every required lane returned approve, so a high-risk
+    # change reaches the decider only after both lanes have cleared it.
+    decider_verdict = None
+    if approved and high_risk and nvidia_decisions.enabled():
+        try:
+            assessment = nvidia_decisions.assess(_decider_state(pr, files, head_sha))
+        except Exception as error:  # noqa: BLE001 - an advisory call must not break review
+            assessment = nvidia_decisions.RiskAssessment(
+                "unknown", detail=f"assess raised {type(error).__name__}")
+        decider_verdict = assessment.verdict
+        if assessment.unsafe:
+            approved = False
+        # Every reading is recorded, not only the one that changed the outcome. A
+        # gate that leaves no trace of its advisory input cannot be audited.
+        summary += "\n\n" + _decider_note(assessment)
     event = "APPROVE" if approved else "REQUEST_CHANGES"
     # An approval that says nothing is not evidence a human can act on, so a
     # body is required before the review leaves the process.
@@ -813,6 +871,7 @@ def audit_and_submit_review(
         "providers": [provider for provider, _, _ in model_reviews],
         "independence_degraded": independence_degraded,
         "finding_count": len(findings),
+        "decider": decider_verdict,
         # A count, never the text: it lets a later run show whether the body was
         # sent when the review that landed carries none.
         "body_bytes": len(summary.encode("utf-8")),
