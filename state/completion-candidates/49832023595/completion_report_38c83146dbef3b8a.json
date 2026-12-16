@@ -1,0 +1,30 @@
+{
+  "current_season": null,
+  "generated_at_utc": "2026-12-16T15:26:35.762151Z",
+  "groups": [
+    {
+      "abstained": 0,
+      "accepted": 1,
+      "accepted_share_of_queued": 1.0,
+      "competition_id": "de-bundesliga",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 1,
+      "provider": "canonical",
+      "queued_incomplete": 1,
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 1
+    }
+  ],
+  "queue_sha256": "9e9c5f4b4b740354d5c480e5321864de0fbdbda52fbf30de7f6fe8d5df6ca4bd",
+  "report_sha256": "38c83146dbef3b8abb0eeed2c778815293c8295a5d9d2b2fe222affb67167fbd",
+  "report_version": "completion-report-v1",
+  "summary": {
+    "abstained": 0,
+    "accepted": 1,
+    "important_limit": "verified_completeness_after_if_promoted counts accepted candidates only. No candidate is promoted by this report; canonical fixtures and results are unchanged.",
+    "proposed": 1,
+    "queued_incomplete": 1,
+    "rejected": 0
+  }
+}
