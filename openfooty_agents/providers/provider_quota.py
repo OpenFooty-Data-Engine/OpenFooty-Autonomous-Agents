@@ -146,8 +146,6 @@ class ProviderQuotaLedger:
         try:
             store = default_quota_store(values)
         except ValueError as exc:
-            if "GITHUB_TOKEN" not in str(exc):
-                raise
             store = FileCooldownStore(
                 values.get("OPENFOOTY_PROVIDER_QUOTA_PATH", "").strip() or DEFAULT_PATH
             )

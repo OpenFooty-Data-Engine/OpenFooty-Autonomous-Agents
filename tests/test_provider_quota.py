@@ -96,12 +96,17 @@ class ProviderQuotaTests(unittest.TestCase):
         self.assertEqual(ledger.limits["gemini"], 50)
         self.assertIn("non-negative", ledger.configuration_error)
 
-    def test_unknown_store_mode_is_rejected(self):
-        with self.assertRaises(ValueError):
-            quota_ledger_from_environment({
-                "OPENFOOTY_PROVIDER_QUOTA_ENABLED": "true",
-                "OPENFOOTY_PROVIDER_QUOTA_STORE": "githbu",
-            })
+    def test_unknown_store_mode_falls_back_to_file(self):
+        ledger = quota_ledger_from_environment({
+            "OPENFOOTY_PROVIDER_QUOTA_ENABLED": "true",
+            "OPENFOOTY_PROVIDER_QUOTA_STORE": "githbu",
+            "OPENFOOTY_PROVIDER_QUOTA_PATH": str(
+                Path(self._temp.name) / "fallback-provider-quota.json"
+            ),
+        })
+
+        self.assertIn("store", ledger.configuration_error)
+        self.assertTrue(Path(ledger.store.path).name.endswith("fallback-provider-quota.json"))
 
     def test_github_store_without_a_token_falls_back_to_file(self):
         ledger = quota_ledger_from_environment({
