@@ -131,6 +131,7 @@ class ProviderQuotaLedger:
         self.limits = dict(limits if limits is not None else DEFAULT_DAILY_LIMITS)
         self.configuration_error: str | None = None
         self.last_save_error: str | None = None
+        self._status_cache: dict[str, dict] = {}
         self._now = now or (lambda: datetime.now(timezone.utc))
 
     @classmethod
@@ -166,6 +167,8 @@ class ProviderQuotaLedger:
     def status(self, provider: str, now: datetime | None = None) -> dict:
         current = _utc(now or self._now())
         name = str(provider or "").strip().lower()
+        if now is None and name in self._status_cache:
+            return dict(self._status_cache[name])
         record = self._load().get(name)
         record = dict(record) if isinstance(record, dict) else {}
         cooldown_raw = record.get("cooldown_until_utc")
@@ -185,7 +188,7 @@ class ProviderQuotaLedger:
         retry_after = 0.0
         if cooldown_until is not None:
             retry_after = max(0.0, (cooldown_until - current).total_seconds())
-        return {
+        result = {
             "provider": name,
             "available": available,
             "requests_today": requests_today,
@@ -199,6 +202,9 @@ class ProviderQuotaLedger:
             "retry_after_seconds": retry_after,
             "entitlement_state": str(record.get("entitlement_state") or "OWNER_VERIFIED_FREE"),
         }
+        if now is None:
+            self._status_cache[name] = result
+        return result
 
     def record_success(self, provider: str, *, now: datetime | None = None) -> dict:
         return self._record(provider, outcome="success", now=now)
@@ -249,6 +255,7 @@ class ProviderQuotaLedger:
             record["cooldown_until_utc"] = _iso(current + timedelta(seconds=seconds))
         data[name] = record
         self._save(data)
+        self._status_cache.pop(name, None)
         return self.status(name, now=current)
 
     def snapshot(self) -> dict:
