@@ -1,0 +1,29 @@
+{
+  "current_season": "2026-27",
+  "generated_at_utc": "2026-12-16T14:20:52.264823Z",
+  "items": [],
+  "queue_sha256": "9bd54bd4f4533444e9100f41bf490afbd7a02e686a468e370cfddf23de0b59ec",
+  "queue_version": "completion-queue-v1",
+  "summary": {
+    "by_dataset": {},
+    "by_field": {},
+    "by_inference_warning": {},
+    "by_state": {},
+    "current_season_fixtures": 0,
+    "current_season_results": 0,
+    "external_observation_inputs": 0,
+    "external_observation_load_failure_reasons": {},
+    "external_observation_load_failures": 0,
+    "external_observation_match": {
+      "date_shifted": 0,
+      "external_observations": 0,
+      "matched": 0,
+      "missing_identity": 0,
+      "missing_retrieved_at_utc": 0,
+      "missing_source_url": 0,
+      "unmatched": 0
+    },
+    "note": "MISSING means the canonical field is empty in this snapshot. UNVERIFIED means a value is present without a row-level source_url. CONFLICTING means canonical or provider observations disagree. Provider observations are matched with reviewed aliases for investigation only; the queue never promotes a value and never infers a missing timezone, status or result from a date.",
+    "total_items": 0
+  }
+}

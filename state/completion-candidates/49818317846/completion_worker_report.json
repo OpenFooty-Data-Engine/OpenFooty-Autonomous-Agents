@@ -1,0 +1,75 @@
+{
+  "budget": {
+    "max_requests": 20,
+    "max_tokens": 20000,
+    "requests": 0,
+    "requests_remaining": 20,
+    "tokens": 0,
+    "tokens_remaining": 20000
+  },
+  "errors": [],
+  "generated_at_utc": "2026-12-16T14:20:52.608911Z",
+  "provider_quota": {
+    "cloudflare": {
+      "available": true,
+      "cooldown_until_utc": null,
+      "daily_limit": 50,
+      "entitlement_state": "OWNER_VERIFIED_FREE",
+      "failures_today": 0,
+      "provider": "cloudflare",
+      "quota_exhausted": false,
+      "requests_today": 0,
+      "retry_after_seconds": 0.0,
+      "successes_today": 0
+    },
+    "gemini": {
+      "available": true,
+      "cooldown_until_utc": null,
+      "daily_limit": 50,
+      "entitlement_state": "OWNER_VERIFIED_FREE",
+      "failures_today": 0,
+      "provider": "gemini",
+      "quota_exhausted": false,
+      "requests_today": 0,
+      "retry_after_seconds": 0.0,
+      "successes_today": 0
+    },
+    "kilo": {
+      "available": true,
+      "cooldown_until_utc": null,
+      "daily_limit": 50,
+      "entitlement_state": "OWNER_VERIFIED_FREE",
+      "failures_today": 0,
+      "provider": "kilo",
+      "quota_exhausted": false,
+      "requests_today": 0,
+      "retry_after_seconds": 0.0,
+      "successes_today": 0
+    },
+    "openrouter": {
+      "available": true,
+      "cooldown_until_utc": null,
+      "daily_limit": 50,
+      "entitlement_state": "OWNER_VERIFIED_FREE",
+      "failures_today": 0,
+      "provider": "openrouter",
+      "quota_exhausted": false,
+      "requests_today": 0,
+      "retry_after_seconds": 0.0,
+      "successes_today": 0
+    }
+  },
+  "queue_sha256": "a4be7e9b2a197ca414a3b57adcbd6e62979f40d5e61c1c1a3d3d79d8a0bf679e",
+  "summary": {
+    "abstained": 0,
+    "accepted": 0,
+    "errors": 0,
+    "evidence_required": true,
+    "items_with_supplied_evidence": 0,
+    "items_without_supplied_evidence": 0,
+    "processed": 0,
+    "queue_items": 0,
+    "rejected": 0
+  },
+  "worker_version": "completion-worker-v1"
+}

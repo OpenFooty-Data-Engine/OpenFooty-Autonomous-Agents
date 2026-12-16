@@ -1,0 +1,16 @@
+{
+  "current_season": null,
+  "generated_at_utc": "2026-12-16T14:20:52.743394Z",
+  "groups": [],
+  "queue_sha256": "a4be7e9b2a197ca414a3b57adcbd6e62979f40d5e61c1c1a3d3d79d8a0bf679e",
+  "report_sha256": "e01ebaad43a175f02ccd73b0f074c731974ff0373f24f2e86545e0a8d7b55d8e",
+  "report_version": "completion-report-v1",
+  "summary": {
+    "abstained": 0,
+    "accepted": 0,
+    "important_limit": "verified_completeness_after_if_promoted counts accepted candidates only. No candidate is promoted by this report; canonical fixtures and results are unchanged.",
+    "proposed": 0,
+    "queued_incomplete": 0,
+    "rejected": 0
+  }
+}

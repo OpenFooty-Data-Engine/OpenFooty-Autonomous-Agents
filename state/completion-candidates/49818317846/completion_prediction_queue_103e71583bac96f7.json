@@ -1,0 +1,15 @@
+{
+  "generated_at_utc": "2026-12-16T14:20:52.318234Z",
+  "items": [],
+  "queue_sha256": "103e71583bac96f7ee8658733c0903cd932cac9f5e5dd649ad5807854cfb3afe",
+  "queue_version": "completion-prediction-queue-v1",
+  "summary": {
+    "blocked_items": 0,
+    "by_dataset": {},
+    "by_dependency_status": {},
+    "by_priority": {},
+    "by_state": {},
+    "investigable_items": 0,
+    "total_items": 0
+  }
+}
