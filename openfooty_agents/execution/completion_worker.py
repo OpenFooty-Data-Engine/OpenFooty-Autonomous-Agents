@@ -380,6 +380,11 @@ def validate_candidate(
 
     try:
         value = str(envelope.get("proposed_value") or "").strip()
+        if str(item.get("field_name") or "") == "kickoff_time_local" and "T" in value:
+            try:
+                value = datetime.fromisoformat(value).strftime("%H:%M")
+            except ValueError:
+                pass
         source_url = str(envelope.get("source_url") or "").strip()
         quote = str(envelope.get("quoted_evidence") or "").strip()
         confidence = envelope.get("confidence")
@@ -479,6 +484,13 @@ def validate_candidate(
         "evidence_source_id": str(chosen.get("source_id") or ""),
         "evidence_authority": chosen.get("authority"),
         "evidence_content_sha256": str(chosen.get("content_sha256") or ""),
+        "timezone_source": (
+            str(chosen.get("source_name") or chosen.get("source_id") or "")
+            if str(item.get("field_name") or "") in {
+                "kickoff_utc", "kickoff_time_local", "kickoff_timezone",
+            }
+            else ""
+        ),
         "confidence": float(confidence),
         "adjudication": envelope.get("adjudication"),
         "validator_outcome": "REJECT" if reasons else "ACCEPT",

@@ -334,3 +334,35 @@ class EvidenceFirstWorkerTests(unittest.TestCase):
             [item], lambda prompt: response, require_supplied_evidence=True,
         )
         self.assertEqual(result["candidates"][0]["validator_outcome"], "ACCEPT")
+
+
+class LocalKickoffWorkerTests(unittest.TestCase):
+    def test_normalises_local_datetime_and_records_timezone_source(self):
+        item = _item(
+            field_name="kickoff_time_local",
+            evidence=[{
+                "evidence_id": "ev_1",
+                "source_id": "openligadb",
+                "source_name": "OpenLigaDB",
+                "source_category": "public_dataset",
+                "authority": 0.8,
+                "independence_group": "openligadb",
+                "url": "https://api.openligadb.de/getmatchdata/bl1/2026/",
+                "retrieved_at_utc": "2026-12-16T00:00:00Z",
+                "content_sha256": "a" * 64,
+                "quote": "kickoff_local 2027-03-20T15:30:00",
+            }],
+        )
+        envelope = _envelope(
+            proposed_value="2027-03-20T15:30:00",
+            source_url="https://api.openligadb.de/getmatchdata/bl1/2026/",
+            quoted_evidence="kickoff_local 2027-03-20T15:30:00",
+            evidence_id="ev_1",
+        )
+        result = run_completion_worker(
+            [item], _responder(envelope), require_supplied_evidence=True,
+        )
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+        self.assertEqual(candidate["proposed_value"], "15:30")
+        self.assertEqual(candidate["timezone_source"], "OpenLigaDB")
