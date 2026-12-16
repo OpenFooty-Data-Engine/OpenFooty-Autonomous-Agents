@@ -7,14 +7,15 @@ separate because one provider can expose several free models with one quota.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Mapping
 
 from openfooty_agents.providers.cooldowns import FileCooldownStore
 
+_LOGGER = logging.getLogger(__name__)
 DEFAULT_PATH = "state/provider-quota.json"
 DOCUMENT_VERSION = 1
 DEFAULT_DAILY_LIMITS = {
@@ -67,20 +68,17 @@ class _LedgerQuotaStore:
     def save(self, data: dict) -> None:
         for _ in range(3):
             document, blob_sha = self.store.load_json_document()
-            existing = document.get("providers", {}) if document else {}
+            document = dict(document) if isinstance(document, dict) else {}
+            existing = document.get("providers", {})
             if not isinstance(existing, dict):
                 existing = {}
             merged = dict(existing)
             merged.update(data)
+            document["version"] = DOCUMENT_VERSION
+            document["providers"] = merged
+            document["updated_at"] = int(time.time())
             try:
-                self.store.save_json_document(
-                    {
-                        "version": DOCUMENT_VERSION,
-                        "providers": merged,
-                        "updated_at": int(time.time()),
-                    },
-                    blob_sha,
-                )
+                self.store.save_json_document(document, blob_sha)
                 return
             except Exception as exc:  # noqa: BLE001 - bounded CAS recovery
                 if type(exc).__name__ != "LedgerConflictError" and "HTTP 422" not in str(exc):
@@ -98,7 +96,7 @@ def default_quota_store(environ: Mapping[str, str] | None = None):
         return FileCooldownStore(path)
     token = values.get("GITHUB_TOKEN", "").strip()
     if not token:
-        return FileCooldownStore(path)
+        raise ValueError("GITHUB_TOKEN is required for the GitHub provider quota store")
     from openfooty_agents.integrations.github_ledger import GitHubContentsLedgerStore
 
     return _LedgerQuotaStore(
@@ -127,6 +125,7 @@ class ProviderQuotaLedger:
         self.store = store if store is not None else default_quota_store()
         self.limits = dict(limits if limits is not None else DEFAULT_DAILY_LIMITS)
         self.configuration_error: str | None = None
+        self.last_save_error: str | None = None
         self._now = now or (lambda: datetime.now(timezone.utc))
 
     @classmethod
@@ -152,8 +151,12 @@ class ProviderQuotaLedger:
     def _save(self, data: dict) -> None:
         try:
             self.store.save(data)
-        except Exception:  # noqa: BLE001 - a broken ledger must not block work
-            pass
+            self.last_save_error = None
+        except Exception as exc:  # noqa: BLE001 - a broken ledger must not block work
+            self.last_save_error = f"{type(exc).__name__}: {exc}"
+            _LOGGER.warning(
+                "provider quota ledger write failed: %s", type(exc).__name__,
+            )
 
     def status(self, provider: str, now: datetime | None = None) -> dict:
         current = _utc(now or self._now())
@@ -250,4 +253,6 @@ class ProviderQuotaLedger:
         }
         if self.configuration_error:
             snapshot["configuration_error"] = self.configuration_error
+        if self.last_save_error:
+            snapshot["last_save_error"] = self.last_save_error
         return snapshot

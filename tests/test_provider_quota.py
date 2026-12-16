@@ -103,6 +103,40 @@ class ProviderQuotaTests(unittest.TestCase):
                 "OPENFOOTY_PROVIDER_QUOTA_STORE": "githbu",
             })
 
+    def test_github_store_requires_a_token(self):
+        with self.assertRaises(ValueError):
+            quota_ledger_from_environment({
+                "OPENFOOTY_PROVIDER_QUOTA_ENABLED": "true",
+                "OPENFOOTY_PROVIDER_QUOTA_STORE": "github",
+            })
+
+    def test_ledger_save_preserves_unrelated_document_keys(self):
+        from openfooty_agents.providers.provider_quota import _LedgerQuotaStore
+
+        class FakeStore:
+            def __init__(self):
+                self.saved = None
+
+            def load_json_document(self):
+                return {
+                    "version": 1,
+                    "providers": {"gemini": {"requests_today": 1}},
+                    "owner_note": "keep",
+                }, "sha"
+
+            def save_json_document(self, document, expected_blob_sha):
+                self.saved = (document, expected_blob_sha)
+                return "new-sha"
+
+        store = FakeStore()
+        _LedgerQuotaStore(store).save({"cloudflare": {"requests_today": 2}})
+
+        document, blob_sha = store.saved
+        self.assertEqual(blob_sha, "sha")
+        self.assertEqual(document["owner_note"], "keep")
+        self.assertEqual(document["providers"]["gemini"]["requests_today"], 1)
+        self.assertEqual(document["providers"]["cloudflare"]["requests_today"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()
