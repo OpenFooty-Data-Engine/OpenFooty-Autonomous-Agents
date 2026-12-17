@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 from urllib.parse import urlparse
@@ -35,6 +35,16 @@ _OFFSET = re.compile(
     re.IGNORECASE,
 )
 _DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_LABEL_KICKOFF = re.compile(
+    r"(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+)?"
+    r"(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+"
+    r"(\d{4}),?\s+(\d{2}:\d{2})\s*(GMT|UTC|BST|CET|CEST|WET|WEST|EET|EEST)\b",
+    re.IGNORECASE,
+)
+_ZONE_HOURS = {
+    "GMT": 0, "UTC": 0, "BST": 1, "CET": 1, "CEST": 2,
+    "WET": 0, "WEST": 1, "EET": 2, "EEST": 3,
+}
 _CLOCK_TIME = re.compile(r"\b\d{1,2}:\d{2}\b")
 _KICKOFF_TIME_FIELDS = frozenset({"kickoff_time_local", "kickoff_utc"})
 _ASCII_INTEGER = re.compile(r"^[0-9]+$")
@@ -89,6 +99,7 @@ DEFAULT_ALLOWED_HOSTS = frozenset({
     "www.legaseriea.it", "www.ligue1.fr", "www.uefa.com", "www.dfb.de",
     "datencenter.dfb.de", "www.eredivisie.nl", "www.ligaportugal.pt",
     "www.espn.com", "www.openligadb.de", "api.openligadb.de",
+    "footballapi.pulselive.com",
     "www.football-data.co.uk", "raw.githubusercontent.com", "github.com",
     "www.statsbomb.com", "www.arsenal.com", "www.chelseafc.com",
     "www.liverpoolfc.com", "www.mancity.com", "www.manutd.com",
@@ -236,6 +247,55 @@ def _utc(value: object) -> str:
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("timezone-naive retrieved_at_utc")
     return parsed.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _quoted_kickoff_utc(quote: str) -> datetime | None:
+    payload = None
+    try:
+        payload = json.loads(quote)
+    except (TypeError, ValueError):
+        pass
+    if isinstance(payload, Mapping):
+        for key in ("kickoff", "provisionalKickoff"):
+            block = payload.get(key)
+            if not isinstance(block, Mapping):
+                continue
+            millis = block.get("millis")
+            if isinstance(millis, (int, float)) and not isinstance(millis, bool):
+                return datetime.fromtimestamp(millis / 1000, tz=timezone.utc)
+        explicit = str(payload.get("matchDateTimeUTC") or "").strip()
+        if explicit:
+            try:
+                return datetime.fromisoformat(
+                    _utc(explicit).replace("Z", "+00:00")
+                )
+            except ValueError:
+                return None
+    match = _LABEL_KICKOFF.search(quote)
+    if match is None:
+        return None
+    day, month, year, clock, zone = match.groups()
+    try:
+        parsed = datetime.strptime(f"{day} {month} {year} {clock}", "%d %b %Y %H:%M")
+    except ValueError:
+        return None
+    offset = timezone(timedelta(hours=_ZONE_HOURS[zone.upper()]))
+    return parsed.replace(tzinfo=offset).astimezone(timezone.utc)
+
+
+def _quote_supports_value(field_name: str, value: str, quote: str) -> bool:
+    if value.casefold() in quote.casefold():
+        return True
+    if field_name != "kickoff_utc":
+        return False
+    quoted = _quoted_kickoff_utc(quote)
+    if quoted is None:
+        return False
+    try:
+        proposed = datetime.fromisoformat(_utc(value).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return proposed == quoted
 
 
 def _reject_record(
@@ -466,7 +526,7 @@ def validate_candidate(
         if _DATE_ONLY.fullmatch(value):
             reasons.append("KICKOFF_TIME_FROM_DATE_ONLY_SOURCE")
 
-    if field_name != "kickoff_timezone" and value.casefold() not in quote.casefold():
+    if field_name != "kickoff_timezone" and not _quote_supports_value(field_name, value, quote):
         reasons.append("QUOTE_DOES_NOT_CONTAIN_VALUE")
 
     if str(item.get("state") or "") == "CONFLICTING":
