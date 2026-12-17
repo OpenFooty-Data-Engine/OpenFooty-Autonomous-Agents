@@ -258,6 +258,19 @@ def _utc(value: object) -> str:
     return parsed.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _label_kickoff_utc(text: str) -> datetime | None:
+    match = _LABEL_KICKOFF.search(text)
+    if match is None:
+        return None
+    day, month, year, clock, zone = match.groups()
+    try:
+        parsed = datetime.strptime(f"{day} {month} {year} {clock}", "%d %b %Y %H:%M")
+    except ValueError:
+        return None
+    offset = timezone(timedelta(hours=_ZONE_HOURS[zone.upper()]))
+    return parsed.replace(tzinfo=offset).astimezone(timezone.utc)
+
+
 def _quoted_kickoff_utc(quote: str) -> datetime | None:
     payload = None
     try:
@@ -273,7 +286,13 @@ def _quoted_kickoff_utc(quote: str) -> datetime | None:
             if isinstance(millis, (int, float)) and not isinstance(millis, bool):
                 if isinstance(millis, float) and not millis.is_integer():
                     return None
-                return datetime.fromtimestamp(int(millis) / 1000, tz=timezone.utc)
+                resolved = datetime.fromtimestamp(int(millis) / 1000, tz=timezone.utc)
+                label = str(block.get("label") or "").strip()
+                if label:
+                    labelled = _label_kickoff_utc(label)
+                    if labelled is None or labelled != resolved:
+                        return None
+                return resolved
         explicit = str(payload.get("matchDateTimeUTC") or "").strip()
         if explicit:
             try:
@@ -283,16 +302,7 @@ def _quoted_kickoff_utc(quote: str) -> datetime | None:
             return datetime.fromisoformat(
                 normalized.replace("Z", "+00:00")
             ).astimezone(timezone.utc)
-    match = _LABEL_KICKOFF.search(quote)
-    if match is None:
-        return None
-    day, month, year, clock, zone = match.groups()
-    try:
-        parsed = datetime.strptime(f"{day} {month} {year} {clock}", "%d %b %Y %H:%M")
-    except ValueError:
-        return None
-    offset = timezone(timedelta(hours=_ZONE_HOURS[zone.upper()]))
-    return parsed.replace(tzinfo=offset).astimezone(timezone.utc)
+    return _label_kickoff_utc(quote)
 
 
 def _quote_supports_value(field_name: str, value: str, quote: str) -> bool:

@@ -529,6 +529,11 @@ class QuotedKickoffParsingTests(unittest.TestCase):
     def test_rejects_a_fractional_millisecond_value(self):
         self.assertIsNone(_quoted_kickoff_utc('{"kickoff":{"millis":1797775200000.5}}'))
 
+    def test_rejects_a_label_that_contradicts_millis(self):
+        self.assertIsNone(_quoted_kickoff_utc(
+            '{"kickoff":{"millis":1797775200000,"label":"Sun 20 Dec 2026, 15:00 GMT"}}'
+        ))
+
 
 class OfficialHostPathTests(unittest.TestCase):
     def test_allows_the_official_fixture_path(self):
