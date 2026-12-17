@@ -1,8 +1,10 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 
 from openfooty_agents.execution.completion_worker import (
+    _quoted_kickoff_utc,
     parse_json_object,
     run_completion_worker,
     write_worker_artifacts,
@@ -493,3 +495,23 @@ class OfficialLabelKickoffTests(unittest.TestCase):
             )),
         )
         self.assertIn("QUOTE_DOES_NOT_CONTAIN_VALUE", result["candidates"][0]["validator_reason"])
+
+
+class QuotedKickoffParsingTests(unittest.TestCase):
+    def test_reads_millis_as_an_aware_utc_instant(self):
+        self.assertEqual(
+            _quoted_kickoff_utc('{"kickoff":{"millis":1797775200000}}'),
+            datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc),
+        )
+
+    def test_reads_an_explicit_utc_timestamp_as_an_aware_instant(self):
+        self.assertEqual(
+            _quoted_kickoff_utc('{"matchDateTimeUTC":"2026-12-20T14:00:00Z"}'),
+            datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc),
+        )
+
+    def test_reads_a_label_with_an_explicit_offset(self):
+        self.assertEqual(
+            _quoted_kickoff_utc('{"kickoff":{"label":"Sun 20 Dec 2026, 14:00 GMT"}}'),
+            datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc),
+        )

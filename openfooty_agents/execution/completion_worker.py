@@ -268,7 +268,7 @@ def _quoted_kickoff_utc(quote: str) -> datetime | None:
             try:
                 return datetime.fromisoformat(
                     _utc(explicit).replace("Z", "+00:00")
-                )
+                ).astimezone(timezone.utc)
             except ValueError:
                 return None
     match = _LABEL_KICKOFF.search(quote)
