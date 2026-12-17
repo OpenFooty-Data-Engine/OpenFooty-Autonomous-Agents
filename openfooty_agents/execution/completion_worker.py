@@ -268,11 +268,12 @@ def _quoted_kickoff_utc(quote: str) -> datetime | None:
         explicit = str(payload.get("matchDateTimeUTC") or "").strip()
         if explicit:
             try:
-                return datetime.fromisoformat(
-                    _utc(explicit).replace("Z", "+00:00")
-                ).astimezone(timezone.utc)
+                normalized = _utc(explicit)
             except ValueError:
                 return None
+            return datetime.fromisoformat(
+                normalized.replace("Z", "+00:00")
+            ).astimezone(timezone.utc)
     match = _LABEL_KICKOFF.search(quote)
     if match is None:
         return None
