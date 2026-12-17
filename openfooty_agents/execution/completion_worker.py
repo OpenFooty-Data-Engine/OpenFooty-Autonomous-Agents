@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import posixpath
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 from urllib.parse import urlparse
@@ -35,6 +36,16 @@ _OFFSET = re.compile(
     re.IGNORECASE,
 )
 _DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_LABEL_KICKOFF = re.compile(
+    r"(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+)?"
+    r"(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+"
+    r"(\d{4}),?\s+(\d{2}:\d{2})\s*(GMT|UTC|BST|CET|CEST|WET|WEST|EET|EEST)\b",
+    re.IGNORECASE,
+)
+_ZONE_HOURS = {
+    "GMT": 0, "UTC": 0, "BST": 1, "CET": 1, "CEST": 2,
+    "WET": 0, "WEST": 1, "EET": 2, "EEST": 3,
+}
 _CLOCK_TIME = re.compile(r"\b\d{1,2}:\d{2}\b")
 _KICKOFF_TIME_FIELDS = frozenset({"kickoff_time_local", "kickoff_utc"})
 _ASCII_INTEGER = re.compile(r"^[0-9]+$")
@@ -89,6 +100,7 @@ DEFAULT_ALLOWED_HOSTS = frozenset({
     "www.legaseriea.it", "www.ligue1.fr", "www.uefa.com", "www.dfb.de",
     "datencenter.dfb.de", "www.eredivisie.nl", "www.ligaportugal.pt",
     "www.espn.com", "www.openligadb.de", "api.openligadb.de",
+    "footballapi.pulselive.com",
     "www.football-data.co.uk", "raw.githubusercontent.com", "github.com",
     "www.statsbomb.com", "www.arsenal.com", "www.chelseafc.com",
     "www.liverpoolfc.com", "www.mancity.com", "www.manutd.com",
@@ -97,6 +109,9 @@ DEFAULT_ALLOWED_HOSTS = frozenset({
     "www.juventus.com", "www.psg.fr", "www.thefa.com",
     "www.wikidata.org", "query.wikidata.org", "web.archive.org", "archive.org",
 })
+DEFAULT_HOST_PATH_PREFIXES = {
+    "footballapi.pulselive.com": ("/football/",),
+}
 DEFAULT_AGGREGATOR_HOSTS = frozenset({
     "open-matchday", "strikerapi", "sportstatsapi", "sportsapipro",
     "flashscore", "sofascore", "livescore", "sporting-events.org",
@@ -122,8 +137,18 @@ def _host_matches(host: str, allowlist: Iterable[str]) -> bool:
 
 
 def is_allowlisted_host(url: str, allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_HOSTS) -> bool:
-    host = (urlparse(url).hostname or "").lower()
-    return bool(host) and _host_matches(host, allowed_hosts)
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if not host or not _host_matches(host, allowed_hosts):
+        return False
+    prefixes = DEFAULT_HOST_PATH_PREFIXES.get(host)
+    if prefixes is None:
+        return True
+    raw_path = parsed.path or "/"
+    if ".." in raw_path.split("/"):
+        return False
+    path = posixpath.normpath(raw_path)
+    return any(path.startswith(prefix) for prefix in prefixes)
 
 
 def is_aggregator_host(url: str, aggregator_hosts: Iterable[str] = DEFAULT_AGGREGATOR_HOSTS) -> bool:
@@ -236,6 +261,71 @@ def _utc(value: object) -> str:
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("timezone-naive retrieved_at_utc")
     return parsed.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _label_kickoff_utc(text: str) -> datetime | None:
+    match = _LABEL_KICKOFF.search(text)
+    if match is None:
+        return None
+    day, month, year, clock, zone = match.groups()
+    try:
+        parsed = datetime.strptime(f"{day} {month} {year} {clock}", "%d %b %Y %H:%M")
+    except ValueError:
+        return None
+    offset = timezone(timedelta(hours=_ZONE_HOURS[zone.upper()]))
+    return parsed.replace(tzinfo=offset).astimezone(timezone.utc)
+
+
+def _quoted_kickoff_utc(quote: str) -> datetime | None:
+    payload = None
+    try:
+        payload = json.loads(quote)
+    except (TypeError, ValueError):
+        pass
+    if isinstance(payload, Mapping):
+        for key in ("kickoff", "provisionalKickoff"):
+            block = payload.get(key)
+            if not isinstance(block, Mapping):
+                continue
+            millis = block.get("millis")
+            if isinstance(millis, (int, float)) and not isinstance(millis, bool):
+                if isinstance(millis, float) and not millis.is_integer():
+                    return None
+                seconds, remainder = divmod(int(millis), 1000)
+                if remainder:
+                    return None
+                resolved = datetime.fromtimestamp(seconds, tz=timezone.utc)
+                label = str(block.get("label") or "").strip()
+                if label:
+                    labelled = _label_kickoff_utc(label)
+                    if labelled is None or labelled != resolved:
+                        return None
+                return resolved
+        explicit = str(payload.get("matchDateTimeUTC") or "").strip()
+        if explicit:
+            try:
+                normalized = _utc(explicit)
+            except ValueError:
+                return None
+            return datetime.fromisoformat(
+                normalized.replace("Z", "+00:00")
+            ).astimezone(timezone.utc)
+    return _label_kickoff_utc(quote)
+
+
+def _quote_supports_value(field_name: str, value: str, quote: str) -> bool:
+    if value.casefold() in quote.casefold():
+        return True
+    if field_name != "kickoff_utc":
+        return False
+    quoted = _quoted_kickoff_utc(quote)
+    if quoted is None:
+        return False
+    try:
+        proposed = datetime.fromisoformat(_utc(value).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return proposed == quoted
 
 
 def _reject_record(
@@ -466,7 +556,7 @@ def validate_candidate(
         if _DATE_ONLY.fullmatch(value):
             reasons.append("KICKOFF_TIME_FROM_DATE_ONLY_SOURCE")
 
-    if field_name != "kickoff_timezone" and value.casefold() not in quote.casefold():
+    if field_name != "kickoff_timezone" and not _quote_supports_value(field_name, value, quote):
         reasons.append("QUOTE_DOES_NOT_CONTAIN_VALUE")
 
     if str(item.get("state") or "") == "CONFLICTING":

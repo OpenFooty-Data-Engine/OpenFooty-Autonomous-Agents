@@ -1,8 +1,11 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 
 from openfooty_agents.execution.completion_worker import (
+    _quoted_kickoff_utc,
+    is_allowlisted_host,
     parse_json_object,
     run_completion_worker,
     write_worker_artifacts,
@@ -459,3 +462,124 @@ class TimezoneSourceValidationTests(unittest.TestCase):
             result["candidates"][0]["validator_reason"],
             "EVIDENCE_SOURCE_NAME_REQUIRED",
         )
+
+
+class OfficialLabelKickoffTests(unittest.TestCase):
+    def test_accepts_a_utc_value_derived_from_an_official_label(self):
+        quote = '{"kickoff":{"millis":1797775200000,"label":"Sun 20 Dec 2026, 14:00 GMT"}}'
+        evidence = [
+            {
+                "evidence_id": "ev_official",
+                "source_id": "premierleague-official",
+                "source_name": "Premier League",
+                "source_category": "official",
+                "authority": 1.0,
+                "independence_group": "premierleague",
+                "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841",
+                "retrieved_at_utc": "2026-12-13T00:00:00Z",
+                "content_sha256": "a" * 64,
+                "quote": quote,
+            },
+            {
+                "evidence_id": "ev_draft",
+                "source_id": "openfootball",
+                "source_name": "OpenFootball",
+                "source_category": "public_dataset",
+                "authority": 0.6,
+                "independence_group": "openfootball",
+                "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json",
+                "retrieved_at_utc": "2026-12-13T00:00:00Z",
+                "content_sha256": "b" * 64,
+                "quote": '{"date":"2026-12-19","time":"15:00"}',
+            },
+        ]
+        result = run_completion_worker(
+            [_item(
+                field_name="kickoff_utc", state="CONFLICTING",
+                current_value="2026-12-19T15:00:00Z", evidence=evidence,
+            )],
+            lambda prompt: json.dumps({
+                "proposed_value": "2026-12-20T14:00:00Z",
+                "evidence_id": "ev_official",
+                "confidence": 0.99,
+                "adjudication": {
+                    "evidence_ids": ["ev_official", "ev_draft"],
+                    "reason": "Official Premier League fixture list supersedes the pre-season draft.",
+                },
+            }),
+            require_supplied_evidence=True,
+        )
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT", candidate["validator_reason"])
+
+    def test_rejects_a_utc_value_that_contradicts_the_official_label(self):
+        quote = '{"kickoff":{"millis":1797775200000,"label":"Sun 20 Dec 2026, 14:00 GMT"}}'
+        result = run_completion_worker(
+            [_item(field_name="kickoff_utc")],
+            _responder(_envelope(
+                proposed_value="2026-12-20T15:00:00Z",
+                source_url="https://footballapi.pulselive.com/football/fixtures?compSeasons=841",
+                quoted_evidence=quote,
+            )),
+        )
+        self.assertIn("QUOTE_DOES_NOT_CONTAIN_VALUE", result["candidates"][0]["validator_reason"])
+
+
+class QuotedKickoffParsingTests(unittest.TestCase):
+    def test_reads_millis_as_an_aware_utc_instant(self):
+        self.assertEqual(
+            _quoted_kickoff_utc('{"kickoff":{"millis":1797775200000}}'),
+            datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc),
+        )
+
+    def test_reads_an_explicit_utc_timestamp_as_an_aware_instant(self):
+        self.assertEqual(
+            _quoted_kickoff_utc('{"matchDateTimeUTC":"2026-12-20T14:00:00Z"}'),
+            datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc),
+        )
+
+    def test_reads_a_label_with_an_explicit_offset(self):
+        self.assertEqual(
+            _quoted_kickoff_utc('{"kickoff":{"label":"Sun 20 Dec 2026, 14:00 GMT"}}'),
+            datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc),
+        )
+
+    def test_reads_a_raw_label_outside_json(self):
+        self.assertEqual(
+            _quoted_kickoff_utc("Kick-off Sun 20 Dec 2026, 14:00 GMT at home"),
+            datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc),
+        )
+
+    def test_rejects_a_naive_explicit_timestamp(self):
+        self.assertIsNone(_quoted_kickoff_utc('{"matchDateTimeUTC":"2026-12-20T14:00:00"}'))
+
+    def test_rejects_a_fractional_millisecond_value(self):
+        self.assertIsNone(_quoted_kickoff_utc('{"kickoff":{"millis":1797775200000.5}}'))
+
+    def test_rejects_a_label_that_contradicts_millis(self):
+        self.assertIsNone(_quoted_kickoff_utc(
+            '{"kickoff":{"millis":1797775200000,"label":"Sun 20 Dec 2026, 15:00 GMT"}}'
+        ))
+
+    def test_converts_a_british_summer_time_label_to_utc(self):
+        self.assertEqual(
+            _quoted_kickoff_utc('{"kickoff":{"label":"Sun 20 Dec 2026, 14:00 BST"}}'),
+            datetime(2026, 12, 20, 13, 0, tzinfo=timezone.utc),
+        )
+
+    def test_rejects_a_path_traversal_attempt(self):
+        self.assertFalse(is_allowlisted_host(
+            "https://footballapi.pulselive.com/football/../../admin/keys"
+        ))
+
+
+class OfficialHostPathTests(unittest.TestCase):
+    def test_allows_the_official_fixture_path(self):
+        self.assertTrue(is_allowlisted_host(
+            "https://footballapi.pulselive.com/football/fixtures?compSeasons=841"
+        ))
+
+    def test_rejects_an_unapproved_path_on_the_official_host(self):
+        self.assertFalse(is_allowlisted_host(
+            "https://footballapi.pulselive.com/admin/keys"
+        ))
