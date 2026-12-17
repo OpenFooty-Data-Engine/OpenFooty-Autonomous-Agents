@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from openfooty_agents.execution.completion_worker import (
     _quoted_kickoff_utc,
+    is_allowlisted_host,
     parse_json_object,
     run_completion_worker,
     write_worker_artifacts,
@@ -527,3 +528,15 @@ class QuotedKickoffParsingTests(unittest.TestCase):
 
     def test_rejects_a_fractional_millisecond_value(self):
         self.assertIsNone(_quoted_kickoff_utc('{"kickoff":{"millis":1797775200000.5}}'))
+
+
+class OfficialHostPathTests(unittest.TestCase):
+    def test_allows_the_official_fixture_path(self):
+        self.assertTrue(is_allowlisted_host(
+            "https://footballapi.pulselive.com/football/fixtures?compSeasons=841"
+        ))
+
+    def test_rejects_an_unapproved_path_on_the_official_host(self):
+        self.assertFalse(is_allowlisted_host(
+            "https://footballapi.pulselive.com/admin/keys"
+        ))

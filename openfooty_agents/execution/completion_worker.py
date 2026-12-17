@@ -108,6 +108,9 @@ DEFAULT_ALLOWED_HOSTS = frozenset({
     "www.juventus.com", "www.psg.fr", "www.thefa.com",
     "www.wikidata.org", "query.wikidata.org", "web.archive.org", "archive.org",
 })
+DEFAULT_HOST_PATH_PREFIXES = {
+    "footballapi.pulselive.com": ("/football/",),
+}
 DEFAULT_AGGREGATOR_HOSTS = frozenset({
     "open-matchday", "strikerapi", "sportstatsapi", "sportsapipro",
     "flashscore", "sofascore", "livescore", "sporting-events.org",
@@ -133,8 +136,14 @@ def _host_matches(host: str, allowlist: Iterable[str]) -> bool:
 
 
 def is_allowlisted_host(url: str, allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_HOSTS) -> bool:
-    host = (urlparse(url).hostname or "").lower()
-    return bool(host) and _host_matches(host, allowed_hosts)
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if not host or not _host_matches(host, allowed_hosts):
+        return False
+    prefixes = DEFAULT_HOST_PATH_PREFIXES.get(host)
+    if prefixes is None:
+        return True
+    return any(parsed.path.startswith(prefix) for prefix in prefixes)
 
 
 def is_aggregator_host(url: str, aggregator_hosts: Iterable[str] = DEFAULT_AGGREGATOR_HOSTS) -> bool:
