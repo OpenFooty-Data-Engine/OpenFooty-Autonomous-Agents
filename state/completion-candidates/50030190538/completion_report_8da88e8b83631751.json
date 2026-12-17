@@ -1,0 +1,135 @@
+{
+  "coverage": {
+    "deferred_items": 0,
+    "investigated_items": 20,
+    "investigated_share": 1.0,
+    "queue_items_total": 20
+  },
+  "current_season": null,
+  "generated_at_utc": "2026-12-17T10:23:22.305147Z",
+  "groups": [
+    {
+      "abstain_reasons": {},
+      "abstained": 0,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "de-bundesliga",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 2,
+      "provider": "canonical,raw",
+      "queued_incomplete": 2,
+      "reject_reasons": {
+        "ADJUDICATION_REQUIRES_TWO_SOURCES": 2
+      },
+      "rejected": 2,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {},
+      "abstained": 0,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "eng-pl",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 1,
+      "provider": "canonical,raw",
+      "queued_incomplete": 1,
+      "reject_reasons": {
+        "ADJUDICATION_REQUIRES_TWO_SOURCES": 1
+      },
+      "rejected": 1,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {},
+      "abstained": 0,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "eng-pl",
+      "dataset": "fixtures",
+      "field_name": "kickoff_utc",
+      "proposed": 6,
+      "provider": "canonical,database,football-data-org,goal-api",
+      "queued_incomplete": 6,
+      "reject_reasons": {
+        "QUOTE_DOES_NOT_CONTAIN_VALUE;ADJUDICATION_REQUIRES_TWO_SOURCES": 6
+      },
+      "rejected": 6,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {
+        "NO_PUBLISHED_KICKOFF_TIME": 4
+      },
+      "abstained": 4,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "es-laliga",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 4,
+      "provider": "canonical,raw",
+      "queued_incomplete": 4,
+      "reject_reasons": {},
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {
+        "NO_PUBLISHED_KICKOFF_TIME": 3,
+        "NO_SUPPLIED_EVIDENCE": 1
+      },
+      "abstained": 4,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "it-serie-a",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 4,
+      "provider": "canonical,raw",
+      "queued_incomplete": 4,
+      "reject_reasons": {},
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {},
+      "abstained": 0,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "nl-eredivisie",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 3,
+      "provider": "canonical,raw",
+      "queued_incomplete": 3,
+      "reject_reasons": {
+        "ADJUDICATION_REQUIRES_TWO_SOURCES": 3
+      },
+      "rejected": 3,
+      "verified_completeness_after_if_promoted": 0
+    }
+  ],
+  "queue_sha256": "3f1ed56e161862a8d364e81b66e1eda4faf5dd9fbe717d691f02b467cc9d5249",
+  "queue_summary": {},
+  "report_sha256": "8da88e8b836317513ee18b24d28bcd6fff836d83c79e6a91f38f13b5a3a6ecae",
+  "report_version": "completion-report-v1",
+  "summary": {
+    "abstain_reasons": {
+      "NO_PUBLISHED_KICKOFF_TIME": 7,
+      "NO_SUPPLIED_EVIDENCE": 1
+    },
+    "abstained": 8,
+    "accepted": 0,
+    "important_limit": "verified_completeness_after_if_promoted counts accepted candidates only. No candidate is promoted by this report; canonical fixtures and results are unchanged.",
+    "proposed": 20,
+    "queued_incomplete": 20,
+    "reject_reasons": {
+      "ADJUDICATION_REQUIRES_TWO_SOURCES": 6,
+      "QUOTE_DOES_NOT_CONTAIN_VALUE;ADJUDICATION_REQUIRES_TWO_SOURCES": 6
+    },
+    "rejected": 12
+  }
+}
