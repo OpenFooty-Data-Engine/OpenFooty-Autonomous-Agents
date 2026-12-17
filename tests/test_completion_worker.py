@@ -515,3 +515,15 @@ class QuotedKickoffParsingTests(unittest.TestCase):
             _quoted_kickoff_utc('{"kickoff":{"label":"Sun 20 Dec 2026, 14:00 GMT"}}'),
             datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc),
         )
+
+    def test_reads_a_raw_label_outside_json(self):
+        self.assertEqual(
+            _quoted_kickoff_utc("Kick-off Sun 20 Dec 2026, 14:00 GMT at home"),
+            datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc),
+        )
+
+    def test_rejects_a_naive_explicit_timestamp(self):
+        self.assertIsNone(_quoted_kickoff_utc('{"matchDateTimeUTC":"2026-12-20T14:00:00"}'))
+
+    def test_rejects_a_fractional_millisecond_value(self):
+        self.assertIsNone(_quoted_kickoff_utc('{"kickoff":{"millis":1797775200000.5}}'))
