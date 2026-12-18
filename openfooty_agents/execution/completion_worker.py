@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from openfooty_agents.execution.evidence_extraction import (
     DETERMINISTIC_MODEL_ID,
+    _RESULT_STATUS_ALIASES,
     extract_supplied_value,
 )
 from openfooty_agents.providers.http_adapters import ProviderError
@@ -324,6 +325,13 @@ def _quoted_kickoff_utc(quote: str) -> datetime | None:
 def _quote_supports_value(field_name: str, value: str, quote: str) -> bool:
     if value.casefold() in quote.casefold():
         return True
+    if field_name == "result_status":
+        normalized = value.casefold()
+        return any(
+            target == normalized
+            and re.search(rf"\b{re.escape(alias)}\b", quote, re.IGNORECASE)
+            for alias, target in _RESULT_STATUS_ALIASES.items()
+        )
     if field_name != "kickoff_utc":
         return False
     quoted = _quoted_kickoff_utc(quote)

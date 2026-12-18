@@ -34,6 +34,14 @@ _FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+_RESULT_STATUS_VALUES = frozenset({
+    "completed", "final", "postponed", "cancelled", "abandoned",
+    "scheduled", "live", "unknown",
+})
+_SCORE_FIELDS = frozenset({
+    "home_score", "away_score", "half_time_home_score", "half_time_away_score",
+})
+
 _RESULT_STATUS_ALIASES = {
     "ft": "final",
     "full time": "final",
@@ -138,10 +146,20 @@ def extract_supplied_value(item: Mapping[str, Any]) -> dict[str, Any] | None:
         if not isinstance(payload, Mapping):
             continue
         alias, value = _value_for(field_name, payload)
-        if alias and value and value.casefold() in quote.casefold():
-            if field_name == "result_status":
-                value = _RESULT_STATUS_ALIASES.get(value.casefold(), value)
-            matches.append((evidence_id, value))
+        if not (alias and value):
+            continue
+        if field_name in _SCORE_FIELDS and not value.isdigit():
+            continue
+        if field_name == "result_status":
+            normalized = _RESULT_STATUS_ALIASES.get(value.casefold(), value.casefold())
+            if normalized not in _RESULT_STATUS_VALUES:
+                continue
+            if value.casefold() not in quote.casefold():
+                continue
+            value = normalized
+        elif value.casefold() not in quote.casefold():
+            continue
+        matches.append((evidence_id, value))
     if not matches:
         return None
     matches.sort(key=lambda row: row[0])

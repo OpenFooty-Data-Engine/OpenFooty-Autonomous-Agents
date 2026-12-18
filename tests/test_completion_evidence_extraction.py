@@ -182,3 +182,23 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         self.assertEqual(candidate["validator_outcome"], "ABSTAIN")
         self.assertEqual(candidate["validator_reason"], "NO_STATUS_EVIDENCE")
         self.assertEqual(result["budget"]["requests"], 0)
+
+    def test_status_value_must_be_a_known_status_word(self):
+        quote = json.dumps({"status": "2026-12-20"})
+        self.assertIsNone(
+            extract_supplied_value(_item("result_status", quote, dataset="results"))
+        )
+
+    def test_worker_accepts_status_when_quote_uses_a_known_alias(self):
+        quote = json.dumps({"status": "FT"})
+        calls = []
+        result = run_completion_worker(
+            [_item("result_status", quote, dataset="results")],
+            lambda prompt: calls.append(prompt) or "{}",
+            require_supplied_evidence=True,
+        )
+        self.assertEqual(calls, [])
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+        self.assertEqual(candidate["proposed_value"], "final")
+        self.assertEqual(candidate["validator_reason"], "")
