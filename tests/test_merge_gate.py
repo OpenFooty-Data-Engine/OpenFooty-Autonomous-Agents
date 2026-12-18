@@ -108,6 +108,11 @@ class SafeMergeGateTests(unittest.TestCase):
                  MergeReview("trusted-auditor","CHANGES_REQUESTED",HEAD,"2026-12-09T10:01:00Z"))
         self.assertFalse(evaluate_merge(evidence(reviews=reviews), policy()).eligible)
 
+    def test_stale_change_request_on_an_old_head_does_not_block_the_new_head(self):
+        reviews=(MergeReview("trusted-auditor","APPROVED",HEAD,"2026-12-09T10:00:00Z"),
+                 MergeReview("second-auditor","CHANGES_REQUESTED","e"*40,"2026-12-09T10:01:00Z"))
+        self.assertTrue(evaluate_merge(evidence(reviews=reviews), policy()).eligible)
+
     def test_high_risk_paths_auto_merge_without_owner_approval_after_full_checks(self):
         ev=evidence(
             changed_paths=("scripts/production.py",),

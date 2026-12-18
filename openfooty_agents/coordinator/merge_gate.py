@@ -192,7 +192,14 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
                  or c.conclusion != "success" for c in matches):
             errors.append(f"Required check is not successful on exact head: {name}")
 
-    latest = latest_review_by_login(evidence.reviews)
+    # Only exact-head reviews are evidence about this head. A change request on
+    # a superseded commit is stale, just as an approval on one is. The
+    # completion gate applies the same exact-head filter, so the two gates
+    # cannot select different authoritative reviews for the same head.
+    latest = latest_review_by_login(
+        review for review in evidence.reviews
+        if review.commit_sha == evidence.head_sha
+    )
     if any(r.state == "CHANGES_REQUESTED" for r in latest.values()):
         errors.append("A latest reviewer decision still requests changes")
     excluded = {evidence.author_login, evidence.task_executor_login}
