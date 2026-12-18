@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from openfooty_agents.contracts.role_contract import is_allowed_repository
+from openfooty_agents.coordinator.github_evidence import MALFORMED_REVIEW_REASON
 
 
 class StaleReviewCheckpointError(RuntimeError):
@@ -109,6 +110,8 @@ def completion_evidence_errors(evidence: CompletionEvidence | None) -> tuple[str
             for run in matching
         ):
             errors.append(f"Required check is not successful on the exact PR head: {required}")
+    if evidence.review_decision == "malformed":
+        errors.append(MALFORMED_REVIEW_REASON)
     review = evidence.independent_review
     if not isinstance(review, IndependentReview):
         errors.append("Independent auditor review is missing")

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
+MALFORMED_REVIEW_REASON = "Review evidence is malformed"
 
 
 def _instant(value: Any) -> datetime:

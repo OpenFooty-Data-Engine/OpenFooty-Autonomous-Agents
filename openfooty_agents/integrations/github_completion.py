@@ -69,6 +69,16 @@ def _latest_check_runs(items: object) -> tuple[dict, ...]:
     return tuple(latest_check_runs(items).values())
 
 
+class _ProvenanceReader:
+    """Minimal read-only protocol required by latest_gating_checks."""
+
+    def __init__(self, reader: "GitHubCompletionEvidenceReader"):
+        self._reader = reader
+
+    def get(self, path: str):
+        return self._reader._request(path)
+
+
 class CompletionReadError(RuntimeError):
     """A safe, non-secret failure while collecting GitHub completion evidence."""
 
@@ -97,10 +107,6 @@ class GitHubCompletionEvidenceReader:
         # which is only acceptable for offline tests.
         self._governor = governor
         self._identity = identity_label.strip()
-
-    def get(self, path: str):
-        """Expose the read-only GET used by shared provenance helpers."""
-        return self._request(path)
 
     def _request(self, path: str):
         url = f"{_API_ROOT}{path}"
@@ -196,7 +202,8 @@ class GitHubCompletionEvidenceReader:
         if not isinstance(payload, dict) or not isinstance(payload.get("check_runs"), list):
             raise CompletionReadError("GitHub returned malformed check-run evidence")
         by_name = latest_gating_checks(
-            self, f"/repos/{quote(owner)}/{quote(name)}", payload["check_runs"],
+            _ProvenanceReader(self),
+            f"/repos/{quote(owner)}/{quote(name)}", payload["check_runs"],
         )
         for required in required_checks:
             run = by_name.get(required)
@@ -333,7 +340,7 @@ class GitHubCompletionEvidenceReader:
                 conclusion=str(item.get("conclusion") or ""),
             )
             for item in latest_gating_checks(
-                self, prefix, checks_payload["check_runs"],
+                _ProvenanceReader(self), prefix, checks_payload["check_runs"],
             ).values()
         )
 
@@ -344,10 +351,12 @@ class GitHubCompletionEvidenceReader:
             item for item in reviews
             if isinstance(item, dict) and item.get("commit_id") == head
         ]
+        malformed_reviews = False
         try:
             latest_by_user = latest_review_by_login(head_reviews)
         except ValueError:
-            raise CompletionReadError("GitHub returned malformed review evidence") from None
+            latest_by_user = {}
+            malformed_reviews = True
         changes_requested = [
             item for item in latest_by_user.values()
             if item.get("state") == "CHANGES_REQUESTED"
@@ -367,7 +376,8 @@ class GitHubCompletionEvidenceReader:
             default=None,
         )
         review = IndependentReview("", "", "", "")
-        review_decision = review_reviewer = review_sha = ""
+        review_decision = "malformed" if malformed_reviews else ""
+        review_reviewer = review_sha = ""
         findings: tuple[ReviewFinding, ...] = ()
         if selected_review:
             review_reviewer = (selected_review.get("user") or {}).get("login", "")
