@@ -234,3 +234,14 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         self.assertEqual(candidate["validator_outcome"], "ACCEPT")
         self.assertEqual(candidate["proposed_value"], "0")
         self.assertEqual(candidate["model_id"], DETERMINISTIC_MODEL_ID)
+
+    def test_object_form_half_time_score_uses_the_requested_side(self):
+        quote = json.dumps({"halfTimeScore": {"home": 1, "away": 0}})
+        home = extract_supplied_value(
+            _item("half_time_home_score", quote, dataset="results")
+        )
+        away = extract_supplied_value(
+            _item("half_time_away_score", quote, dataset="results")
+        )
+        self.assertEqual(home["proposed_value"], "1")
+        self.assertEqual(away["proposed_value"], "0")

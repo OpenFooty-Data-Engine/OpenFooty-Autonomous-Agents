@@ -128,7 +128,12 @@ def _score_sequence_value(field_name: str, payload: Mapping[str, Any]) -> tuple[
         for key in ("halfTimeScore", "half_time_score"):
             container = payload.get(key)
             if isinstance(container, Mapping):
-                for alias in ("home", "away", "homeTeam", "awayTeam"):
+                aliases = (
+                    ("home", "homeTeam", "home_score", "homeGoals")
+                    if index == 0
+                    else ("away", "awayTeam", "away_score", "awayGoals")
+                )
+                for alias in aliases:
                     value = _string(container.get(alias))
                     if value:
                         return f"{key}.{alias}", value
