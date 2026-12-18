@@ -347,13 +347,15 @@ class GitHubCompletionEvidenceReader:
         reviews = self._paginated_list(
             f"{prefix}/pulls/{pull_request}/reviews", label="review",
         )
-        head_reviews = [
+        # Both gates select only reviews submitted against this exact head. A
+        # review of a superseded commit says nothing about the current code.
+        exact_head_reviews = (
             item for item in reviews
             if isinstance(item, dict) and item.get("commit_id") == head
-        ]
+        )
         malformed_reviews = False
         try:
-            latest_by_user = latest_review_by_login(head_reviews)
+            latest_by_user = latest_review_by_login(exact_head_reviews)
         except ValueError:
             latest_by_user = {}
             malformed_reviews = True
@@ -370,7 +372,7 @@ class GitHubCompletionEvidenceReader:
         # when another auditor approved the same head. The merge gate applies
         # the same rule, so completion must not settle a PR the merge gate would
         # refuse.
-        selected_review = max(
+        selected_review = None if malformed_reviews else max(
             changes_requested or trusted_approvals,
             key=lambda item: item.get("submitted_at") or "",
             default=None,
@@ -395,6 +397,9 @@ class GitHubCompletionEvidenceReader:
                     "auditor" if trusted_reviewer else "reviewer",
                     review_sha, "changes_requested",
                 )
+            # An untrusted change request still blocks settlement, but it
+            # cannot feed the repair loop. Only a trusted exact-head reviewer
+            # may supply actionable findings.
             if state == "CHANGES_REQUESTED" and trusted_reviewer:
                 review_comments = self._paginated_list(
                     f"{prefix}/pulls/{pull_request}/comments", label="inline review comment",
