@@ -15,8 +15,12 @@ _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
 MALFORMED_REVIEW_REASON = "Review evidence is malformed"
 
 
-class MalformedReviewEvidence(ValueError):
-    """A submitted review cannot be attributed to a reviewer and instant."""
+class ReviewSelection(dict[str, Any]):
+    """Latest review per login, plus whether any review was unattributable."""
+
+    def __init__(self, *args: Any, malformed: bool = False, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self.malformed = malformed
 
 
 def _instant(value: Any) -> datetime:
@@ -83,7 +87,7 @@ def _review_state(review: Any) -> str:
     return str(_value(review, "state") or "")
 
 
-def latest_review_by_login(reviews: Iterable[Any]) -> dict[str, Any]:
+def latest_review_by_login(reviews: Iterable[Any]) -> ReviewSelection:
     """Return each reviewer's latest submitted review.
 
     A reviewer's newest decision supersedes their earlier one. A later approval
@@ -91,18 +95,20 @@ def latest_review_by_login(reviews: Iterable[Any]) -> dict[str, Any]:
     earlier approval.
 
     Pending reviews have no decision and are ignored. Any other review without
-    a reviewer or submission time cannot be attributed, so it raises instead of
-    disappearing from a security decision.
+    a reviewer or submission time cannot be attributed; it is excluded and the
+    result is marked malformed so both gates fail closed explicitly.
     """
     latest: dict[str, Any] = {}
+    malformed = False
     for review in reviews:
         if _review_state(review) == "PENDING":
             continue
         login = _review_login(review)
         submitted = _review_submitted_at(review)
         if not login or not submitted:
-            raise MalformedReviewEvidence(MALFORMED_REVIEW_REASON)
+            malformed = True
+            continue
         previous = latest.get(login)
         if previous is None or _instant(submitted) >= _instant(_review_submitted_at(previous)):
             latest[login] = review
-    return latest
+    return ReviewSelection(latest, malformed=malformed)

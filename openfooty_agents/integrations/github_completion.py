@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from openfooty_agents.contracts.role_contract import is_allowed_repository
 from openfooty_agents.coordinator.github_checks import latest_gating_checks
 from openfooty_agents.coordinator.github_evidence import (
-    latest_check_runs, latest_review_by_login,
+    MALFORMED_REVIEW_REASON, latest_check_runs, latest_review_by_login,
 )
 from openfooty_agents.coordinator.completion import (
     CheckEvidence,
@@ -354,6 +354,7 @@ class GitHubCompletionEvidenceReader:
             if isinstance(item, dict) and item.get("commit_id") == head
         )
         latest_by_user = latest_review_by_login(exact_head_reviews)
+        malformed_reviews = latest_by_user.malformed
         changes_requested = [
             item for item in latest_by_user.values()
             if item.get("state") == "CHANGES_REQUESTED"
@@ -373,7 +374,9 @@ class GitHubCompletionEvidenceReader:
             default=None,
         )
         review = IndependentReview("", "", "", "")
-        review_decision = review_reviewer = review_sha = ""
+        review_decision = "malformed" if malformed_reviews else ""
+        review_error = MALFORMED_REVIEW_REASON if malformed_reviews else ""
+        review_reviewer = review_sha = ""
         findings: tuple[ReviewFinding, ...] = ()
         if selected_review:
             review_reviewer = (selected_review.get("user") or {}).get("login", "")
@@ -449,6 +452,7 @@ class GitHubCompletionEvidenceReader:
             review_reviewer_id=review_reviewer,
             review_reviewed_sha=review_sha,
             review_findings=findings,
+            review_error=review_error,
             pr_head_branch=str((pr.get("head") or {}).get("ref") or ""),
             pr_head_repository=str(((pr.get("head") or {}).get("repo") or {}).get("full_name") or ""),
         )

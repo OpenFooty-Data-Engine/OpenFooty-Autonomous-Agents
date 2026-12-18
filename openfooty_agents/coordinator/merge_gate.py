@@ -6,7 +6,9 @@ import hashlib
 import json
 import re
 
-from openfooty_agents.coordinator.github_evidence import latest_review_by_login
+from openfooty_agents.coordinator.github_evidence import (
+    MALFORMED_REVIEW_REASON, latest_review_by_login,
+)
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _METHODS = frozenset({"merge", "squash", "rebase"})
@@ -200,6 +202,8 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         review for review in evidence.reviews
         if review.commit_sha == evidence.head_sha
     )
+    if latest.malformed:
+        errors.append(MALFORMED_REVIEW_REASON)
     # Any reviewer's latest exact-head change request blocks, trusted or not.
     if any(r.state == "CHANGES_REQUESTED" for r in latest.values()):
         errors.append("A latest reviewer decision still requests changes")

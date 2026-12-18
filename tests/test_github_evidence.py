@@ -1,7 +1,7 @@
 import unittest
 
 from openfooty_agents.coordinator.github_evidence import (
-    MalformedReviewEvidence, latest_check_runs, latest_review_by_login,
+    latest_check_runs, latest_review_by_login,
 )
 
 
@@ -49,13 +49,15 @@ class LatestReviewTests(unittest.TestCase):
         latest = latest_review_by_login(reviews)
         self.assertEqual(latest["auditor"]["state"], "APPROVED")
 
-    def test_malformed_submitted_review_fails_closed(self):
+    def test_malformed_submitted_review_is_marked_and_excluded(self):
         for review in (
             {"state": "APPROVED", "submitted_at": "2026-01-01T09:00:00Z"},
             {"user": {"login": "auditor"}, "state": "APPROVED", "submitted_at": None},
         ):
-            with self.subTest(review=review), self.assertRaises(MalformedReviewEvidence):
-                latest_review_by_login([review])
+            with self.subTest(review=review):
+                selection = latest_review_by_login([review])
+                self.assertTrue(selection.malformed)
+                self.assertEqual(dict(selection), {})
 
 
 if __name__ == "__main__":
