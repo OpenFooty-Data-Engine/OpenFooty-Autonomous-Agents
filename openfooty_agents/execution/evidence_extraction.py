@@ -20,6 +20,43 @@ _FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "kickoff_timezone": ("kickoff_timezone", "timeZoneID", "timezone", "time_zone"),
     "venue": ("venue", "stadium", "locationStadium", "locationCity"),
     "round": ("round", "matchday", "groupName", "group"),
+    "home_score": ("home_score", "homeScore", "home_goals", "homeGoals", "homeTeamScore"),
+    "away_score": ("away_score", "awayScore", "away_goals", "awayGoals", "awayTeamScore"),
+    "half_time_home_score": (
+        "half_time_home_score", "halfTimeHomeScore", "htHomeScore", "home_score_ht",
+    ),
+    "half_time_away_score": (
+        "half_time_away_score", "halfTimeAwayScore", "htAwayScore", "away_score_ht",
+    ),
+    "result_status": (
+        "result_status", "resultStatus", "matchStatus", "match_status", "status",
+        "lifecycle", "status_raw",
+    ),
+}
+
+_RESULT_STATUS_VALUES = frozenset({
+    "completed", "final", "postponed", "cancelled", "abandoned",
+    "scheduled", "live", "unknown",
+})
+_SCORE_FIELDS = frozenset({
+    "home_score", "away_score", "half_time_home_score", "half_time_away_score",
+})
+
+_RESULT_STATUS_ALIASES = {
+    "ft": "final",
+    "full time": "final",
+    "full-time": "final",
+    "finished": "final",
+    "not started": "scheduled",
+    "ns": "scheduled",
+    "in play": "live",
+    "1h": "live",
+    "2h": "live",
+    "ht": "live",
+    "postp": "postponed",
+    "canc": "cancelled",
+    "canceled": "cancelled",
+    "abd": "abandoned",
 }
 
 
@@ -44,10 +81,24 @@ _TOP_LEVEL_ALIASES: dict[str, tuple[str, ...]] = {
 _NESTED_ALIASES: dict[str, tuple[str, tuple[str, ...]]] = {
     "venue": ("location", ("locationStadium", "locationCity", "venue", "stadium")),
     "round": ("group", ("groupName", "round", "matchday")),
+    "home_score": ("score", ("home", "homeTeam", "home_score", "homeGoals")),
+    "away_score": ("score", ("away", "awayTeam", "away_score", "awayGoals")),
+    "half_time_home_score": (
+        "halfTimeScore", ("home", "homeTeam", "home_score", "homeGoals"),
+    ),
+    "half_time_away_score": (
+        "halfTimeScore", ("away", "awayTeam", "away_score", "awayGoals"),
+    ),
 }
 
 
 def _string(value: Any) -> str:
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
     return value.strip() if isinstance(value, str) else ""
 
 
@@ -95,8 +146,20 @@ def extract_supplied_value(item: Mapping[str, Any]) -> dict[str, Any] | None:
         if not isinstance(payload, Mapping):
             continue
         alias, value = _value_for(field_name, payload)
-        if alias and value and value.casefold() in quote.casefold():
-            matches.append((evidence_id, value))
+        if not (alias and value):
+            continue
+        if field_name in _SCORE_FIELDS and not value.isdigit():
+            continue
+        if field_name == "result_status":
+            normalized = _RESULT_STATUS_ALIASES.get(value.casefold(), value.casefold())
+            if normalized not in _RESULT_STATUS_VALUES:
+                continue
+            if value.casefold() not in quote.casefold():
+                continue
+            value = normalized
+        elif value.casefold() not in quote.casefold():
+            continue
+        matches.append((evidence_id, value))
     if not matches:
         return None
     matches.sort(key=lambda row: row[0])
