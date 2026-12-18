@@ -5,6 +5,7 @@
 - `openfooty_agents/coordinator/` — `production_cycle` entry points: `--cycle`, `--review-open-prs-only`, `--reconcile-merges-only`.
 - `openfooty_agents/coordinator/autonomous_auditor.py` — the reviewer. Model passes are Gemini plus Cloudflare; a high-risk change needs both.
 - `openfooty_agents/coordinator/review.py` — `reconcile_review_once` settles ledger records from pull request lifecycle.
+- `openfooty_agents/coordinator/github_evidence.py` — shared authoritative check-run and reviewer selection used by both the completion and merge gates; change it once, not in each reader.
 - `openfooty_agents/providers/` — adapters, role routing, Gemini task-ranked model router, cooldown ledgers.
 - `config/agent_roster.json` — per-seat provider and exact `model_id` placement; `tests/test_agent_roster.py` enforces it.
 

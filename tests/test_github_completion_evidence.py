@@ -1,8 +1,12 @@
+import copy
 import unittest
 from unittest.mock import patch
 
 from openfooty_agents.integrations.github_completion import GitHubCompletionEvidenceReader
-from openfooty_agents.coordinator.completion import StaleReviewCheckpointError
+from openfooty_agents.coordinator.completion import (
+    StaleReviewCheckpointError, completion_evidence_errors,
+)
+from openfooty_agents.coordinator.github_evidence import MALFORMED_REVIEW_REASON
 
 
 REPOSITORY = "OpenFooty-Data-Engine/football-prediction-app"
@@ -135,8 +139,29 @@ class GitHubCompletionEvidenceRepairTests(unittest.TestCase):
                 required_checks=("unit-tests",),
                 auditor_logins=("trusted-auditor",),
             )
-        self.assertEqual(evidence.review_decision, "")
+        # An untrusted reviewer can still block settlement, exactly as the
+        # merge gate blocks on any latest change request. They cannot supply
+        # repair findings, and their role is never reported as auditor.
+        self.assertEqual(evidence.review_decision, "changes_requested")
+        self.assertEqual(evidence.independent_review.reviewer_role, "reviewer")
         self.assertEqual(evidence.review_findings, ())
+
+    def test_malformed_review_evidence_fails_closed(self):
+        reader = GitHubCompletionEvidenceReader("read-only-token")
+        payloads = copy.deepcopy(response_payloads())
+        payloads[4][0]["submitted_at"] = None
+        with patch.object(reader, "_request", side_effect=payloads):
+            evidence = reader.read(
+                repository=REPOSITORY, pull_request=42,
+                tested_base_sha=BASE, tested_tree_sha=TREE,
+                required_checks=("unit-tests",),
+                auditor_logins=("trusted-auditor",),
+            )
+        self.assertEqual(evidence.review_decision, "malformed")
+        self.assertEqual(evidence.review_error, MALFORMED_REVIEW_REASON)
+        errors = completion_evidence_errors(evidence)
+        self.assertIn(MALFORMED_REVIEW_REASON, errors)
+        self.assertNotIn("Independent auditor review is missing", errors)
 
     def test_stale_review_commit_is_not_actionable(self):
         reader = GitHubCompletionEvidenceReader("read-only-token")

@@ -6,6 +6,10 @@ import hashlib
 import json
 import re
 
+from openfooty_agents.coordinator.github_evidence import (
+    MALFORMED_REVIEW_REASON, latest_review_by_login,
+)
+
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _METHODS = frozenset({"merge", "squash", "rebase"})
 
@@ -190,12 +194,17 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
                  or c.conclusion != "success" for c in matches):
             errors.append(f"Required check is not successful on exact head: {name}")
 
-    latest = {}
-    for review in evidence.reviews:
-        if review.login and review.submitted_at:
-            old = latest.get(review.login)
-            if old is None or review.submitted_at >= old.submitted_at:
-                latest[review.login] = review
+    # Only exact-head reviews are evidence about this head. A change request on
+    # a superseded commit is stale, just as an approval on one is. The
+    # completion gate applies the same exact-head filter, so the two gates
+    # cannot select different authoritative reviews for the same head.
+    latest = latest_review_by_login(
+        review for review in evidence.reviews
+        if review.commit_sha == evidence.head_sha
+    )
+    if latest.malformed:
+        errors.append(MALFORMED_REVIEW_REASON)
+    # Any reviewer's latest exact-head change request blocks, trusted or not.
     if any(r.state == "CHANGES_REQUESTED" for r in latest.values()):
         errors.append("A latest reviewer decision still requests changes")
     excluded = {evidence.author_login, evidence.task_executor_login}

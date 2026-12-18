@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from openfooty_agents.contracts.role_contract import is_allowed_repository
+from openfooty_agents.coordinator.github_evidence import MALFORMED_REVIEW_REASON
 
 
 class StaleReviewCheckpointError(RuntimeError):
@@ -65,6 +66,7 @@ class CompletionEvidence:
     review_findings: tuple[ReviewFinding, ...] = ()
     pr_head_branch: str = ""
     pr_head_repository: str = ""
+    review_error: str = ""
 
 
 def completion_evidence_errors(evidence: CompletionEvidence | None) -> tuple[str, ...]:
@@ -109,16 +111,19 @@ def completion_evidence_errors(evidence: CompletionEvidence | None) -> tuple[str
             for run in matching
         ):
             errors.append(f"Required check is not successful on the exact PR head: {required}")
-    review = evidence.independent_review
-    if not isinstance(review, IndependentReview):
-        errors.append("Independent auditor review is missing")
+    if evidence.review_error:
+        errors.append(evidence.review_error)
     else:
-        if not review.reviewer_id.strip() or review.reviewer_id == evidence.author_id:
-            errors.append("Reviewer must be identified and independent from the PR author")
-        if review.reviewer_role != "auditor" or review.decision != "approved":
-            errors.append("An independent auditor approval is required")
-        if review.reviewed_sha != evidence.pr_head_sha:
-            errors.append("Auditor review does not match the exact PR head SHA")
+        review = evidence.independent_review
+        if not isinstance(review, IndependentReview):
+            errors.append("Independent auditor review is missing")
+        else:
+            if not review.reviewer_id.strip() or review.reviewer_id == evidence.author_id:
+                errors.append("Reviewer must be identified and independent from the PR author")
+            if review.reviewer_role != "auditor" or review.decision != "approved":
+                errors.append("An independent auditor approval is required")
+            if review.reviewed_sha != evidence.pr_head_sha:
+                errors.append("Auditor review does not match the exact PR head SHA")
     if evidence.owner_signoff_required and not evidence.owner_signed_off:
         errors.append("Owner sign-off is required before task completion")
     return tuple(errors)
