@@ -159,7 +159,9 @@ class GitHubCompletionEvidenceRepairTests(unittest.TestCase):
             )
         self.assertEqual(evidence.review_decision, "malformed")
         self.assertEqual(evidence.review_error, MALFORMED_REVIEW_REASON)
-        self.assertIn(MALFORMED_REVIEW_REASON, completion_evidence_errors(evidence))
+        errors = completion_evidence_errors(evidence)
+        self.assertIn(MALFORMED_REVIEW_REASON, errors)
+        self.assertNotIn("Independent auditor review is missing", errors)
 
     def test_stale_review_commit_is_not_actionable(self):
         reader = GitHubCompletionEvidenceReader("read-only-token")

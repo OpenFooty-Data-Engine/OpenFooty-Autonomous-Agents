@@ -40,6 +40,17 @@ class LatestReviewTests(unittest.TestCase):
         latest = latest_review_by_login(reviews)
         self.assertEqual(latest["auditor"]["state"], "CHANGES_REQUESTED")
 
+    def test_change_request_wins_an_equal_timestamp_tie(self):
+        for order in (("APPROVED", "CHANGES_REQUESTED"), ("CHANGES_REQUESTED", "APPROVED")):
+            reviews = [
+                {"user": {"login": "auditor"}, "state": state,
+                 "submitted_at": "2026-01-01T09:00:00Z"}
+                for state in order
+            ]
+            with self.subTest(order=order):
+                latest = latest_review_by_login(reviews)
+                self.assertEqual(latest["auditor"]["state"], "CHANGES_REQUESTED")
+
     def test_pending_review_is_not_a_decision(self):
         reviews = [
             {"user": {"login": "auditor"}, "state": "APPROVED",

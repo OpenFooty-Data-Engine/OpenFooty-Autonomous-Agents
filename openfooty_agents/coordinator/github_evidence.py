@@ -109,6 +109,15 @@ def latest_review_by_login(reviews: Iterable[Any]) -> ReviewSelection:
             malformed = True
             continue
         previous = latest.get(login)
-        if previous is None or _instant(submitted) >= _instant(_review_submitted_at(previous)):
+        current_at = _instant(submitted)
+        previous_at = _instant(_review_submitted_at(previous)) if previous else None
+        if (
+            previous is None
+            or current_at > previous_at
+            or (
+                current_at == previous_at
+                and _review_state(review) == "CHANGES_REQUESTED"
+            )
+        ):
             latest[login] = review
     return ReviewSelection(latest, malformed=malformed)

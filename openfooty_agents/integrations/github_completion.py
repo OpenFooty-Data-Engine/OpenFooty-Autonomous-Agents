@@ -380,6 +380,8 @@ class GitHubCompletionEvidenceReader:
         findings: tuple[ReviewFinding, ...] = ()
         if selected_review:
             review_reviewer = (selected_review.get("user") or {}).get("login", "")
+            # exact_head_reviews already filtered on this, so the SHA is
+            # recorded from the same predicate the merge gate uses.
             review_sha = str(selected_review.get("commit_id") or "")
             state = selected_review.get("state")
             review_decision = "changes_requested" if state == "CHANGES_REQUESTED" else "approved"
