@@ -344,7 +344,10 @@ class GitHubCompletionEvidenceReader:
             item for item in reviews
             if isinstance(item, dict) and item.get("commit_id") == head
         ]
-        latest_by_user = latest_review_by_login(head_reviews)
+        try:
+            latest_by_user = latest_review_by_login(head_reviews)
+        except ValueError:
+            raise CompletionReadError("GitHub returned malformed review evidence") from None
         changes_requested = [
             item for item in latest_by_user.values()
             if item.get("state") == "CHANGES_REQUESTED"

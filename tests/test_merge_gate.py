@@ -108,6 +108,17 @@ class SafeMergeGateTests(unittest.TestCase):
                  MergeReview("trusted-auditor","CHANGES_REQUESTED",HEAD,"2026-12-09T10:01:00Z"))
         self.assertFalse(evaluate_merge(evidence(reviews=reviews), policy()).eligible)
 
+    def test_any_latest_change_request_blocks_regardless_of_trust(self):
+        reviews=(MergeReview("trusted-auditor","APPROVED",HEAD,"2026-12-09T10:00:00Z"),
+                 MergeReview("outsider","CHANGES_REQUESTED",HEAD,"2026-12-09T10:01:00Z"))
+        self.assertFalse(evaluate_merge(evidence(reviews=reviews), policy()).eligible)
+
+    def test_malformed_review_evidence_fails_closed(self):
+        reviews=(MergeReview("trusted-auditor","APPROVED",HEAD,""),)
+        decision = evaluate_merge(evidence(reviews=reviews), policy())
+        self.assertFalse(decision.eligible)
+        self.assertIn("Review evidence is malformed", decision.reasons)
+
     def test_stale_change_request_on_an_old_head_does_not_block_the_new_head(self):
         reviews=(MergeReview("trusted-auditor","APPROVED",HEAD,"2026-12-09T10:00:00Z"),
                  MergeReview("second-auditor","CHANGES_REQUESTED","e"*40,"2026-12-09T10:01:00Z"))

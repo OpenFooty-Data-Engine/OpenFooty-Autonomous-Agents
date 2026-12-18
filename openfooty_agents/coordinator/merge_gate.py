@@ -196,10 +196,14 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
     # a superseded commit is stale, just as an approval on one is. The
     # completion gate applies the same exact-head filter, so the two gates
     # cannot select different authoritative reviews for the same head.
-    latest = latest_review_by_login(
-        review for review in evidence.reviews
-        if review.commit_sha == evidence.head_sha
-    )
+    try:
+        latest = latest_review_by_login(
+            review for review in evidence.reviews
+            if review.commit_sha == evidence.head_sha
+        )
+    except ValueError:
+        latest = {}
+        errors.append("Review evidence is malformed")
     if any(r.state == "CHANGES_REQUESTED" for r in latest.values()):
         errors.append("A latest reviewer decision still requests changes")
     excluded = {evidence.author_login, evidence.task_executor_login}

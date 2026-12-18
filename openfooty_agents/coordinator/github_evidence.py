@@ -8,23 +8,34 @@ gate can approve what the other blocks.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import datetime, timezone
 from typing import Any
 
+_EPOCH = datetime.min.replace(tzinfo=timezone.utc)
 
-def _timestamp(item: Any) -> str:
+
+def _instant(value: Any) -> datetime:
+    """Parse an ISO-8601 timestamp into an aware UTC instant.
+
+    GitHub normally sends UTC ``Z`` timestamps, but a mixed-offset value would
+    sort incorrectly as a string. Unparseable values sort first so they cannot
+    masquerade as the newest evidence.
+    """
+    if not isinstance(value, str) or not value:
+        return _EPOCH
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return _EPOCH
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _value(item: Any, key: str) -> Any:
     if isinstance(item, Mapping):
-        return str(
-            item.get("completed_at")
-            or item.get("started_at")
-            or item.get("created_at")
-            or ""
-        )
-    return str(
-        getattr(item, "completed_at", "")
-        or getattr(item, "started_at", "")
-        or getattr(item, "created_at", "")
-        or ""
-    )
+        return item.get(key)
+    return getattr(item, key, None)
 
 
 def latest_check_runs(items: Iterable[Any]) -> dict[str, Any]:
@@ -37,15 +48,15 @@ def latest_check_runs(items: Iterable[Any]) -> dict[str, Any]:
     latest: dict[str, Any] = {}
     ordered = sorted(
         (item for item in items if item is not None),
-        key=_timestamp,
+        key=lambda item: _instant(
+            _value(item, "completed_at")
+            or _value(item, "started_at")
+            or _value(item, "created_at")
+        ),
         reverse=True,
     )
     for item in ordered:
-        if isinstance(item, Mapping):
-            name = str(item.get("name", ""))
-        else:
-            name = str(getattr(item, "name", ""))
-        latest.setdefault(name, item)
+        latest.setdefault(str(_value(item, "name") or ""), item)
     return latest
 
 
@@ -60,9 +71,11 @@ def _review_login(review: Any) -> str:
 
 
 def _review_submitted_at(review: Any) -> str:
-    if isinstance(review, Mapping):
-        return str(review.get("submitted_at") or "")
-    return str(getattr(review, "submitted_at", "") or "")
+    return str(_value(review, "submitted_at") or "")
+
+
+def _review_state(review: Any) -> str:
+    return str(_value(review, "state") or "")
 
 
 def latest_review_by_login(reviews: Iterable[Any]) -> dict[str, Any]:
@@ -71,14 +84,20 @@ def latest_review_by_login(reviews: Iterable[Any]) -> dict[str, Any]:
     A reviewer's newest decision supersedes their earlier one. A later approval
     clears an earlier change request, and a later change request overrides an
     earlier approval.
+
+    Pending reviews have no decision and are ignored. Any other review without
+    a reviewer or submission time cannot be attributed, so it raises instead of
+    disappearing from a security decision.
     """
     latest: dict[str, Any] = {}
     for review in reviews:
+        if _review_state(review) == "PENDING":
+            continue
         login = _review_login(review)
         submitted = _review_submitted_at(review)
         if not login or not submitted:
-            continue
+            raise ValueError("review_evidence_malformed")
         previous = latest.get(login)
-        if previous is None or submitted >= _review_submitted_at(previous):
+        if previous is None or _instant(submitted) >= _instant(_review_submitted_at(previous)):
             latest[login] = review
     return latest
