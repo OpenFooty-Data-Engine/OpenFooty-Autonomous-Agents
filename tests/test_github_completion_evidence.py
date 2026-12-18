@@ -1,3 +1,4 @@
+import copy
 import unittest
 from unittest.mock import patch
 
@@ -147,7 +148,7 @@ class GitHubCompletionEvidenceRepairTests(unittest.TestCase):
 
     def test_malformed_review_evidence_fails_closed(self):
         reader = GitHubCompletionEvidenceReader("read-only-token")
-        payloads = response_payloads()
+        payloads = copy.deepcopy(response_payloads())
         payloads[4][0]["submitted_at"] = None
         with patch.object(reader, "_request", side_effect=payloads):
             evidence = reader.read(
