@@ -150,3 +150,35 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
     def test_non_json_quote_falls_back_to_the_model(self):
         item = _item("kickoff_time_local", "Kick-off: 15:30")
         self.assertIsNone(extract_supplied_value(item))
+
+    def test_extracts_result_status_from_provider_json(self):
+        quote = json.dumps({"status": "FT"})
+        envelope = extract_supplied_value(
+            _item("result_status", quote, dataset="results")
+        )
+        self.assertEqual(envelope["proposed_value"], "final")
+
+    def test_extracts_score_from_nested_provider_json(self):
+        quote = json.dumps({"score": {"home": 2, "away": 0}})
+        envelope = extract_supplied_value(
+            _item("home_score", quote, dataset="results")
+        )
+        self.assertEqual(envelope["proposed_value"], "2")
+
+    def test_status_quote_without_status_word_abstains_without_a_model(self):
+        calls = []
+        item = _item(
+            "result_status",
+            json.dumps({"date": "2026-12-20"}),
+            dataset="results",
+        )
+        result = run_completion_worker(
+            [item],
+            lambda prompt: calls.append(prompt) or "{}",
+            require_supplied_evidence=True,
+        )
+        self.assertEqual(calls, [])
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["validator_outcome"], "ABSTAIN")
+        self.assertEqual(candidate["validator_reason"], "NO_STATUS_EVIDENCE")
+        self.assertEqual(result["budget"]["requests"], 0)

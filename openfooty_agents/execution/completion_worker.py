@@ -48,6 +48,12 @@ _ZONE_HOURS = {
 }
 _CLOCK_TIME = re.compile(r"\b\d{1,2}:\d{2}\b")
 _KICKOFF_TIME_FIELDS = frozenset({"kickoff_time_local", "kickoff_utc"})
+_STATUS_EVIDENCE = re.compile(
+    r"\b(?:scheduled|not started|ns|live|in play|1h|2h|ht|completed|final|ft|"
+    r"full[- ]time|finished|postponed|postp|cancelled|canceled|abandoned|"
+    r"suspended|awarded|walkover|unknown)\b",
+    re.IGNORECASE,
+)
 _ASCII_INTEGER = re.compile(r"^[0-9]+$")
 _ASCII_SIGNED_INTEGER = re.compile(r"^-?[0-9]+$")
 _RESULT_STATUSES = frozenset({
@@ -169,7 +175,9 @@ def build_investigation_prompt(
     header = (
         "You are a football data-completion investigator. Interpret only the "
         "evidence supplied below. Do not search the web, do not invent a URL, "
-        "and do not quote a page that is not supplied.\n\n"
+        "and do not quote a page that is not supplied. Never infer a value from "
+        "the date, the fixture's presence, or another field. For result_status, "
+        "only propose a value when the selected quote contains a status word.\n\n"
     )
     body = (
         f"dataset: {item.get('dataset')}\n"
@@ -664,6 +672,21 @@ def run_completion_worker(
             )
             candidates.append(validate_candidate(
                 {**item, "abstain_reason": "NO_PUBLISHED_KICKOFF_TIME"},
+                {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
+                response_sha256=_canonical_sha256(""), allowed_hosts=allowed_hosts,
+                aggregator_hosts=aggregator_hosts, evidence=evidence,
+            ))
+            continue
+        if (
+            str(item.get("field_name") or "") == "result_status"
+            and evidence
+            and not any(_STATUS_EVIDENCE.search(str(row.get("quote") or "")) for row in evidence)
+        ):
+            prompt = build_investigation_prompt(
+                item, require_supplied_evidence=require_supplied_evidence
+            )
+            candidates.append(validate_candidate(
+                {**item, "abstain_reason": "NO_STATUS_EVIDENCE"},
                 {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
                 response_sha256=_canonical_sha256(""), allowed_hosts=allowed_hosts,
                 aggregator_hosts=aggregator_hosts, evidence=evidence,
