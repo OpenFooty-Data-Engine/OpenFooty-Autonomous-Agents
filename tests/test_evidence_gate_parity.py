@@ -14,6 +14,7 @@ from unittest.mock import patch
 from openfooty_agents.coordinator.github_merge_runtime import (
     GitHubAPI, collect_evidence, load_policy as load_merge_policy,
 )
+from openfooty_agents.coordinator.merge_gate import evaluate_merge
 from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
 from openfooty_agents.coordinator.ledger import LedgerSnapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus
@@ -59,6 +60,10 @@ PAYLOADS = {
     f"{PREFIX}/actions/runs?head_sha={HEAD}&event=pull_request&per_page=100": {
         "workflow_runs": [{"head_sha": HEAD, "pull_requests": [{"base": {"sha": BASE}}]}],
     },
+    f"{PREFIX}/actions/runs/11": {
+        "path": ".github/workflows/coordinator-cycle.yml", "head_sha": HEAD,
+    },
+    f"{PREFIX}/pulls/7/comments?per_page=100&page=1": [],
     f"{PREFIX}/pulls/7/files?per_page=100": [{
         "filename": "tests/test_agent_sandbox.py", "status": "modified",
         "additions": 1, "deletions": 0, "patch": "@@ -1 +1 @@",
@@ -112,7 +117,7 @@ class FakeLedgerStore:
         return type("Version", (), {"snapshot": LedgerSnapshot((task,))})()
 
 
-def completion_evidence():
+def completion_evidence(auditors=(REVIEWER,)):
     reader = GitHubCompletionEvidenceReader("read-token")
     with patch(
         "openfooty_agents.integrations.github_completion.urlopen",
@@ -121,15 +126,19 @@ def completion_evidence():
         return reader.read(
             repository=REPOSITORY, pull_request=7,
             tested_base_sha=BASE, tested_tree_sha=TREE,
-            required_checks=(CHECK,), auditor_logins=(REVIEWER,),
+            required_checks=(CHECK,), auditor_logins=auditors,
         )
+
+
+def merge_policy():
+    return load_merge_policy(
+        Path(__file__).resolve().parents[1] / "config" / "merge_policy.json", REPOSITORY,
+    )
 
 
 def merge_evidence():
     api = GitHubAPI("publisher-token", opener=lambda request, timeout=0: Response(fetch(request.full_url)))
-    policy = load_merge_policy(
-        Path(__file__).resolve().parents[1] / "config" / "merge_policy.json", REPOSITORY,
-    )
+    policy = merge_policy()
     with patch("openfooty_agents.coordinator.github_merge_runtime.GitHubContentsLedgerStore", FakeLedgerStore):
         return collect_evidence(api, REPOSITORY, 7, policy, ledger_token="ledger-token")
 
@@ -194,6 +203,51 @@ class EvidenceGateParityTests(unittest.TestCase):
         self.assertEqual(approvals[0].login, completion.independent_review.reviewer_id)
         self.assertEqual(completion.review_decision, "approved")
         self.assertEqual(completion.review_reviewed_sha, HEAD)
+
+
+    def test_both_gates_ignore_production_lane_checks(self):
+        dispatch = {
+            "name": "dispatch", "head_sha": HEAD, "status": "completed",
+            "conclusion": "success", "completed_at": "2026-01-01T00:06:00Z",
+            "details_url": f"https://github.com/{OWNER}/{NAME}/actions/runs/11/job/1",
+        }
+        with patch.dict(PAYLOADS, {
+            f"{PREFIX}/commits/{HEAD}/check-runs?per_page=100": {
+                "total_count": 2,
+                "check_runs": [PAYLOADS[f"{PREFIX}/commits/{HEAD}/check-runs?per_page=100"]["check_runs"][0], dispatch],
+            },
+        }):
+            completion = completion_evidence()
+            merge = merge_evidence()
+        self.assertEqual({check.name for check in completion.check_runs}, {CHECK})
+        self.assertEqual({check.name for check in merge.checks}, {CHECK})
+
+    def test_both_gates_block_any_latest_change_request(self):
+        reviews = [
+            {
+                "id": 11, "user": {"login": REVIEWER}, "state": "APPROVED",
+                "commit_id": HEAD, "submitted_at": "2026-01-01T00:06:00Z",
+                "body": "Approved.",
+            },
+            {
+                "id": 12, "user": {"login": "second-auditor"}, "state": "CHANGES_REQUESTED",
+                "commit_id": HEAD, "submitted_at": "2026-01-01T00:07:00Z",
+                "body": "Please fix the failure path.",
+            },
+        ]
+        with patch.dict(PAYLOADS, {
+            f"{PREFIX}/pulls/7/reviews?per_page=100": reviews,
+            f"{PREFIX}/pulls/7/reviews?per_page=100&page=1": reviews,
+        }):
+            completion = completion_evidence(auditors=(REVIEWER, "second-auditor"))
+            merge = merge_evidence()
+        self.assertEqual(completion.review_decision, "changes_requested")
+        decision = evaluate_merge(merge, merge_policy())
+        self.assertFalse(decision.should_merge)
+        self.assertTrue(any(
+            "latest reviewer decision still requests changes" in reason
+            for reason in decision.reasons
+        ))
 
 
 class ParityTestCanFailTests(unittest.TestCase):

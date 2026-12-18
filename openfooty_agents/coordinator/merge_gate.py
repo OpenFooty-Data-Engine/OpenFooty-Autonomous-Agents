@@ -6,6 +6,8 @@ import hashlib
 import json
 import re
 
+from openfooty_agents.coordinator.github_evidence import latest_review_by_login
+
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _METHODS = frozenset({"merge", "squash", "rebase"})
 
@@ -190,12 +192,7 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
                  or c.conclusion != "success" for c in matches):
             errors.append(f"Required check is not successful on exact head: {name}")
 
-    latest = {}
-    for review in evidence.reviews:
-        if review.login and review.submitted_at:
-            old = latest.get(review.login)
-            if old is None or review.submitted_at >= old.submitted_at:
-                latest[review.login] = review
+    latest = latest_review_by_login(evidence.reviews)
     if any(r.state == "CHANGES_REQUESTED" for r in latest.values()):
         errors.append("A latest reviewer decision still requests changes")
     excluded = {evidence.author_login, evidence.task_executor_login}

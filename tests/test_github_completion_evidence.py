@@ -135,7 +135,11 @@ class GitHubCompletionEvidenceRepairTests(unittest.TestCase):
                 required_checks=("unit-tests",),
                 auditor_logins=("trusted-auditor",),
             )
-        self.assertEqual(evidence.review_decision, "")
+        # An untrusted reviewer can still block settlement, exactly as the
+        # merge gate blocks on any latest change request. They cannot supply
+        # repair findings, and their role is never reported as auditor.
+        self.assertEqual(evidence.review_decision, "changes_requested")
+        self.assertEqual(evidence.independent_review.reviewer_role, "reviewer")
         self.assertEqual(evidence.review_findings, ())
 
     def test_stale_review_commit_is_not_actionable(self):

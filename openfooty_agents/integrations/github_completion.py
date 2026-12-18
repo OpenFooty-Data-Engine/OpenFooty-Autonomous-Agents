@@ -9,6 +9,10 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from openfooty_agents.contracts.role_contract import is_allowed_repository
+from openfooty_agents.coordinator.github_checks import latest_gating_checks
+from openfooty_agents.coordinator.github_evidence import (
+    latest_check_runs, latest_review_by_login,
+)
 from openfooty_agents.coordinator.completion import (
     CheckEvidence,
     CompletionEvidence,
@@ -59,24 +63,10 @@ def _structured_review_body_findings(review: dict, reviewer: str, head: str) -> 
 
 
 def _latest_check_runs(items: object) -> tuple[dict, ...]:
-    """Keep the newest run per check name, matching the merge gate.
-
-    GitHub branch protection evaluates the latest run for a required check, so
-    a successful rerun clears an earlier failure. Keeping every historical run
-    made the completion gate stricter than the merge gate for the same head.
-    """
-    latest: dict[str, dict] = {}
+    """Keep the newest run per check name using the shared selection rule."""
     if not isinstance(items, list):
         return ()
-    for item in sorted(
-        (item for item in items if isinstance(item, dict)),
-        key=lambda item: (
-            item.get("completed_at") or item.get("started_at") or item.get("created_at") or ""
-        ),
-        reverse=True,
-    ):
-        latest.setdefault(str(item.get("name", "")), item)
-    return tuple(latest.values())
+    return tuple(latest_check_runs(items).values())
 
 
 class CompletionReadError(RuntimeError):
@@ -107,6 +97,10 @@ class GitHubCompletionEvidenceReader:
         # which is only acceptable for offline tests.
         self._governor = governor
         self._identity = identity_label.strip()
+
+    def get(self, path: str):
+        """Expose the read-only GET used by shared provenance helpers."""
+        return self._request(path)
 
     def _request(self, path: str):
         url = f"{_API_ROOT}{path}"
@@ -201,10 +195,9 @@ class GitHubCompletionEvidenceReader:
         )
         if not isinstance(payload, dict) or not isinstance(payload.get("check_runs"), list):
             raise CompletionReadError("GitHub returned malformed check-run evidence")
-        by_name = {
-            str(item.get("name", "")): item
-            for item in _latest_check_runs(payload["check_runs"])
-        }
+        by_name = latest_gating_checks(
+            self, f"/repos/{quote(owner)}/{quote(name)}", payload["check_runs"],
+        )
         for required in required_checks:
             run = by_name.get(required)
             if run is None:
@@ -339,30 +332,35 @@ class GitHubCompletionEvidenceReader:
                 status=str(item.get("status", "")),
                 conclusion=str(item.get("conclusion") or ""),
             )
-            for item in _latest_check_runs(checks_payload["check_runs"])
+            for item in latest_gating_checks(
+                self, prefix, checks_payload["check_runs"],
+            ).values()
         )
 
         reviews = self._paginated_list(
             f"{prefix}/pulls/{pull_request}/reviews", label="review",
         )
-        latest_by_user = {}
-        for item in reviews:
-            user = (item.get("user") or {}).get("login")
-            submitted = item.get("submitted_at") or ""
-            if not isinstance(user, str) or not user or item.get("commit_id") != head:
-                continue
-            previous = latest_by_user.get(user)
-            if previous is None or submitted >= (previous.get("submitted_at") or ""):
-                latest_by_user[user] = item
-
-        trusted_reviews = [
+        head_reviews = [
+            item for item in reviews
+            if isinstance(item, dict) and item.get("commit_id") == head
+        ]
+        latest_by_user = latest_review_by_login(head_reviews)
+        changes_requested = [
+            item for item in latest_by_user.values()
+            if item.get("state") == "CHANGES_REQUESTED"
+        ]
+        trusted_approvals = [
             item for login, item in latest_by_user.items()
             if login in auditor_logins and login != author
-            and item.get("state") in {"APPROVED", "CHANGES_REQUESTED"}
-            and item.get("commit_id") == head
+            and item.get("state") == "APPROVED"
         ]
+        # Any latest reviewer still requesting changes blocks settlement, even
+        # when another auditor approved the same head. The merge gate applies
+        # the same rule, so completion must not settle a PR the merge gate would
+        # refuse.
         selected_review = max(
-            trusted_reviews, key=lambda item: item.get("submitted_at") or "",
+            changes_requested or trusted_approvals,
+            key=lambda item: item.get("submitted_at") or "",
             default=None,
         )
         review = IndependentReview("", "", "", "")
@@ -373,9 +371,18 @@ class GitHubCompletionEvidenceReader:
             review_sha = str(selected_review.get("commit_id") or "")
             state = selected_review.get("state")
             review_decision = "changes_requested" if state == "CHANGES_REQUESTED" else "approved"
+            trusted_reviewer = (
+                review_reviewer in auditor_logins and review_reviewer != author
+            )
             if state == "APPROVED":
                 review = IndependentReview(review_reviewer, "auditor", review_sha, "approved")
             else:
+                review = IndependentReview(
+                    review_reviewer,
+                    "auditor" if trusted_reviewer else "reviewer",
+                    review_sha, "changes_requested",
+                )
+            if state == "CHANGES_REQUESTED" and trusted_reviewer:
                 review_comments = self._paginated_list(
                     f"{prefix}/pulls/{pull_request}/comments", label="inline review comment",
                 )

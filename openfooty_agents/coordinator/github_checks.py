@@ -6,6 +6,8 @@ import binascii
 import re
 from urllib.parse import urlparse
 
+from openfooty_agents.coordinator.github_evidence import latest_check_runs
+
 # Workflows that deliberately check out `main` and run with production
 # credentials. GitHub attaches their check suites to the pull request head SHA
 # through event wiring, so a green tick appears on the PR even though the job
@@ -117,16 +119,7 @@ def latest_gating_checks(api, prefix: str, raw_checks: object) -> dict[str, dict
     """Return the newest check per name that is allowed to gate a merge."""
     if not isinstance(raw_checks, list):
         return {}
-    latest: dict[str, dict] = {}
-    for item in sorted(
-        (
-            item for item in raw_checks
-            if isinstance(item, dict) and check_is_evidence(api, prefix, item)
-        ),
-        key=lambda item: (
-            item.get("completed_at") or item.get("started_at") or item.get("created_at") or ""
-        ),
-        reverse=True,
-    ):
-        latest.setdefault(item.get("name", ""), item)
-    return latest
+    return latest_check_runs(
+        item for item in raw_checks
+        if isinstance(item, dict) and check_is_evidence(api, prefix, item)
+    )
