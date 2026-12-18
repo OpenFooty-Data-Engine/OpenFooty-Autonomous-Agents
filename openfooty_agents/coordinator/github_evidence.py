@@ -15,6 +15,10 @@ _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
 MALFORMED_REVIEW_REASON = "Review evidence is malformed"
 
 
+class MalformedReviewEvidence(ValueError):
+    """A submitted review cannot be attributed to a reviewer and instant."""
+
+
 def _instant(value: Any) -> datetime:
     """Parse an ISO-8601 timestamp into an aware UTC instant.
 
@@ -97,7 +101,7 @@ def latest_review_by_login(reviews: Iterable[Any]) -> dict[str, Any]:
         login = _review_login(review)
         submitted = _review_submitted_at(review)
         if not login or not submitted:
-            raise ValueError("review_evidence_malformed")
+            raise MalformedReviewEvidence(MALFORMED_REVIEW_REASON)
         previous = latest.get(login)
         if previous is None or _instant(submitted) >= _instant(_review_submitted_at(previous)):
             latest[login] = review

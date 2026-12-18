@@ -2,6 +2,7 @@ import json
 import unittest
 from dataclasses import replace
 
+from openfooty_agents.coordinator.github_evidence import MalformedReviewEvidence
 from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
     evaluate_merge, serialize_merge_audit,
@@ -115,9 +116,8 @@ class SafeMergeGateTests(unittest.TestCase):
 
     def test_malformed_review_evidence_fails_closed(self):
         reviews=(MergeReview("trusted-auditor","APPROVED",HEAD,""),)
-        decision = evaluate_merge(evidence(reviews=reviews), policy())
-        self.assertFalse(decision.eligible)
-        self.assertIn("Review evidence is malformed", decision.reasons)
+        with self.assertRaises(MalformedReviewEvidence):
+            evaluate_merge(evidence(reviews=reviews), policy())
 
     def test_stale_change_request_on_an_old_head_does_not_block_the_new_head(self):
         reviews=(MergeReview("trusted-auditor","APPROVED",HEAD,"2026-12-09T10:00:00Z"),

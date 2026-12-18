@@ -1,7 +1,7 @@
 import unittest
 
 from openfooty_agents.coordinator.github_evidence import (
-    latest_check_runs, latest_review_by_login,
+    MalformedReviewEvidence, latest_check_runs, latest_review_by_login,
 )
 
 
@@ -54,7 +54,7 @@ class LatestReviewTests(unittest.TestCase):
             {"state": "APPROVED", "submitted_at": "2026-01-01T09:00:00Z"},
             {"user": {"login": "auditor"}, "state": "APPROVED", "submitted_at": None},
         ):
-            with self.subTest(review=review), self.assertRaises(ValueError):
+            with self.subTest(review=review), self.assertRaises(MalformedReviewEvidence):
                 latest_review_by_login([review])
 
 

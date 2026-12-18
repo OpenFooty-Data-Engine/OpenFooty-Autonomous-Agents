@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from openfooty_agents.contracts.role_contract import is_allowed_repository
 from openfooty_agents.coordinator.github_checks import latest_gating_checks
 from openfooty_agents.coordinator.github_evidence import (
-    MALFORMED_REVIEW_REASON, latest_check_runs, latest_review_by_login,
+    latest_check_runs, latest_review_by_login,
 )
 from openfooty_agents.coordinator.completion import (
     CheckEvidence,
@@ -353,12 +353,7 @@ class GitHubCompletionEvidenceReader:
             item for item in reviews
             if isinstance(item, dict) and item.get("commit_id") == head
         )
-        malformed_reviews = False
-        try:
-            latest_by_user = latest_review_by_login(exact_head_reviews)
-        except ValueError:
-            latest_by_user = {}
-            malformed_reviews = True
+        latest_by_user = latest_review_by_login(exact_head_reviews)
         changes_requested = [
             item for item in latest_by_user.values()
             if item.get("state") == "CHANGES_REQUESTED"
@@ -372,15 +367,13 @@ class GitHubCompletionEvidenceReader:
         # when another auditor approved the same head. The merge gate applies
         # the same rule, so completion must not settle a PR the merge gate would
         # refuse.
-        selected_review = None if malformed_reviews else max(
+        selected_review = max(
             changes_requested or trusted_approvals,
             key=lambda item: item.get("submitted_at") or "",
             default=None,
         )
         review = IndependentReview("", "", "", "")
-        review_decision = "malformed" if malformed_reviews else ""
-        review_error = MALFORMED_REVIEW_REASON if malformed_reviews else ""
-        review_reviewer = review_sha = ""
+        review_decision = review_reviewer = review_sha = ""
         findings: tuple[ReviewFinding, ...] = ()
         if selected_review:
             review_reviewer = (selected_review.get("user") or {}).get("login", "")
@@ -456,7 +449,6 @@ class GitHubCompletionEvidenceReader:
             review_reviewer_id=review_reviewer,
             review_reviewed_sha=review_sha,
             review_findings=findings,
-            review_error=review_error,
             pr_head_branch=str((pr.get("head") or {}).get("ref") or ""),
             pr_head_repository=str(((pr.get("head") or {}).get("repo") or {}).get("full_name") or ""),
         )
