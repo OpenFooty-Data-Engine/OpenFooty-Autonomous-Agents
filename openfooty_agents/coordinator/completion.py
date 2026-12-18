@@ -66,6 +66,7 @@ class CompletionEvidence:
     review_findings: tuple[ReviewFinding, ...] = ()
     pr_head_branch: str = ""
     pr_head_repository: str = ""
+    review_error: str = ""
 
 
 def completion_evidence_errors(evidence: CompletionEvidence | None) -> tuple[str, ...]:
@@ -110,7 +111,9 @@ def completion_evidence_errors(evidence: CompletionEvidence | None) -> tuple[str
             for run in matching
         ):
             errors.append(f"Required check is not successful on the exact PR head: {required}")
-    if evidence.review_decision == "malformed":
+    if evidence.review_error:
+        errors.append(evidence.review_error)
+    elif evidence.review_decision == "malformed":
         errors.append(MALFORMED_REVIEW_REASON)
     else:
         review = evidence.independent_review

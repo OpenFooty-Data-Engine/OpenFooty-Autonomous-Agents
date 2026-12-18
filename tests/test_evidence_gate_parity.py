@@ -222,6 +222,33 @@ class EvidenceGateParityTests(unittest.TestCase):
         self.assertEqual({check.name for check in completion.check_runs}, {CHECK})
         self.assertEqual({check.name for check in merge.checks}, {CHECK})
 
+    def test_both_gates_block_an_untrusted_latest_change_request(self):
+        reviews = [
+            {
+                "id": 11, "user": {"login": REVIEWER}, "state": "APPROVED",
+                "commit_id": HEAD, "submitted_at": "2026-01-01T00:06:00Z",
+                "body": "Approved.",
+            },
+            {
+                "id": 12, "user": {"login": "outsider"}, "state": "CHANGES_REQUESTED",
+                "commit_id": HEAD, "submitted_at": "2026-01-01T00:07:00Z",
+                "body": "Please fix the failure path.",
+            },
+        ]
+        with patch.dict(PAYLOADS, {
+            f"{PREFIX}/pulls/7/reviews?per_page=100": reviews,
+            f"{PREFIX}/pulls/7/reviews?per_page=100&page=1": reviews,
+        }):
+            completion = completion_evidence()
+            merge = merge_evidence()
+        self.assertEqual(completion.review_decision, "changes_requested")
+        decision = evaluate_merge(merge, merge_policy())
+        self.assertFalse(decision.should_merge)
+        self.assertTrue(any(
+            "latest reviewer decision still requests changes" in reason
+            for reason in decision.reasons
+        ))
+
     def test_both_gates_block_any_latest_change_request(self):
         reviews = [
             {
