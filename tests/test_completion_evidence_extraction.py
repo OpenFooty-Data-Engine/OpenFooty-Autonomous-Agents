@@ -202,3 +202,35 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         self.assertEqual(candidate["validator_outcome"], "ACCEPT")
         self.assertEqual(candidate["proposed_value"], "final")
         self.assertEqual(candidate["validator_reason"], "")
+
+    def test_extracts_score_from_openfootball_array(self):
+        quote = json.dumps({"score": [2, 0]})
+        home = extract_supplied_value(_item("home_score", quote, dataset="results"))
+        away = extract_supplied_value(_item("away_score", quote, dataset="results"))
+        self.assertEqual(home["proposed_value"], "2")
+        self.assertEqual(away["proposed_value"], "0")
+
+    def test_extracts_half_time_score_from_openfootball_mapping(self):
+        quote = json.dumps({"score": {"ht": [1, 0], "ft": [2, 0]}})
+        home = extract_supplied_value(
+            _item("half_time_home_score", quote, dataset="results")
+        )
+        away = extract_supplied_value(
+            _item("half_time_away_score", quote, dataset="results")
+        )
+        self.assertEqual(home["proposed_value"], "1")
+        self.assertEqual(away["proposed_value"], "0")
+
+    def test_worker_accepts_openfootball_score_without_a_model(self):
+        quote = json.dumps({"score": [0, 0]})
+        calls = []
+        result = run_completion_worker(
+            [_item("away_score", quote, dataset="results")],
+            lambda prompt: calls.append(prompt) or "{}",
+            require_supplied_evidence=True,
+        )
+        self.assertEqual(calls, [])
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+        self.assertEqual(candidate["proposed_value"], "0")
+        self.assertEqual(candidate["model_id"], DETERMINISTIC_MODEL_ID)

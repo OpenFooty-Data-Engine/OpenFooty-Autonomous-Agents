@@ -102,7 +102,56 @@ def _string(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+_SCORE_INDEX = {
+    "home_score": 0,
+    "away_score": 1,
+    "half_time_home_score": 0,
+    "half_time_away_score": 1,
+}
+
+
+def _sequence_value(sequence: Any, index: int) -> str:
+    if isinstance(sequence, (list, tuple)) and len(sequence) > index:
+        return _string(sequence[index])
+    return ""
+
+
+def _score_sequence_value(field_name: str, payload: Mapping[str, Any]) -> tuple[str, str]:
+    index = _SCORE_INDEX[field_name]
+    score = payload.get("score")
+    if field_name.startswith("half_time"):
+        if isinstance(score, Mapping):
+            for key in ("ht", "halfTime", "half_time"):
+                value = _sequence_value(score.get(key), index)
+                if value:
+                    return f"score.{key}", value
+        for key in ("halfTimeScore", "half_time_score"):
+            container = payload.get(key)
+            if isinstance(container, Mapping):
+                for alias in ("home", "away", "homeTeam", "awayTeam"):
+                    value = _string(container.get(alias))
+                    if value:
+                        return f"{key}.{alias}", value
+            value = _sequence_value(container, index)
+            if value:
+                return key, value
+        return "", ""
+    value = _sequence_value(score, index)
+    if value:
+        return "score", value
+    if isinstance(score, Mapping):
+        for key in ("ft", "fullTime", "full_time"):
+            value = _sequence_value(score.get(key), index)
+            if value:
+                return f"score.{key}", value
+    return "", ""
+
+
 def _value_for(field_name: str, payload: Mapping[str, Any]) -> tuple[str, str]:
+    if field_name in _SCORE_FIELDS:
+        alias, value = _score_sequence_value(field_name, payload)
+        if value:
+            return alias, value
     container_key, nested_aliases = _NESTED_ALIASES.get(field_name, ("", ()))
     container = payload.get(container_key) if container_key else None
     if isinstance(container, Mapping):
