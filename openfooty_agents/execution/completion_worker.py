@@ -22,6 +22,8 @@ from openfooty_agents.execution.evidence_extraction import (
     DETERMINISTIC_MODEL_ID,
     _RESULT_STATUS_ALIASES,
     extract_supplied_value,
+    normalize_round_value,
+    round_quote_supports,
 )
 from openfooty_agents.providers.http_adapters import ProviderError
 from openfooty_agents.providers.investigation_budget import (
@@ -325,6 +327,8 @@ def _quoted_kickoff_utc(quote: str) -> datetime | None:
 def _quote_supports_value(field_name: str, value: str, quote: str) -> bool:
     if value.casefold() in quote.casefold():
         return True
+    if field_name == "round":
+        return round_quote_supports(value, quote)
     if field_name == "result_status":
         normalized = value.casefold()
         return any(
@@ -476,6 +480,8 @@ def validate_candidate(
         chosen = evidence_by_id.get(evidence_id)
         if chosen is None:
             return reject("EVIDENCE_ID_NOT_SUPPLIED")
+        if str(chosen.get("evidence_id") or "").strip() != evidence_id:
+            return reject("EVIDENCE_ID_MISMATCH")
         authority = chosen.get("authority")
         content_sha256 = str(chosen.get("content_sha256") or "").strip()
         if (
@@ -514,6 +520,8 @@ def validate_candidate(
                 value = datetime.fromisoformat(value).strftime("%H:%M")
             except ValueError:
                 pass
+        if str(item.get("field_name") or "") == "round":
+            value = normalize_round_value(value)
         source_url = str(envelope.get("source_url") or "").strip()
         quote = str(envelope.get("quoted_evidence") or "").strip()
         confidence = envelope.get("confidence")
@@ -575,33 +583,43 @@ def validate_candidate(
     if field_name != "kickoff_timezone" and not _quote_supports_value(field_name, value, quote):
         reasons.append("QUOTE_DOES_NOT_CONTAIN_VALUE")
 
-    if str(item.get("state") or "") == "CONFLICTING":
-        adjudication = envelope.get("adjudication")
-        if not isinstance(adjudication, Mapping):
-            reasons.append("CONTRADICTION_REQUIRES_ADJUDICATION")
-        else:
-            reason = adjudication.get("reason")
-            if supplied:
-                evidence_ids = adjudication.get("evidence_ids")
-                if not isinstance(evidence_ids, list) or len(evidence_ids) < 2:
-                    reasons.append("ADJUDICATION_REQUIRES_TWO_EVIDENCE_IDS")
-                elif any(
-                    not isinstance(value, str) or value not in evidence_by_id
-                    for value in evidence_ids
-                ):
-                    reasons.append("ADJUDICATION_EVIDENCE_ID_NOT_SUPPLIED")
-            else:
-                sources = adjudication.get("sources")
-                if not isinstance(sources, list) or len(sources) < 2:
-                    reasons.append("ADJUDICATION_REQUIRES_TWO_SOURCES")
-                elif any(not isinstance(url, str) or urlparse(url).scheme != "https" for url in sources):
-                    reasons.append("ADJUDICATION_SOURCES_MUST_BE_HTTPS")
-                elif not any(is_allowlisted_host(url, allowed_hosts) for url in sources):
-                    reasons.append("ADJUDICATION_REQUIRES_AN_OFFICIAL_SOURCE")
-            if not isinstance(reason, str) or not reason.strip():
-                reasons.append("ADJUDICATION_REQUIRES_A_REASON")
-
     chosen = evidence_by_id.get(str(envelope.get("evidence_id") or "").strip(), {})
+    if str(item.get("state") or "") == "CONFLICTING":
+        current = str(item.get("current_value") or "").strip()
+        if field_name == "round" and current:
+            current = normalize_round_value(current)
+        agrees_with_current = bool(current) and value.casefold() == current.casefold()
+        if agrees_with_current:
+            if supplied and not _quote_supports_value(
+                field_name, value, str(chosen.get("quote") or ""),
+            ):
+                reasons.append("CONFLICT_AGREEMENT_EVIDENCE_DOES_NOT_SUPPORT_VALUE")
+        else:
+            adjudication = envelope.get("adjudication")
+            if not isinstance(adjudication, Mapping):
+                reasons.append("CONTRADICTION_REQUIRES_ADJUDICATION")
+            else:
+                reason = adjudication.get("reason")
+                if supplied:
+                    evidence_ids = adjudication.get("evidence_ids")
+                    if not isinstance(evidence_ids, list) or len(evidence_ids) < 2:
+                        reasons.append("ADJUDICATION_REQUIRES_TWO_EVIDENCE_IDS")
+                    elif any(
+                        not isinstance(value, str) or value not in evidence_by_id
+                        for value in evidence_ids
+                    ):
+                        reasons.append("ADJUDICATION_EVIDENCE_ID_NOT_SUPPLIED")
+                else:
+                    sources = adjudication.get("sources")
+                    if not isinstance(sources, list) or len(sources) < 2:
+                        reasons.append("ADJUDICATION_REQUIRES_TWO_SOURCES")
+                    elif any(not isinstance(url, str) or urlparse(url).scheme != "https" for url in sources):
+                        reasons.append("ADJUDICATION_SOURCES_MUST_BE_HTTPS")
+                    elif not any(is_allowlisted_host(url, allowed_hosts) for url in sources):
+                        reasons.append("ADJUDICATION_REQUIRES_AN_OFFICIAL_SOURCE")
+                if not isinstance(reason, str) or not reason.strip():
+                    reasons.append("ADJUDICATION_REQUIRES_A_REASON")
+
     return {
         **base,
         "proposed_value": value,
