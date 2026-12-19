@@ -138,6 +138,65 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         envelope = extract_supplied_value(_item("venue", quote))
         self.assertEqual(envelope["proposed_value"], "Signal Iduna Park")
 
+    def test_normalizes_german_matchday_for_conflicting_item(self):
+        quote = json.dumps({"group": {"groupName": "14. Spieltag"}})
+        item = _item("round", quote, state="CONFLICTING", current_value="Matchday 14")
+        envelope = extract_supplied_value(item)
+        self.assertEqual(envelope["proposed_value"], "Matchday 14")
+        self.assertNotIn("adjudication", envelope)
+        candidate = validate_candidate(
+            item, envelope, model_id=DETERMINISTIC_MODEL_ID,
+            prompt_sha256="a" * 64, response_sha256="b" * 64,
+            evidence=item["evidence"],
+        )
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+        self.assertEqual(candidate["validator_reason"], "")
+
+    def test_single_quote_agreeing_with_current_value_resolves_conflict(self):
+        quote = json.dumps({"round": "Matchday 16"})
+        item = _item("round", quote, state="CONFLICTING", current_value="Matchday 16")
+        envelope = extract_supplied_value(item)
+        self.assertEqual(envelope["proposed_value"], "Matchday 16")
+        candidate = validate_candidate(
+            item, envelope, model_id=DETERMINISTIC_MODEL_ID,
+            prompt_sha256="a" * 64, response_sha256="b" * 64,
+            evidence=item["evidence"],
+        )
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+
+    def test_nested_gameweek_number_normalizes_to_matchday(self):
+        quote = json.dumps({"gameweek": {"gameweek": 16.0}})
+        item = _item("round", quote, state="CONFLICTING", current_value="Matchday 16")
+        envelope = extract_supplied_value(item)
+        self.assertEqual(envelope["proposed_value"], "Matchday 16")
+        candidate = validate_candidate(
+            item, envelope, model_id=DETERMINISTIC_MODEL_ID,
+            prompt_sha256="a" * 64, response_sha256="b" * 64,
+            evidence=item["evidence"],
+        )
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+
+    def test_conflicting_round_without_agreement_is_not_extracted(self):
+        quote = json.dumps({"group": {"groupName": "15. Spieltag"}})
+        item = _item("round", quote, state="CONFLICTING", current_value="Matchday 14")
+        self.assertIsNone(extract_supplied_value(item))
+
+    def test_two_normalized_round_values_adjudicate(self):
+        item = _item("round", "{}", state="CONFLICTING", current_value="Matchday 14")
+        item["evidence"] = [
+            _evidence(json.dumps({"round": "Matchday 14"}), "ev1", "openfootball"),
+            _evidence(json.dumps({"group": {"groupName": "14. Spieltag"}}), "ev2", "openligadb"),
+        ]
+        envelope = extract_supplied_value(item)
+        self.assertEqual(envelope["proposed_value"], "Matchday 14")
+        self.assertEqual(envelope["adjudication"]["evidence_ids"], ["ev1", "ev2"])
+        candidate = validate_candidate(
+            item, envelope, model_id=DETERMINISTIC_MODEL_ID,
+            prompt_sha256="a" * 64, response_sha256="b" * 64,
+            evidence=item["evidence"],
+        )
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+
     def test_nested_unrelated_key_is_not_used_for_the_field(self):
         quote = json.dumps({"location": {"matchDateTime": "2026-12-19T15:30:00"}})
         self.assertIsNone(extract_supplied_value(_item("venue", quote)))
