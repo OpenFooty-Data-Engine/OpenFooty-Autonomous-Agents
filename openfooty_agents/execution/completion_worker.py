@@ -585,14 +585,14 @@ def validate_candidate(
         if field_name == "round" and current:
             current = normalize_round_value(current)
         agrees_with_current = bool(current) and value.casefold() == current.casefold()
-        if agrees_with_current and supplied:
-            if not chosen:
+        if agrees_with_current:
+            if supplied and not chosen:
                 reasons.append("CONFLICT_AGREEMENT_REQUIRES_SUPPLIED_EVIDENCE")
-            elif not _quote_supports_value(
+            elif supplied and not _quote_supports_value(
                 field_name, value, str(chosen.get("quote") or ""),
             ):
                 reasons.append("CONFLICT_AGREEMENT_EVIDENCE_DOES_NOT_SUPPORT_VALUE")
-        if not agrees_with_current:
+        else:
             adjudication = envelope.get("adjudication")
             if not isinstance(adjudication, Mapping):
                 reasons.append("CONTRADICTION_REQUIRES_ADJUDICATION")
