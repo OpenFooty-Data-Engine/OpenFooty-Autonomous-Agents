@@ -1,0 +1,148 @@
+{
+  "coverage": {
+    "deferred_items": 0,
+    "investigated_items": 20,
+    "investigated_share": 1.0,
+    "queue_items_total": 20
+  },
+  "current_season": null,
+  "generated_at_utc": "2026-12-19T09:37:31.754734Z",
+  "groups": [
+    {
+      "abstain_reasons": {},
+      "abstained": 0,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "de-bundesliga",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 5,
+      "provider": "bundesliga-official,canonical,database,football-data-org,goal-api,raw",
+      "queued_incomplete": 5,
+      "reject_reasons": {
+        "CONTRADICTION_REQUIRES_ADJUDICATION": 5
+      },
+      "rejected": 5,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {},
+      "abstained": 0,
+      "accepted": 1,
+      "accepted_share_of_queued": 1.0,
+      "competition_id": "de-bundesliga",
+      "dataset": "fixtures",
+      "field_name": "round",
+      "proposed": 1,
+      "provider": "bundesliga-official,canonical",
+      "queued_incomplete": 1,
+      "reject_reasons": {},
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 1
+    },
+    {
+      "abstain_reasons": {},
+      "abstained": 0,
+      "accepted": 1,
+      "accepted_share_of_queued": 0.3333,
+      "competition_id": "eng-pl",
+      "dataset": "fixtures",
+      "field_name": "round",
+      "proposed": 3,
+      "provider": "canonical,premierleague-official",
+      "queued_incomplete": 3,
+      "reject_reasons": {
+        "QUOTE_DOES_NOT_CONTAIN_VALUE": 2
+      },
+      "rejected": 2,
+      "verified_completeness_after_if_promoted": 1
+    },
+    {
+      "abstain_reasons": {
+        "NO_PUBLISHED_KICKOFF_TIME": 4
+      },
+      "abstained": 4,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "es-laliga",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 4,
+      "provider": "cache,canonical,football-data-org,goal-api,laliga-official,raw",
+      "queued_incomplete": 4,
+      "reject_reasons": {},
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {
+        "NO_PUBLISHED_KICKOFF_TIME": 3
+      },
+      "abstained": 3,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "it-serie-a",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 3,
+      "provider": "canonical,database,football-data-org,goal-api,lega-serie-a-official,raw",
+      "queued_incomplete": 3,
+      "reject_reasons": {},
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {},
+      "abstained": 0,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "it-serie-a",
+      "dataset": "fixtures",
+      "field_name": "round",
+      "proposed": 1,
+      "provider": "canonical,lega-serie-a-official",
+      "queued_incomplete": 1,
+      "reject_reasons": {
+        "CONTRADICTION_REQUIRES_ADJUDICATION": 1
+      },
+      "rejected": 1,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {},
+      "abstained": 0,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "nl-eredivisie",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 3,
+      "provider": "canonical,database,football-data-org,goal-api,raw",
+      "queued_incomplete": 3,
+      "reject_reasons": {
+        "CONTRADICTION_REQUIRES_ADJUDICATION": 3
+      },
+      "rejected": 3,
+      "verified_completeness_after_if_promoted": 0
+    }
+  ],
+  "queue_sha256": "0f47d92409a71414fd81ba775c872e48eced8cff67c5876d3dc7d55030f66b0e",
+  "queue_summary": {},
+  "report_sha256": "2cc4a7c9b2fa40e4bfd2b98580b8a88739796bd8274d5b107886244836812452",
+  "report_version": "completion-report-v1",
+  "summary": {
+    "abstain_reasons": {
+      "NO_PUBLISHED_KICKOFF_TIME": 7
+    },
+    "abstained": 7,
+    "accepted": 2,
+    "important_limit": "verified_completeness_after_if_promoted counts accepted candidates only. No candidate is promoted by this report; canonical fixtures and results are unchanged.",
+    "proposed": 20,
+    "queued_incomplete": 20,
+    "reject_reasons": {
+      "CONTRADICTION_REQUIRES_ADJUDICATION": 9,
+      "QUOTE_DOES_NOT_CONTAIN_VALUE": 2
+    },
+    "rejected": 11
+  }
+}
