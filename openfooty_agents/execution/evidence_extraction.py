@@ -202,6 +202,8 @@ def _value_for(field_name: str, payload: Mapping[str, Any]) -> tuple[str, str]:
 
 
 def round_quote_supports(value: str, quote: str) -> bool:
+    # The raw quote states the round as a provider label or number. The
+    # canonical text differs only because the label was normalized.
     try:
         payload = json.loads(quote)
     except (json.JSONDecodeError, TypeError):

@@ -579,11 +579,19 @@ def validate_candidate(
     if field_name != "kickoff_timezone" and not _quote_supports_value(field_name, value, quote):
         reasons.append("QUOTE_DOES_NOT_CONTAIN_VALUE")
 
+    chosen = evidence_by_id.get(str(envelope.get("evidence_id") or "").strip(), {})
     if str(item.get("state") or "") == "CONFLICTING":
         current = str(item.get("current_value") or "").strip()
         if field_name == "round" and current:
             current = normalize_round_value(current)
         agrees_with_current = bool(current) and value.casefold() == current.casefold()
+        if agrees_with_current and supplied:
+            if not chosen:
+                reasons.append("CONFLICT_AGREEMENT_REQUIRES_SUPPLIED_EVIDENCE")
+            elif not _quote_supports_value(
+                field_name, value, str(chosen.get("quote") or ""),
+            ):
+                reasons.append("CONFLICT_AGREEMENT_EVIDENCE_DOES_NOT_SUPPORT_VALUE")
         if not agrees_with_current:
             adjudication = envelope.get("adjudication")
             if not isinstance(adjudication, Mapping):
@@ -610,7 +618,6 @@ def validate_candidate(
                 if not isinstance(reason, str) or not reason.strip():
                     reasons.append("ADJUDICATION_REQUIRES_A_REASON")
 
-    chosen = evidence_by_id.get(str(envelope.get("evidence_id") or "").strip(), {})
     return {
         **base,
         "proposed_value": value,

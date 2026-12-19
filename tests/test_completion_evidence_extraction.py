@@ -181,6 +181,45 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         item = _item("round", quote, state="CONFLICTING", current_value="Matchday 14")
         self.assertIsNone(extract_supplied_value(item))
 
+    def test_conflict_agreement_requires_the_evidence_id_to_be_supplied(self):
+        quote = json.dumps({"round": "Matchday 14"})
+        item = _item("round", quote, state="CONFLICTING", current_value="Matchday 14")
+        envelope = {
+            "proposed_value": "Matchday 14",
+            "evidence_id": "missing-evidence",
+            "confidence": 0.99,
+        }
+        candidate = validate_candidate(
+            item, envelope, model_id=DETERMINISTIC_MODEL_ID,
+            prompt_sha256="a" * 64, response_sha256="b" * 64,
+            evidence=item["evidence"],
+        )
+        self.assertEqual(candidate["validator_outcome"], "REJECT")
+        self.assertEqual(candidate["validator_reason"], "EVIDENCE_ID_NOT_SUPPLIED")
+
+    def test_conflict_agreement_requires_the_chosen_quote_to_support_the_value(self):
+        item = _item(
+            "round",
+            json.dumps({"group": {"groupName": "15. Spieltag"}}),
+            state="CONFLICTING",
+            current_value="Matchday 14",
+        )
+        envelope = {
+            "proposed_value": "Matchday 14",
+            "evidence_id": "ev1",
+            "confidence": 0.99,
+        }
+        candidate = validate_candidate(
+            item, envelope, model_id=DETERMINISTIC_MODEL_ID,
+            prompt_sha256="a" * 64, response_sha256="b" * 64,
+            evidence=item["evidence"],
+        )
+        self.assertEqual(candidate["validator_outcome"], "REJECT")
+        self.assertIn(
+            "CONFLICT_AGREEMENT_EVIDENCE_DOES_NOT_SUPPORT_VALUE",
+            candidate["validator_reason"],
+        )
+
     def test_two_normalized_round_values_adjudicate(self):
         item = _item("round", "{}", state="CONFLICTING", current_value="Matchday 14")
         item["evidence"] = [
