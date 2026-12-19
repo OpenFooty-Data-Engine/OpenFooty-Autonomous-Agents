@@ -197,6 +197,24 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         self.assertEqual(candidate["validator_outcome"], "REJECT")
         self.assertEqual(candidate["validator_reason"], "EVIDENCE_ID_NOT_SUPPLIED")
 
+    def test_model_round_value_is_normalized_before_conflict_comparison(self):
+        quote = json.dumps({"group": {"groupName": "14. Spieltag"}})
+        item = _item("round", quote, state="CONFLICTING", current_value="Matchday 14")
+        envelope = {
+            "proposed_value": "14. Spieltag",
+            "evidence_id": "ev1",
+            "source_url": "https://api.openligadb.de/getmatchdata/bl1/2026",
+            "quoted_evidence": quote,
+            "confidence": 0.99,
+        }
+        candidate = validate_candidate(
+            item, envelope, model_id="gemini-test",
+            prompt_sha256="a" * 64, response_sha256="b" * 64,
+            evidence=item["evidence"],
+        )
+        self.assertEqual(candidate["validator_outcome"], "ACCEPT")
+        self.assertEqual(candidate["proposed_value"], "Matchday 14")
+
     def test_conflict_agreement_requires_the_chosen_quote_to_support_the_value(self):
         item = _item(
             "round",

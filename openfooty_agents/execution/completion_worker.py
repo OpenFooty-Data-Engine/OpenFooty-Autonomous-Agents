@@ -520,6 +520,8 @@ def validate_candidate(
                 value = datetime.fromisoformat(value).strftime("%H:%M")
             except ValueError:
                 pass
+        if str(item.get("field_name") or "") == "round":
+            value = normalize_round_value(value)
         source_url = str(envelope.get("source_url") or "").strip()
         quote = str(envelope.get("quoted_evidence") or "").strip()
         confidence = envelope.get("confidence")
