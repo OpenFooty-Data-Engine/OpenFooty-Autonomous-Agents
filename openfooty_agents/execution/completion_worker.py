@@ -480,6 +480,8 @@ def validate_candidate(
         chosen = evidence_by_id.get(evidence_id)
         if chosen is None:
             return reject("EVIDENCE_ID_NOT_SUPPLIED")
+        if str(chosen.get("evidence_id") or "").strip() != evidence_id:
+            return reject("EVIDENCE_ID_MISMATCH")
         authority = chosen.get("authority")
         content_sha256 = str(chosen.get("content_sha256") or "").strip()
         if (
@@ -586,9 +588,7 @@ def validate_candidate(
             current = normalize_round_value(current)
         agrees_with_current = bool(current) and value.casefold() == current.casefold()
         if agrees_with_current:
-            if supplied and not chosen:
-                reasons.append("CONFLICT_AGREEMENT_REQUIRES_SUPPLIED_EVIDENCE")
-            elif supplied and not _quote_supports_value(
+            if supplied and not _quote_supports_value(
                 field_name, value, str(chosen.get("quote") or ""),
             ):
                 reasons.append("CONFLICT_AGREEMENT_EVIDENCE_DOES_NOT_SUPPORT_VALUE")

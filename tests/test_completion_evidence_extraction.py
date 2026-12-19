@@ -181,7 +181,7 @@ class DeterministicEvidenceExtractionTests(unittest.TestCase):
         item = _item("round", quote, state="CONFLICTING", current_value="Matchday 14")
         self.assertIsNone(extract_supplied_value(item))
 
-    def test_conflict_agreement_requires_the_evidence_id_to_be_supplied(self):
+    def test_conflict_agreement_rejects_an_unknown_evidence_id(self):
         quote = json.dumps({"round": "Matchday 14"})
         item = _item("round", quote, state="CONFLICTING", current_value="Matchday 14")
         envelope = {
