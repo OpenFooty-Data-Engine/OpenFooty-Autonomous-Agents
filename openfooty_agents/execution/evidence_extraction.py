@@ -9,6 +9,7 @@ module cannot bypass evidence, provenance or chronology checks.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Mapping
 
 DETERMINISTIC_MODEL_ID = "deterministic-evidence-v1"
@@ -69,6 +70,23 @@ def _time_part(value: str) -> str:
     if len(text) >= 5 and text[2] == ":":
         return text[:5]
     return ""
+
+
+_ROUND_PATTERNS = (
+    re.compile(r"(?:matchday|gameweek|round|spieltag)\s*#?\s*(\d+)", re.IGNORECASE),
+    re.compile(r"(\d+)\.\s*(?:spieltag|matchday|round)", re.IGNORECASE),
+)
+
+
+def normalize_round_value(value: str) -> str:
+    text = value.strip()
+    for pattern in _ROUND_PATTERNS:
+        match = pattern.fullmatch(text)
+        if match:
+            return f"Matchday {int(match.group(1))}"
+    if text.isdigit():
+        return f"Matchday {int(text)}"
+    return text
 
 
 _TOP_LEVEL_ALIASES: dict[str, tuple[str, ...]] = {
@@ -157,6 +175,16 @@ def _value_for(field_name: str, payload: Mapping[str, Any]) -> tuple[str, str]:
         alias, value = _score_sequence_value(field_name, payload)
         if value:
             return alias, value
+    if field_name == "round":
+        gameweek = payload.get("gameweek")
+        if isinstance(gameweek, Mapping):
+            for alias in ("gameweek", "week", "number", "matchday"):
+                value = _string(gameweek.get(alias))
+                if value:
+                    return f"gameweek.{alias}", value
+        value = _string(gameweek)
+        if value:
+            return "gameweek", value
     container_key, nested_aliases = _NESTED_ALIASES.get(field_name, ("", ()))
     container = payload.get(container_key) if container_key else None
     if isinstance(container, Mapping):
@@ -171,6 +199,19 @@ def _value_for(field_name: str, payload: Mapping[str, Any]) -> tuple[str, str]:
                 value = _time_part(value)
             return alias, value
     return "", ""
+
+
+def round_quote_supports(value: str, quote: str) -> bool:
+    # The raw quote states the round as a provider label or number. The
+    # canonical text differs only because the label was normalized.
+    try:
+        payload = json.loads(quote)
+    except (json.JSONDecodeError, TypeError):
+        return False
+    if not isinstance(payload, Mapping):
+        return False
+    alias, raw = _value_for("round", payload)
+    return bool(alias) and normalize_round_value(raw).casefold() == normalize_round_value(value).casefold()
 
 
 def extract_supplied_value(item: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -211,24 +252,34 @@ def extract_supplied_value(item: Mapping[str, Any]) -> dict[str, Any] | None:
             if value.casefold() not in quote.casefold():
                 continue
             value = normalized
+        elif field_name == "round":
+            value = normalize_round_value(value)
+            if not value:
+                continue
         elif value.casefold() not in quote.casefold():
             continue
         matches.append((evidence_id, value))
     if not matches:
         return None
-    matches.sort(key=lambda row: row[0])
-    evidence_id, value = matches[0]
+    agreeing: dict[str, set[str]] = {}
+    for evidence_id, value in matches:
+        agreeing.setdefault(value, set()).add(evidence_id)
+    value = sorted(agreeing, key=lambda candidate: (-len(agreeing[candidate]), candidate))[0]
+    evidence_id = sorted(agreeing[value])[0]
     envelope: dict[str, Any] = {
         "proposed_value": value,
         "evidence_id": evidence_id,
         "confidence": 0.99,
     }
     if str(item.get("state") or "") == "CONFLICTING":
-        agreeing = sorted({row[0] for row in matches if row[1] == value})
-        if len(agreeing) < 2:
+        current = str(item.get("current_value") or "").strip()
+        if field_name == "round" and current:
+            current = normalize_round_value(current)
+        if value.casefold() != current.casefold() and len(agreeing[value]) < 2:
             return None
-        envelope["adjudication"] = {
-            "evidence_ids": agreeing,
-            "reason": "Two supplied provider quotes state the same value.",
-        }
+        if len(agreeing[value]) >= 2:
+            envelope["adjudication"] = {
+                "evidence_ids": sorted(agreeing[value]),
+                "reason": "Two supplied provider quotes state the same value.",
+            }
     return envelope
