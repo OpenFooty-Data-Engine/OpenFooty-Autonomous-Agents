@@ -138,12 +138,44 @@ class CompletionWorkerTests(unittest.TestCase):
         self.assertEqual(result["candidates"][1]["validator_outcome"], "ACCEPT")
         self.assertEqual(result["summary"]["errors"], 1)
 
-    def test_provider_unavailable_abstains(self):
+    def test_provider_quota_exhaustion_defers_the_item(self):
         def investigate(prompt):
             raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
 
         result = run_completion_worker([_item()], investigate)
         self.assertEqual(result["candidates"][0]["validator_outcome"], "ABSTAIN")
+        self.assertEqual(
+            result["candidates"][0]["validator_reason"], "DEFERRED_PROVIDER_COOLDOWN"
+        )
+
+    def test_provider_cooldown_stops_the_batch_and_defers_remaining_items(self):
+        calls = []
+
+        def investigate(prompt):
+            calls.append(prompt)
+            raise ProviderError("gemini", FailureKind.COOLDOWN)
+
+        result = run_completion_worker(
+            [_item(entity_key=f"f{index}") for index in range(4)], investigate
+        )
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["summary"]["errors"], 1)
+        self.assertEqual(result["summary"]["abstain_reasons"], {
+            "DEFERRED_PROVIDER_COOLDOWN": 4,
+        })
+        self.assertEqual(
+            [candidate["validator_reason"] for candidate in result["candidates"]],
+            ["DEFERRED_PROVIDER_COOLDOWN"] * 4,
+        )
+
+    def test_cooldown_circuit_breaker_can_be_disabled_for_compatibility(self):
+        def investigate(prompt):
+            raise ProviderError("gemini", FailureKind.COOLDOWN)
+
+        result = run_completion_worker(
+            [_item()], investigate, stop_on_provider_cooldown=False
+        )
         self.assertEqual(result["candidates"][0]["validator_reason"], "ABSTAINED_NO_MODEL")
 
     def test_conflicting_observation_requires_adjudication(self):
