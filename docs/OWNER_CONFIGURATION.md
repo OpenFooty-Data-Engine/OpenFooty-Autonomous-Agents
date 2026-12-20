@@ -31,6 +31,8 @@ Configure these in the autonomous-agent repository's **Settings → Secrets and 
 | `OPENROUTER_API_KEY` | Free-tier gateway candidate; only model IDs ending in `:free` are accepted. |
 | `RUNCRATE_API_KEY` | Free-tier gateway candidate; stop at the weekly free allowance and never use workspace credit. |
 | `AI_SDK_BASE_URL` | Base URL of your own AI SDK-compatible gateway. The AI SDK entry is keyless and sends no Authorization header. |
+| `OPENHANDS_API_KEY` | OpenHands Cloud app-server key for the agent-runtime candidate. Add it only after confirming the account allowance; see [OpenHands agent runtime](OPENHANDS_AGENT.md). |
+| `OPENHANDS_ZERO_COST_CONFIRMED` | Set to `true` only after confirming that the OpenHands account cannot incur spend this repository has not approved. The adapter refuses every call without it. |
 
 Never put credential values in issues, task descriptions, commits, runtime-policy JSON, logs, or chat.
 
@@ -77,6 +79,7 @@ The runtime policy example sets `auditor_logins` to `CyGhJa002` and lists only `
 - **OpenRouter:** free-tier candidate limited to model IDs ending in `:free` (20 RPM, 50 requests/day). Never use the dynamic `openrouter/free` alias.
 - **Runcrate:** free-tier candidate with a weekly allowance that resets Monday. Do not continue on workspace credit after the free allowance is exhausted.
 - **AI SDK:** keyless client entry. Set `AI_SDK_BASE_URL` to your own gateway; the adapter sends no credentials and only uses models on `AI_SDK_FREE_MODELS`.
+- **OpenHands:** agent-runtime candidate, registered but disabled. It runs one bounded conversation per task and its reply is an untrusted proposal; it is never a reviewer lane, publisher, merger or ledger writer. It stays disabled until `OPENHANDS_ZERO_COST_CONFIRMED` is set and the bounded smoke probe in [OpenHands agent runtime](OPENHANDS_AGENT.md) succeeds.
 - **Groq, Mistral, SiliconFlow, and Requesty:** not in the approved provider roster. **Direct Kimi and direct DeepSeek:** not in the approved provider roster.
 
 

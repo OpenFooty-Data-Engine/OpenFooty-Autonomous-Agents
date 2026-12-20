@@ -1,0 +1,62 @@
+name: OpenHands Agent Runtime Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: One bounded task prompt
+        required: true
+        type: string
+        default: Reply with the single word ready.
+      repository:
+        description: Optional selected repository (owner/repo)
+        required: false
+        type: string
+        default: OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox
+      branch:
+        description: Optional selected branch
+        required: false
+        type: string
+        default: main
+      confirm_live_call:
+        description: I verified this OpenHands account allowance and accept the spend
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openhands-agent-runtime-smoke
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Run one bounded OpenHands conversation
+    if: inputs.confirm_live_call == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      OPENHANDS_API_KEY: ${{ secrets.OPENHANDS_API_KEY }}
+      OPENHANDS_ZERO_COST_CONFIRMED: ${{ secrets.OPENHANDS_ZERO_COST_CONFIRMED || vars.OPENHANDS_ZERO_COST_CONFIRMED }}
+      PROMPT: ${{ inputs.prompt }}
+      REPOSITORY: ${{ inputs.repository }}
+      BRANCH: ${{ inputs.branch }}
+    steps:
+      - name: Checkout runtime
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Start one conversation and report metadata only
+        run: |
+          python -m openfooty_agents.providers.openhands \
+            --prompt "$PROMPT" \
+            --repository "$REPOSITORY" \
+            --branch "$BRANCH"

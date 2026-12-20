@@ -23,6 +23,9 @@ PROVIDER_REQUIREMENTS = {
     ),
     # Anonymous Kilo access needs no API key; both attestations are required.
     "kilo": ("KILO_FREE_ZERO_COST_CONFIRMED", "KILO_FREE_DATA_POLICY_CONFIRMED"),
+    # OpenHands is an agent runtime, not a chat model: it runs one bounded
+    # conversation per task and is never a reviewer lane.
+    "openhands": ("OPENHANDS_API_KEY", "OPENHANDS_ZERO_COST_CONFIRMED"),
     # Free-tier gateways. The model must come from the owner's explicit
     # *_FREE_MODELS allowlist, so a paid model ID is never selected.
     "openrouter": (

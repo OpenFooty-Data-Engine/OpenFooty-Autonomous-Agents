@@ -7,6 +7,7 @@
 - `openfooty_agents/coordinator/review.py` — `reconcile_review_once` settles ledger records from pull request lifecycle.
 - `openfooty_agents/coordinator/github_evidence.py` — shared authoritative check-run and reviewer selection used by both the completion and merge gates; change it once, not in each reader.
 - `openfooty_agents/providers/` — adapters, role routing, Gemini task-ranked model router, cooldown ledgers.
+- `openfooty_agents/providers/openhands.py` — OpenHands agent runtime (a conversation, not a chat completion): one bounded task, untrusted reply, never a reviewer lane. See `docs/OPENHANDS_AGENT.md`.
 - `config/agent_roster.json` — per-seat provider and exact `model_id` placement; `tests/test_agent_roster.py` enforces it.
 
 ## Model wiring

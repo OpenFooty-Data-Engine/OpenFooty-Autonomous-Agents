@@ -40,6 +40,13 @@
       "NVIDIA_FREE_DATA_POLICY_CONFIRMED"
     ]
   },
+  "openhands": {
+    "keyless": false,
+    "required": [
+      "OPENHANDS_API_KEY",
+      "OPENHANDS_ZERO_COST_CONFIRMED"
+    ]
+  },
   "openrouter": {
     "keyless": false,
     "required": [

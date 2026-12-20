@@ -603,6 +603,20 @@
       "enabled": true,
       "status": "candidate_requires_free_model_allowlist_and_smoke_test"
     },
+    "openhands": {
+      "display_name": "OpenHands Cloud agent runtime",
+      "secret_name": "OPENHANDS_API_KEY",
+      "base_url_env": "OPENHANDS_BASE_URL",
+      "zero_cost_confirmation_env": "OPENHANDS_ZERO_COST_CONFIRMED",
+      "self_hosted_confirmation_env": "OPENHANDS_SELF_HOSTED_CONFIRMED",
+      "agent_runtime": true,
+      "free_tier_candidate": false,
+      "enabled": false,
+      "quota_policy": "one bounded conversation per task; the owner must confirm the account allowance before the first call; no paid overage",
+      "must_block_paid_overage": true,
+      "status": "candidate_requires_owner_attestation_and_bounded_smoke_test",
+      "note": "An agent runtime, not a chat model. It proposes changes inside its own sandbox and is never a reviewer lane, publisher, merger or ledger writer, so an independent review is never produced by the runtime that wrote the change."
+    },
     "zai": {
       "display_name": "Z.ai GLM API",
       "secret_name": "ZAI_API_KEY",
