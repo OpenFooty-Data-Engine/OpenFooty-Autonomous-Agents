@@ -22,6 +22,8 @@ from openfooty_agents.coordinator.production_cycle import (
     _is_transient_auditor_failure, _safe_auditor_provider_failure_code,
     _safe_runtime_configuration_reason, _record_checkout_failure,
     _report_completed_task_outcomes,
+
+    _produced_task_criteria,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.coordinator.acceptance import (
@@ -3193,3 +3195,47 @@ class TaskOutcomeReportingTests(unittest.TestCase):
         snapshot = SimpleNamespace(tasks=(self.task("issue-774", "completed"),))
         self.assertEqual(_report_completed_task_outcomes(api, snapshot, ""), [])
         self.assertEqual(api.calls, [])
+
+class ProducedTaskCriteriaTests(unittest.TestCase):
+    """The auditor judges a change against the task that asked for it."""
+
+    def test_the_producing_task_supplies_the_criteria_not_the_review_record(self):
+        from openfooty_agents.coordinator.review import (
+            REVIEW_ROLE, ReviewCheckpoint, encode_review_checkpoint,
+        )
+
+        def checkpoint(pull_request):
+            return encode_review_checkpoint(ReviewCheckpoint(
+                repository=REPOSITORY, pull_request=pull_request,
+                tested_base_sha="a" * 40, tested_tree_sha="b" * 40,
+                required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+            ))
+
+        snapshot = SimpleNamespace(tasks=(
+            SimpleNamespace(
+                task_id="issue-1", role="engineering", checkpoint=checkpoint(10),
+                acceptance_criteria=("only the test file changes", "the suite passes"),
+            ),
+            SimpleNamespace(
+                task_id="external-pr-review-repo-10", role=REVIEW_ROLE,
+                checkpoint=checkpoint(10),
+                acceptance_criteria=("this is a review-only ledger record",),
+            ),
+            SimpleNamespace(
+                task_id="issue-2", role="engineering", checkpoint="",
+                acceptance_criteria=("unrelated work",),
+            ),
+        ))
+        mapping = _produced_task_criteria(snapshot)
+        self.assertEqual(
+            mapping, {(REPOSITORY, 10): ("only the test file changes", "the suite passes")},
+        )
+
+    def test_a_malformed_checkpoint_is_skipped(self):
+        snapshot = SimpleNamespace(tasks=(
+            SimpleNamespace(
+                task_id="issue-3", role="engineering", checkpoint="not-a-checkpoint",
+                acceptance_criteria=("criterion",),
+            ),
+        ))
+        self.assertEqual(_produced_task_criteria(snapshot), {})

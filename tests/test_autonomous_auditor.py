@@ -211,7 +211,7 @@ class AutonomousAuditorTests(unittest.TestCase):
         reviewer_api = FakeAPI()
         review = {"decision": "approve", "summary": "No defects found", "findings": []}
         captured = []
-        def capture(prompt, provider):
+        def capture(prompt, provider, **kwargs):
             captured.append(prompt)
             return "review-model", review
         with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role", return_value=("cloudflare",)):
@@ -891,6 +891,152 @@ class TolerantReviewParsingTests(unittest.TestCase):
             _parse_review(raw)
 
 
+class AcceptanceCriteriaAssessmentTests(unittest.TestCase):
+    """A review must answer every criterion, and an unmet one cannot approve."""
+
+    def test_an_unmet_criterion_forces_changes_even_when_the_diff_reads_clean(self):
+        raw = json.dumps({
+            "decision": "approve", "summary": "Diff is clean.",
+            "findings": [],
+            "criteria_assessment": [
+                {"index": 1, "status": "met", "evidence": "adds the test"},
+                {"index": 2, "status": "unmet", "evidence": "no compact-separator assertion"},
+            ],
+        })
+        parsed = _parse_review(raw, criteria_count=2)
+        self.assertEqual(parsed["decision"], "request_changes")
+        self.assertEqual([item["status"] for item in parsed["criteria_assessment"]], ["met", "unmet"])
+
+    def test_every_criterion_answered_met_keeps_the_approval(self):
+        raw = json.dumps({
+            "decision": "approve", "summary": "Complete.",
+            "findings": [],
+            "criteria_assessment": [{"index": "1", "status": "MET", "evidence": "line 47"}],
+        })
+        parsed = _parse_review(raw, criteria_count=1)
+        self.assertEqual(parsed["decision"], "approve")
+        self.assertEqual(parsed["criteria_assessment"][0]["status"], "met")
+
+    def test_an_approve_with_every_criterion_met_is_never_turned_into_an_error(self):
+        # Approve, all criteria met, no findings: nothing about the criteria
+        # check may reject this, and the decision must survive as an approval.
+        raw = json.dumps({
+            "decision": "approve", "summary": "Complete.",
+            "findings": [],
+            "criteria_assessment": [
+                {"index": 1, "status": "met", "evidence": "adds the test"},
+                {"index": 2, "status": "met", "evidence": "suite passes"},
+            ],
+        })
+        parsed = _parse_review(raw, criteria_count=2)
+        self.assertEqual(parsed["decision"], "approve")
+        self.assertEqual(parsed["findings"], [])
+        self.assertEqual([item["status"] for item in parsed["criteria_assessment"]], ["met", "met"])
+
+    def test_a_non_string_criterion_is_rejected_before_anything_is_reviewed(self):
+        with self.assertRaises(ValueError):
+            audit_and_submit_review(
+                FakeAPI(login="merge-actor"), FakeAPI(), "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002",
+                acceptance_criteria=("a real criterion", 7),
+            )
+
+    def test_a_missing_assessment_fails_closed(self):
+        raw = json.dumps({"decision": "approve", "summary": "Complete.", "findings": []})
+        with self.assertRaises(ValueError):
+            _parse_review(raw, criteria_count=1)
+
+    def test_a_partial_assessment_fails_closed(self):
+        raw = json.dumps({
+            "decision": "approve", "summary": "Complete.", "findings": [],
+            "criteria_assessment": [{"index": 1, "status": "met", "evidence": "ok"}],
+        })
+        with self.assertRaises(ValueError):
+            _parse_review(raw, criteria_count=2)
+
+    def test_an_unusable_assessment_fails_closed(self):
+        for assessment in (
+            [{"index": 0, "status": "met", "evidence": "ok"}],
+            [{"index": 1, "status": "maybe", "evidence": "ok"}],
+            [{"index": 1, "status": "met", "evidence": ""}],
+            [{"index": 1, "status": "met", "evidence": "a"},
+             {"index": 1, "status": "met", "evidence": "b"}],
+        ):
+            raw = json.dumps({
+                "decision": "approve", "summary": "Complete.", "findings": [],
+                "criteria_assessment": assessment,
+            })
+            with self.assertRaises(ValueError):
+                _parse_review(raw, criteria_count=2)
+
+    def test_the_field_is_ignored_when_no_criteria_were_supplied(self):
+        raw = json.dumps({
+            "decision": "approve", "summary": "Complete.", "findings": [],
+            "criteria_assessment": [{"index": 1, "status": "unmet", "evidence": "irrelevant"}],
+        })
+        parsed = _parse_review(raw)
+        self.assertEqual(parsed["decision"], "approve")
+        self.assertEqual(parsed["criteria_assessment"], [])
+
+    def test_the_prompt_numbers_the_criteria_it_supplies(self):
+        from openfooty_agents.coordinator.autonomous_auditor import _prompt
+
+        prompt = _prompt(
+            {"number": 7, "title": "t", "body": "b"}, [{"filename": "a.py", "patch": "@@ -1 +1 @@\n-a\n+b"}],
+            HEAD, acceptance_criteria=("only a.py changes", "the suite passes"),
+        )
+        payload = json.loads(prompt[prompt.index("{"):])
+        self.assertEqual(
+            payload["acceptance_criteria"],
+            [{"index": 1, "criterion": "only a.py changes"},
+             {"index": 2, "criterion": "the suite passes"}],
+        )
+        self.assertIn("criteria_assessment", prompt)
+
+    def test_the_review_body_records_each_criterion(self):
+        read_api = FakeAPI(login="merge-actor")
+        reviewer_api = FakeAPI()
+        review = {
+            "decision": "request_changes", "summary": "Partial.",
+            "findings": [],
+            "criteria_assessment": [
+                {"index": 1, "status": "met", "evidence": "test added"},
+                {"index": 2, "status": "unmet", "evidence": "assertion absent"},
+            ],
+        }
+        with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+                   return_value=("cloudflare",)), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._model_review",
+                   return_value=("review-model", review)):
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                publisher_logins=("Cyber-Ghorst",),
+                acceptance_criteria=("only a.py changes", "the suite passes"),
+            )
+        body = reviewer_api.calls[0][2]["body"]
+        self.assertIn("Acceptance criteria:", body)
+        self.assertIn("2. unmet: the suite passes", body)
+        self.assertEqual(reviewer_api.calls[0][2]["event"], "REQUEST_CHANGES")
+        self.assertEqual(result["criteria_unmet"], [2])
+
+    def test_criteria_are_bounded(self):
+        read_api = FakeAPI(login="merge-actor")
+        reviewer_api = FakeAPI()
+        with self.assertRaises(ValueError):
+            audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002",
+                acceptance_criteria="a single string is not a list",
+            )
+        with self.assertRaises(ValueError):
+            audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002",
+                acceptance_criteria=tuple("criterion %d" % index for index in range(13)),
+            )
+
+
 class ParallelReviewBatchTests(unittest.TestCase):
     """Diff batches and high-risk lanes may overlap; results stay ordered."""
 
@@ -906,7 +1052,7 @@ class ParallelReviewBatchTests(unittest.TestCase):
         state = {"now": 0, "peak": 0}
         guard = threading.Lock()
 
-        def slow_review(prompt, provider):
+        def slow_review(prompt, provider, **kwargs):
             with guard:
                 state["now"] += 1
                 state["peak"] = max(state["peak"], state["now"])
@@ -920,7 +1066,7 @@ class ParallelReviewBatchTests(unittest.TestCase):
              patch("openfooty_agents.coordinator.autonomous_auditor._model_review",
                    side_effect=slow_review) as model, \
              patch("openfooty_agents.coordinator.autonomous_auditor._prompt",
-                   side_effect=lambda pr, batch, head, ctx, review_scope:
+                   side_effect=lambda pr, batch, head, ctx, review_scope, **kwargs:
                        f"prompt-{review_scope['batch']}"):
             result = audit_and_submit_review(
                 read_api, reviewer_api, "owner/repo", 7, policy(),
@@ -945,7 +1091,7 @@ class ParallelReviewBatchTests(unittest.TestCase):
         files = [{"filename": f"src/f{index}.py", "patch": "@@ -1 +1 @@\n-old\n+new"}
                  for index in range(3)]
 
-        def review_for(prompt, provider):
+        def review_for(prompt, provider, **kwargs):
             # Later batches answer first, so ordering must not come from timing.
             time.sleep(0.03 * (3 - int(prompt.rsplit("-", 1)[1])))
             return "review-model", {
@@ -1000,7 +1146,7 @@ class ParallelReviewBatchTests(unittest.TestCase):
         read_api = FakeAPI(login="merge-actor", files=files)
         reviewer_api = FakeAPI()
 
-        def review(prompt, provider):
+        def review(prompt, provider, **kwargs):
             if prompt == "prompt-2":
                 raise ProviderError("gemini", FailureKind.QUOTA_EXHAUSTED)
             return "review-model", {"decision": "approve", "summary": "ok", "findings": []}
@@ -1012,7 +1158,7 @@ class ParallelReviewBatchTests(unittest.TestCase):
              patch("openfooty_agents.coordinator.autonomous_auditor._partition_review_files",
                    return_value=self._batches(2)), \
              patch("openfooty_agents.coordinator.autonomous_auditor._prompt",
-                   side_effect=lambda pr, batch, head, ctx, review_scope:
+                   side_effect=lambda pr, batch, head, ctx, review_scope, **kwargs:
                        f"prompt-{review_scope['batch']}"):
             with self.assertRaises(ValueError) as raised:
                 audit_and_submit_review(

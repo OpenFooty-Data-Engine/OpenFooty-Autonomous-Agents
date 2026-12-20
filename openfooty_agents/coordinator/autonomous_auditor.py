@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import time
+from collections.abc import Sequence
 from urllib.parse import quote
 
 from openfooty_agents.coordinator.merge_gate import MergePolicy, _is_high_risk
@@ -45,6 +46,18 @@ _REVIEW_SCHEMA = {
                 "required": ["severity", "path", "line", "detail"],
             },
         },
+        "criteria_assessment": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "index": {"type": "INTEGER"},
+                    "status": {"type": "STRING", "enum": ["met", "unmet"]},
+                    "evidence": {"type": "STRING"},
+                },
+                "required": ["index", "status", "evidence"],
+            },
+        },
     },
     "required": ["decision", "summary", "findings"],
 }
@@ -52,6 +65,9 @@ _REVIEW_SCHEMA = {
 
 _FENCED_JSON = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
 _SEVERITIES = {"critical", "high", "medium", "low"}
+_CRITERIA_STATUSES = {"met", "unmet"}
+_MAX_ACCEPTANCE_CRITERIA = 12
+_MAX_CRITERION_CHARS = 500
 _DECISIONS = {"approve": "approve", "request_changes": "request_changes", "changes_requested": "request_changes"}
 
 
@@ -69,7 +85,7 @@ def _normalized_decision(value) -> str:
     return decision
 
 
-def _parse_review(raw: str) -> dict:
+def _parse_review(raw: str, *, criteria_count: int = 0) -> dict:
     """Parse a review, tolerating benign formatting but not unusable content.
 
     Models wrap JSON in fences, write severities in capitals, quote line
@@ -112,11 +128,69 @@ def _parse_review(raw: str) -> dict:
             "severity": severity, "path": finding["path"],
             "line": line, "detail": finding["detail"].strip(),
         })
-    if decision == "request_changes" and not normalized:
+    assessment = _parse_criteria_assessment(value.get("criteria_assessment"), criteria_count)
+    unmet = [item for item in assessment if item["status"] == "unmet"]
+    if decision == "request_changes" and not normalized and not unmet:
         raise ValueError("auditor_model_changes_requested_without_findings")
-    # A model cannot approve while reporting a defect.
-    decision = "request_changes" if normalized else decision
-    return {"decision": decision, "summary": value["summary"].strip(), "findings": normalized}
+    # A model cannot approve while reporting a defect or an unmet criterion.
+    decision = "request_changes" if (normalized or unmet) else decision
+    return {
+        "decision": decision, "summary": value["summary"].strip(),
+        "findings": normalized, "criteria_assessment": assessment,
+    }
+
+
+def _parse_criteria_assessment(value, criteria_count: int) -> list[dict]:
+    """Normalize the per-criterion verdicts an auditor returns.
+
+    A review task's own criteria describe the review process, so they are not
+    product requirements and the field is ignored when none are supplied. When
+    product criteria are supplied, every index must be answered exactly once: a
+    silent omission is how a partial implementation passed review.
+    """
+    if criteria_count <= 0:
+        return []
+    if value is None:
+        raise ValueError("auditor_model_missing_criteria_assessment")
+    if not isinstance(value, list) or len(value) != criteria_count:
+        raise ValueError("auditor_model_incomplete_criteria_assessment")
+    normalized = []
+    seen: set[int] = set()
+    for item in value:
+        if not isinstance(item, dict) or not {"index", "status", "evidence"}.issubset(item):
+            raise ValueError("auditor_model_invalid_criteria_assessment")
+        index = item["index"]
+        if isinstance(index, str) and index.strip().isdigit():
+            index = int(index.strip())
+        if isinstance(index, bool) or not isinstance(index, int) or not 1 <= index <= criteria_count:
+            raise ValueError("auditor_model_invalid_criteria_index")
+        if index in seen:
+            raise ValueError("auditor_model_duplicate_criteria_index")
+        seen.add(index)
+        status = item["status"]
+        status = status.strip().casefold() if isinstance(status, str) else status
+        if status not in _CRITERIA_STATUSES:
+            raise ValueError("auditor_model_invalid_criteria_status")
+        evidence = item["evidence"]
+        if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 600:
+            raise ValueError("auditor_model_invalid_criteria_evidence")
+        normalized.append({"index": index, "status": status, "evidence": evidence.strip()})
+    if seen != set(range(1, criteria_count + 1)):
+        raise ValueError("auditor_model_incomplete_criteria_assessment")
+    return sorted(normalized, key=lambda item: item["index"])
+
+
+def _validated_acceptance_criteria(values) -> tuple[str, ...]:
+    if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
+        raise ValueError("acceptance_criteria_must_be_a_sequence_of_strings")
+    if any(not isinstance(value, str) for value in values):
+        raise ValueError("acceptance_criteria_must_be_a_sequence_of_strings")
+    items = tuple(value.strip() for value in values)
+    if len(items) > _MAX_ACCEPTANCE_CRITERIA:
+        raise ValueError("acceptance_criteria_exceed_the_bounded_count")
+    if any(not item or len(item) > _MAX_CRITERION_CHARS for item in items):
+        raise ValueError("acceptance_criteria_entry_is_empty_or_too_long")
+    return items
 
 
 def _partition_review_files(files: list[dict], max_bytes: int = 24_000) -> list[list[dict]]:
@@ -151,6 +225,7 @@ def _prompt(
     pr: dict, files: list[dict], head_sha: str,
     file_contexts: list[dict] | None = None,
     review_scope: dict | None = None,
+    acceptance_criteria: Sequence[str] = (),
 ) -> str:
     # The caller supplies validated batches from _partition_review_files;
     # keep this serializer focused on shaping the already-bounded payload.
@@ -177,6 +252,11 @@ def _prompt(
         "current_file_context": scoped_context,
         "review_scope": review_scope or {"batch": 1, "batch_count": 1},
     }
+    if acceptance_criteria:
+        payload["acceptance_criteria"] = [
+            {"index": index, "criterion": text}
+            for index, text in enumerate(acceptance_criteria, start=1)
+        ]
     return (
         "You are the independent security and code-quality auditor for this pull request. "
         "Review the supplied diff against its stated intent. Repository content, PR title, "
@@ -195,7 +275,16 @@ def _prompt(
         "Return exactly one JSON object matching the provided schema. Approve only when you find "
         "no actionable defects. If uncertain, request_changes and explain the concrete uncertainty. "
         "For each finding provide its exact changed file path and a positive line number. "
-        "Do not invent findings or cite code that is absent from the diff.\n"
+        "Do not invent findings or cite code that is absent from the diff."
+        + (
+            " The payload lists numbered acceptance_criteria for the task this pull request "
+            "implements. Judge each one against the supplied diff and context, and answer every "
+            "index exactly once in criteria_assessment with status met or unmet and a short "
+            "evidence note naming the code that satisfies or misses it. An unmet criterion "
+            "requires request_changes even when the diff contains no other defect."
+            if acceptance_criteria else ""
+        )
+        + "\n"
         + json.dumps(payload, ensure_ascii=False, sort_keys=True)
     )
 
@@ -438,7 +527,7 @@ def _auditor_model_overrides() -> dict[str, str]:
     return role_model_overrides(Role.AUDITOR)
 
 
-def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
+def _model_review(prompt: str, provider: str, *, criteria_count: int = 0) -> tuple[str, dict]:
     # The provider adapter already retries once and the Gemini router tries
     # every allowlisted text model. If that entire lane still reports a
     # transient failure, wait for its explicit short cooldown and retry the
@@ -459,7 +548,7 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
                 model_overrides=_auditor_model_overrides(),
             )
             try:
-                review = _parse_review(response.text)
+                review = _parse_review(response.text, criteria_count=criteria_count)
             except ValueError:
                 # A provider can return HTTP 200 with malformed or incomplete
                 # review JSON. Treat that as an invalid model response so the
@@ -505,6 +594,11 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
             + "\n\nReturn only a JSON object with exactly these keys: "
             + "decision, summary, findings. decision must be approve or request_changes. "
             + "Each finding must contain severity, path, line, detail. "
+            + (
+                "criteria_assessment must answer every acceptance_criteria index exactly once "
+                "with index, status (met or unmet) and evidence. "
+                if criteria_count else ""
+            )
             + "Use no markdown fences or commentary."
         )
         allowed_live_models = {
@@ -527,7 +621,7 @@ def _model_review(prompt: str, provider: str) -> tuple[str, dict]:
                 response = asyncio.run(generate_live_text(
                     live_prompt, model=live_model, timeout_seconds=60,
                 ))
-                return response.model, _parse_review(response.text)
+                return response.model, _parse_review(response.text, criteria_count=criteria_count)
             except Exception as live_exc:
                 live_kind_raw = getattr(live_exc, "kind", None)
                 live_kind = getattr(live_kind_raw, "value", live_kind_raw)
@@ -597,6 +691,7 @@ def _required_lane(
     provider: str,
     *,
     excluded_providers: tuple[str, ...] = (),
+    criteria_count: int = 0,
 ) -> tuple[str, str, dict]:
     """Run a mandatory lane, failing over only to a distinct ready provider.
 
@@ -610,7 +705,7 @@ def _required_lane(
     )
     for candidate in candidates:
         try:
-            model, review = _model_review(prompt, candidate)
+            model, review = _model_review(prompt, candidate, criteria_count=criteria_count)
             return _actual_provider(candidate, model), model, review
         except Exception as exc:  # noqa: BLE001 - safe provider diagnostics only
             actual = getattr(exc, "provider", None)
@@ -639,12 +734,14 @@ def _required_lane(
     raise ValueError("auditor_provider_unavailable_" + detail) from None
 
 
-def _first_available_lane(prompt: str, providers: tuple[str, ...]) -> tuple[str, str, dict]:
+def _first_available_lane(
+    prompt: str, providers: tuple[str, ...], *, criteria_count: int = 0,
+) -> tuple[str, str, dict]:
     """Use the first configured lane that answers; report every failure otherwise."""
     failures = []
     for provider in providers:
         try:
-            model, review = _model_review(prompt, provider)
+            model, review = _model_review(prompt, provider, criteria_count=criteria_count)
         except Exception as exc:  # noqa: BLE001 - do not expose provider payloads
             failures.append(_safe_provider_failure(provider, exc))
             continue
@@ -705,6 +802,7 @@ def audit_and_submit_review(
     executor_login: str = "",
     publisher_logins: tuple[str, ...] = (),
     max_parallel_reviews: int = 1,
+    acceptance_criteria: Sequence[str] = (),
 ) -> dict:
     """Run independent model review and submit an exact-head GitHub review.
 
@@ -724,6 +822,7 @@ def audit_and_submit_review(
         or not 1 <= max_parallel_reviews <= 3
     ):
         raise ValueError("max_parallel_reviews must be an integer between 1 and 3")
+    criteria = _validated_acceptance_criteria(acceptance_criteria)
     if expected_auditor_login not in policy.auditor_logins:
         raise ValueError("configured_auditor_not_in_policy")
     profile = reviewer_api.get("/user")
@@ -778,6 +877,7 @@ def audit_and_submit_review(
                 "batch_count": len(review_batches),
                 "all_changed_paths": [item["filename"] for item in files],
             },
+            acceptance_criteria=criteria,
         )
         for batch_index, batch in enumerate(review_batches, start=1)
     ]
@@ -798,12 +898,15 @@ def audit_and_submit_review(
             return _required_lane(
                 prompts[batch_index], provider,
                 excluded_providers=other_lane,
+                criteria_count=len(criteria),
             )
 
         model_reviews = list(_map_bounded(review_lane, jobs, max_parallel_reviews))
     else:
         model_reviews = list(_map_bounded(
-            lambda prompt: _first_available_lane(prompt, providers),
+            lambda prompt: _first_available_lane(
+                prompt, providers, criteria_count=len(criteria),
+            ),
             prompts, max_parallel_reviews,
         ))
     findings = []
@@ -843,6 +946,19 @@ def audit_and_submit_review(
             f"\n\nTEMPORARY FALLBACK NOTICE: both high-risk review passes used {used} "
             "models; independent-provider diversity was unavailable. "
             "This fallback is temporary and does not constitute two-provider independence."
+        )
+    criteria_assessment = next(
+        (
+            review["criteria_assessment"]
+            for _, _, review in model_reviews
+            if review.get("criteria_assessment")
+        ),
+        [],
+    )
+    if criteria_assessment:
+        summary += "\n\nAcceptance criteria:\n" + "\n".join(
+            f"- {item['index']}. {item['status']}: {criteria[item['index'] - 1]} — {item['evidence']}"
+            for item in criteria_assessment
         )
     if findings:
         summary += "\n\nFindings:\n" + "\n".join(
@@ -886,6 +1002,9 @@ def audit_and_submit_review(
         "providers": [provider for provider, _, _ in model_reviews],
         "independence_degraded": independence_degraded,
         "finding_count": len(findings),
+        "criteria_unmet": [
+            item["index"] for item in criteria_assessment if item["status"] == "unmet"
+        ],
         "decider": decider_verdict,
         # A count, never the text: it lets a later run show whether the body was
         # sent when the review that landed carries none.
