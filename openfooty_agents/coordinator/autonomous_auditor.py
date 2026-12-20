@@ -195,7 +195,11 @@ def _prompt(
 
 
 _MAX_AUDITOR_CONTEXT_BYTES = 96_000
-_MAX_AUDITOR_CONTEXT_FILE_BYTES = 12_000
+# A changed module of 12-20 KB is ordinary here. Delivering only an excerpt of
+# one makes the reviewer reason about code it cannot see, which produced
+# unfounded findings on complete implementations, so the per-file share covers a
+# typical module while the shared total still bounds the whole prompt.
+_MAX_AUDITOR_CONTEXT_FILE_BYTES = 24_000
 
 
 def _changed_line_ranges(patch: str, line_count: int) -> list[tuple[int, int]]:

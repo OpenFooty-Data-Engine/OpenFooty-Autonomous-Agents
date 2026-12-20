@@ -114,6 +114,12 @@ class ConfigurationTests(unittest.TestCase):
             "OPENHANDS_ZERO_COST_CONFIRMED",
             unconfigured["providers"]["openhands"]["missing_or_unconfirmed"],
         )
+        unconfirmed = inspect_provider_readiness({**ATTESTED, "OPENHANDS_ZERO_COST_CONFIRMED": "yes"})
+        self.assertFalse(unconfirmed["providers"]["openhands"]["ready"])
+        self.assertIn(
+            "OPENHANDS_ZERO_COST_CONFIRMED",
+            unconfirmed["providers"]["openhands"]["missing_or_unconfirmed"],
+        )
         configured = inspect_provider_readiness(ATTESTED)
         self.assertTrue(configured["providers"]["openhands"]["ready"])
         self.assertNotIn("secret-key", json.dumps(configured))
@@ -311,6 +317,16 @@ class TaskTests(unittest.TestCase):
             text = wait_for_reply("conv-1", config=_config(), sleep=lambda _: None)
         self.assertEqual(text, "ready")
         self.assertEqual(len(transport.calls), 2)
+
+    def test_a_non_mapping_record_is_skipped_instead_of_crashing(self):
+        transport = _Transport(
+            {"app_conversation_id": "conv-1"},
+            {"items": ["not-a-record"]},
+            {"items": [{"execution_status": "finished"}]},
+        )
+        with patch.object(openhands, "_request_json", transport):
+            record = wait_for_conversation("conv-1", config=_config(), sleep=lambda _: None)
+        self.assertEqual(record["execution_status"], "finished")
 
     def test_a_missing_conversation_is_a_permanent_read_failure(self):
         # The shared request helper classifies every HTTP status, so a GET for a

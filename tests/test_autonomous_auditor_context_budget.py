@@ -3,6 +3,7 @@ import unittest
 
 from openfooty_agents.coordinator.autonomous_auditor import (
     _MAX_AUDITOR_CONTEXT_BYTES,
+    _MAX_AUDITOR_CONTEXT_FILE_BYTES,
     _enclosing_block,
     _excerpt_current_file,
     _fetch_current_file_context,
@@ -46,7 +47,29 @@ class AuditorContextBudgetTests(unittest.TestCase):
         self.assertIn([876, 924], context["line_ranges"])
         self.assertIn("900: line 0900", context["content"])
         self.assertNotIn("line 0001", context["content"])
-        self.assertLessEqual(len(context["content"].encode("utf-8")), 12_000)
+        self.assertLessEqual(
+            len(context["content"].encode("utf-8")), _MAX_AUDITOR_CONTEXT_FILE_BYTES,
+        )
+
+    def test_an_ordinary_module_is_delivered_whole(self):
+        # A 14 KB module is a normal changed file here; the reviewer must see all
+        # of it rather than an excerpt it has to guess about.
+        source = "\n".join(
+            f"def handler_{number}(): return {number}" for number in range(1, 501)
+        )
+        self.assertGreater(len(source.encode("utf-8")), 12_000)
+        self.assertLessEqual(len(source.encode("utf-8")), _MAX_AUDITOR_CONTEXT_FILE_BYTES)
+        files = [{
+            "filename": "openfooty_agents/module.py",
+            "status": "modified",
+            "patch": "@@ -1,1 +1,1 @@\n-def handler_1(): return 0\n+def handler_1(): return 1",
+        }]
+        contexts = _fetch_current_file_context(
+            ContextAPI({"openfooty_agents/module.py": source}), "owner/repo", files, HEAD,
+        )
+        self.assertEqual(contexts[0]["status"], "present")
+        self.assertTrue(contexts[0]["complete"])
+        self.assertEqual(contexts[0]["content"], source)
 
     def test_enclosing_block_stops_at_the_function_body(self):
         lines = ["def a():", "    x = 1", "", "def b():", "    y = 2", "", "TOP = 3"]
