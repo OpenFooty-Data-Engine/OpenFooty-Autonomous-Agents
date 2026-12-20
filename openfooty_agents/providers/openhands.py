@@ -284,7 +284,8 @@ def last_assistant_text(conversation_id: str, *, config: OpenHandsConfig) -> str
         ),
         config,
     )
-    events = [event for event in _items(record) if isinstance(event, dict)]
+    items = _items(record)
+    events = [event for event in items if isinstance(event, dict)]
     for event in events:
         if event.get("kind") != "MessageEvent":
             continue
@@ -294,10 +295,11 @@ def last_assistant_text(conversation_id: str, *, config: OpenHandsConfig) -> str
         if text:
             return text
     # An empty page means the sandbox has not published its events yet, which a
-    # bounded retry can still resolve. A page that already holds events but no
-    # agent text is malformed, so retrying it would only hide the defect.
+    # bounded retry can still resolve. A page that already holds entries but no
+    # agent text is malformed, including a page whose entries are not events at
+    # all, so retrying it would only hide the defect.
     raise ProviderError(
-        PROVIDER, FailureKind.TRANSIENT if not events else FailureKind.INVALID_OUTPUT,
+        PROVIDER, FailureKind.TRANSIENT if not items else FailureKind.INVALID_OUTPUT,
     )
 
 

@@ -379,6 +379,16 @@ class TaskTests(unittest.TestCase):
                 last_assistant_text("conv-1", config=_config())
         self.assertEqual(caught.exception.kind, FailureKind.TRANSIENT)
 
+    def test_a_page_of_non_events_is_malformed_rather_than_empty(self):
+        # The page answered with entries, so nothing is still syncing; an entry
+        # that is not an event is a defect a retry would only hide.
+        transport = _Transport({"items": ["not an event", 7]})
+        with patch.object(openhands, "_request_json", transport):
+            with self.assertRaises(ProviderError) as caught:
+                wait_for_reply("conv-1", config=_config(), sleep=lambda _: None)
+        self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
+        self.assertEqual(len(transport.calls), 1)
+
     def test_a_conversation_without_an_agent_message_stays_invalid_output(self):
         transport = _Transport({"items": [
             {"kind": "MessageEvent", "source": "user", "message": {"content": "only a prompt"}},
