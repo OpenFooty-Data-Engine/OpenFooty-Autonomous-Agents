@@ -2552,6 +2552,54 @@ class ExternalReviewLedgerGenerationTests(unittest.TestCase):
             "auditor_logins": ("CyGhJa002",),
         }
 
+    def test_a_record_blocked_by_moved_evidence_returns_when_the_same_checkpoint_is_live(self):
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        checkpoint = self._checkpoint("a" * 40, "b" * 40)
+        blocked = replace(
+            self._task(checkpoint, status=TaskStatus.BLOCKED),
+            last_error=(
+                "PR commit parent does not match the tested review checkpoint; "
+                "operator reconciliation required"
+            ),
+        )
+        updated, changed = _append_external_review_candidate(
+            LedgerSnapshot((blocked,)), self._task(checkpoint),
+        )
+
+        self.assertTrue(changed)
+        self.assertEqual(len(updated.tasks), 1)
+        requeued = updated.tasks[0]
+        self.assertEqual(requeued.task_id, blocked.task_id)
+        self.assertEqual(requeued.status, TaskStatus.AWAITING_REVIEW)
+        self.assertEqual(requeued.last_error, "")
+        self.assertEqual(requeued.checkpoint, blocked.checkpoint)
+
+    def test_only_the_first_of_two_stale_blocked_generations_returns(self):
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        checkpoint = self._checkpoint("a" * 40, "b" * 40)
+        reason = "Published PR tree does not match the tested review checkpoint; operator"
+        first = replace(
+            self._task(checkpoint, status=TaskStatus.BLOCKED), last_error=reason,
+        )
+        second = replace(
+            self._task(checkpoint, task_id=first.task_id + "-0123456789abcdef",
+                       status=TaskStatus.BLOCKED),
+            last_error=reason,
+        )
+        updated, changed = _append_external_review_candidate(
+            LedgerSnapshot((first, second)), self._task(checkpoint),
+        )
+
+        self.assertTrue(changed)
+        self.assertEqual(
+            [task.status for task in updated.tasks],
+            [TaskStatus.AWAITING_REVIEW, TaskStatus.BLOCKED],
+        )
+
     def test_changed_live_evidence_creates_new_record_without_rewriting_blocked_history(self):
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
         from openfooty_agents.coordinator.scheduler import TaskStatus
