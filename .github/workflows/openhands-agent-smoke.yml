@@ -22,7 +22,6 @@ on:
         description: I verified this OpenHands account allowance and accept the spend
         required: true
         type: boolean
-        default: false
 
 permissions:
   contents: read

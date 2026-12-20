@@ -276,15 +276,21 @@ def last_assistant_text(conversation_id: str, *, config: OpenHandsConfig) -> str
         ),
         config,
     )
-    for event in _items(record):
-        if not isinstance(event, dict) or event.get("kind") != "MessageEvent":
+    events = [event for event in _items(record) if isinstance(event, dict)]
+    for event in events:
+        if event.get("kind") != "MessageEvent":
             continue
         if str(event.get("source") or "").strip().lower() not in _AGENT_MESSAGE_SOURCES:
             continue
         text = _message_text(event)
         if text:
             return text
-    raise ProviderError(PROVIDER, FailureKind.INVALID_OUTPUT)
+    # An empty page means the sandbox has not published its events yet, which a
+    # bounded retry can still resolve. A page that already holds events but no
+    # agent text is malformed, so retrying it would only hide the defect.
+    raise ProviderError(
+        PROVIDER, FailureKind.TRANSIENT if not events else FailureKind.INVALID_OUTPUT,
+    )
 
 
 def wait_for_reply(
@@ -295,8 +301,9 @@ def wait_for_reply(
 ) -> str:
     """Read the reply once the sandbox has published it.
 
-    A finished run can still be syncing its last events, so a missing reply is
-    retried a bounded number of times before it is reported as malformed.
+    A finished run can still be syncing its events, so a page that is still
+    empty is retried a bounded number of times before it is reported as
+    malformed.
     """
     for poll in range(config.reply_polls):
         if poll:
@@ -304,7 +311,7 @@ def wait_for_reply(
         try:
             return last_assistant_text(conversation_id, config=config)
         except ProviderError as exc:
-            if exc.kind is not FailureKind.INVALID_OUTPUT:
+            if exc.kind is not FailureKind.TRANSIENT:
                 raise
     raise ProviderError(PROVIDER, FailureKind.INVALID_OUTPUT)
 
@@ -324,7 +331,13 @@ def run_task(
     record = wait_for_conversation(conversation_id, config=selected, sleep=sleep)
     status = str(record.get("execution_status") or "").strip().lower()
     if status in _FAILED_EXECUTION_STATUSES:
-        raise ProviderError(PROVIDER, FailureKind.UNKNOWN)
+        # The conversation ended without a reply. A sandbox error is an
+        # execution failure a later cycle may retry; a stopped run was
+        # abandoned and can never answer.
+        raise ProviderError(
+            PROVIDER,
+            FailureKind.TRANSIENT if status == "error" else FailureKind.INVALID_OUTPUT,
+        )
     ui_url = record.get("conversation_ui_url")
     return OpenHandsTask(
         text=wait_for_reply(conversation_id, config=selected, sleep=sleep),

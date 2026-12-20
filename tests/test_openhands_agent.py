@@ -303,7 +303,7 @@ class TaskTests(unittest.TestCase):
 
     def test_a_reply_that_is_still_syncing_is_read_on_a_bounded_retry(self):
         transport = _Transport(
-            {"items": [{"kind": "MessageEvent", "source": "user", "message": {"content": "task"}}]},
+            {"items": []},
             {"items": [{"kind": "MessageEvent", "source": "agent",
                        "llm_message": {"content": "ready"}}]},
         )
@@ -311,6 +311,23 @@ class TaskTests(unittest.TestCase):
             text = wait_for_reply("conv-1", config=_config(), sleep=lambda _: None)
         self.assertEqual(text, "ready")
         self.assertEqual(len(transport.calls), 2)
+
+    def test_a_malformed_event_page_fails_without_retrying(self):
+        transport = _Transport({"items": [
+            {"kind": "MessageEvent", "source": "user", "message": {"content": "only a prompt"}},
+        ]})
+        with patch.object(openhands, "_request_json", transport):
+            with self.assertRaises(ProviderError) as caught:
+                wait_for_reply("conv-1", config=_config(), sleep=lambda _: None)
+        self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
+        self.assertEqual(len(transport.calls), 1)
+
+    def test_an_empty_event_page_is_transient(self):
+        transport = _Transport({"items": []})
+        with patch.object(openhands, "_request_json", transport):
+            with self.assertRaises(ProviderError) as caught:
+                last_assistant_text("conv-1", config=_config())
+        self.assertEqual(caught.exception.kind, FailureKind.TRANSIENT)
 
     def test_a_conversation_without_an_agent_message_stays_invalid_output(self):
         transport = _Transport({"items": [
@@ -338,7 +355,7 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(task.conversation_ui_url, "https://ui/1")
         self.assertNotIn("secret-key", repr(task))
 
-    def test_a_failed_conversation_needs_operator_diagnosis(self):
+    def test_an_errored_conversation_is_a_retryable_execution_failure(self):
         transport = _Transport(
             {"app_conversation_id": "conv-1"},
             {"items": [{"execution_status": "error"}]},
@@ -346,7 +363,17 @@ class TaskTests(unittest.TestCase):
         with patch.object(openhands, "_request_json", transport):
             with self.assertRaises(ProviderError) as caught:
                 run_task("Reply ready", config=_config(), sleep=lambda _: None)
-        self.assertEqual(caught.exception.kind, FailureKind.UNKNOWN)
+        self.assertEqual(caught.exception.kind, FailureKind.TRANSIENT)
+
+    def test_a_stopped_conversation_can_never_answer(self):
+        transport = _Transport(
+            {"app_conversation_id": "conv-1"},
+            {"items": [{"execution_status": "stopped"}]},
+        )
+        with patch.object(openhands, "_request_json", transport):
+            with self.assertRaises(ProviderError) as caught:
+                run_task("Reply ready", config=_config(), sleep=lambda _: None)
+        self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
 
     def test_probe_reports_a_digest_instead_of_the_reply(self):
         transport = _Transport(

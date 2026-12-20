@@ -42,10 +42,11 @@ compatible deployment may label it `assistant`, which is accepted too), and the
 user's own turn is source `user`.
 
 The run status also settles before the sandbox's events reach the app server: a
-finished conversation can answer with no agent message for a few seconds. The
+finished conversation can answer with an empty event page for a few seconds. The
 adapter therefore reads the reply on a short bounded retry (12 reads at the poll
-interval) before it reports malformed output, and the read is bounded so a
-conversation that never answers cannot stall the run.
+interval). Only an empty page is retried; a page that already holds events but
+no agent text is malformed and fails immediately, so a defect is never disguised
+as a sync delay.
 
 A start-task record carries its own `id` and a null `app_conversation_id`; a
 conversation record carries an execution or sandbox status. The adapter keeps
@@ -53,9 +54,10 @@ the two apart, because passing a start-task id to a conversation endpoint is a
 404 on every later call.
 
 `execution_status` is polled until it reads `finished`, `error` or `stopped`.
-`error` and `stopped` raise an operator-diagnosis failure; a conversation still
-running after `max_polls` raises a transient failure so the caller can decide to
-poll again on a later cycle rather than blocking the run.
+`error` is a retryable execution failure, `stopped` was abandoned and can never
+answer, and a conversation still running after `max_polls` raises a transient
+failure so the caller can decide to poll again on a later cycle rather than
+blocking the run.
 
 ## Configuration
 
