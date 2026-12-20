@@ -362,15 +362,19 @@ class TaskTests(unittest.TestCase):
                 wait_for_conversation("conv-1", config=_config(), sleep=lambda _: None)
         self.assertEqual(caught.exception.kind, FailureKind.CONFIGURATION)
 
-    def test_a_malformed_event_page_fails_without_retrying(self):
-        transport = _Transport({"items": [
+    def test_a_page_without_a_reply_is_retried_then_malformed(self):
+        # The sandbox publishes the prompt and the conversation state before the
+        # reply, so a page without an agent message is retried and only reported
+        # as malformed once the bounded wait is spent.
+        page = {"items": [
             {"kind": "MessageEvent", "source": "user", "message": {"content": "only a prompt"}},
-        ]})
+        ]}
+        transport = _Transport(*[page] * _config().reply_polls)
         with patch.object(openhands, "_request_json", transport):
             with self.assertRaises(ProviderError) as caught:
                 wait_for_reply("conv-1", config=_config(), sleep=lambda _: None)
         self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
-        self.assertEqual(len(transport.calls), 1)
+        self.assertEqual(len(transport.calls), _config().reply_polls)
 
     def test_an_empty_event_page_is_transient(self):
         transport = _Transport({"items": []})
@@ -389,14 +393,14 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
         self.assertEqual(len(transport.calls), 1)
 
-    def test_a_conversation_without_an_agent_message_stays_invalid_output(self):
+    def test_a_conversation_without_an_agent_message_is_still_syncing(self):
         transport = _Transport({"items": [
             {"kind": "MessageEvent", "source": "user", "message": {"content": "only a prompt"}},
         ]})
         with patch.object(openhands, "_request_json", transport):
             with self.assertRaises(ProviderError) as caught:
                 last_assistant_text("conv-1", config=_config())
-        self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
+        self.assertEqual(caught.exception.kind, FailureKind.TRANSIENT)
 
     def test_run_task_reports_the_conversation_and_never_the_key(self):
         transport = _Transport(

@@ -294,13 +294,13 @@ def last_assistant_text(conversation_id: str, *, config: OpenHandsConfig) -> str
         text = _message_text(event)
         if text:
             return text
-    # An empty page means the sandbox has not published its events yet, which a
-    # bounded retry can still resolve. A page that already holds entries but no
-    # agent text is malformed, including a page whose entries are not events at
-    # all, so retrying it would only hide the defect.
-    raise ProviderError(
-        PROVIDER, FailureKind.TRANSIENT if not items else FailureKind.INVALID_OUTPUT,
-    )
+    if len(events) != len(items):
+        # A page whose entries are not events is malformed, so retrying it
+        # would only hide the defect.
+        raise ProviderError(PROVIDER, FailureKind.INVALID_OUTPUT)
+    # A well-formed page without an agent message is still syncing: the sandbox
+    # publishes the conversation state and the prompt before the reply.
+    raise ProviderError(PROVIDER, FailureKind.TRANSIENT)
 
 
 def wait_for_reply(
