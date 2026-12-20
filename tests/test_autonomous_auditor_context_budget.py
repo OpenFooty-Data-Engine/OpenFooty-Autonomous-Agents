@@ -8,6 +8,7 @@ from openfooty_agents.coordinator.autonomous_auditor import (
     _excerpt_current_file,
     _fetch_current_file_context,
     _partition_review_files,
+    _prompt,
 )
 
 
@@ -125,7 +126,7 @@ class AuditorContextBudgetTests(unittest.TestCase):
 
     def test_large_pull_request_diff_is_partitioned_without_dropping_files(self):
         files = [
-            {"filename": f"src/module_{index}.py", "patch": "+" + ("x" * 17_000)}
+            {"filename": f"src/module_{index}.py", "patch": "+" + ("x" * 9_000)}
             for index in range(5)
         ]
         batches = _partition_review_files(files)
@@ -135,9 +136,45 @@ class AuditorContextBudgetTests(unittest.TestCase):
             [item["filename"] for item in files],
         )
         self.assertTrue(all(
-            sum(len(item["patch"].encode("utf-8")) for item in batch) <= 48_000
+            sum(len(item["patch"].encode("utf-8")) for item in batch) <= 24_000
             for batch in batches
         ))
+
+    def test_review_request_carries_only_its_own_batch_context(self):
+        files = [
+            {"filename": "src/first.py", "patch": "+" + ("x" * 9_000)},
+            {"filename": "src/second.py", "patch": "+" + ("y" * 9_000)},
+        ]
+        batches = _partition_review_files(files)
+        self.assertEqual([len(batch) for batch in batches], [2])
+        contexts = [
+            {"path": "src/first.py", "content": "first"},
+            {"path": "src/second.py", "content": "second"},
+            {"path": "src/unrelated.py", "content": "unrelated"},
+        ]
+        prompt = _prompt(
+            {"number": 1}, batches[0], "a" * 40, contexts,
+            {"batch": 1, "batch_count": 1},
+        )
+        self.assertIn("first", prompt)
+        self.assertIn("second", prompt)
+        self.assertNotIn("unrelated", prompt)
+
+    def test_a_batch_only_carries_context_for_its_own_files(self):
+        files = [
+            {"filename": "src/one.py", "patch": "+" + ("x" * 9_000)},
+            {"filename": "src/two.py", "patch": "+" + ("y" * 9_000)},
+            {"filename": "src/three.py", "patch": "+" + ("z" * 9_000)},
+        ]
+        batches = _partition_review_files(files)
+        self.assertEqual([len(batch) for batch in batches], [2, 1])
+        contexts = [{"path": item["filename"], "content": item["filename"]} for item in files]
+        second = _prompt(
+            {"number": 1}, batches[1], "a" * 40, contexts,
+            {"batch": 2, "batch_count": 2},
+        )
+        self.assertIn("src/three.py", second)
+        self.assertNotIn("src/one.py", second)
 
     def test_single_oversized_file_fails_closed_instead_of_truncating(self):
         files = [{"filename": "src/huge.py", "patch": "+" + ("x" * 48_000)}]
