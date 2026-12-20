@@ -757,7 +757,6 @@ def audit_and_submit_review(
         latest = max(current, key=lambda item: item.get("submitted_at") or "")
         return {"status": "already_reviewed", "decision": latest["state"].lower(), "head_sha": head_sha}
     files = read_api.pages(f"/repos/{owner}/{name}/pulls/{number}/files?per_page=100")
-    file_contexts = _fetch_current_file_context(read_api, repository, files, head_sha)
     review_batches = _partition_review_files(files)
     providers = providers_for_role(Role.AUDITOR)
     high_risk = _is_high_risk(tuple(item["filename"] for item in files), policy)
@@ -769,7 +768,11 @@ def audit_and_submit_review(
     # model's strict per-request diff budget.
     prompts = [
         _prompt(
-            pr, batch, head_sha, file_contexts,
+            pr, batch, head_sha,
+            # Each batch draws on its own share of the context budget, so a
+            # batch of one large module receives that module whole instead of a
+            # slice of a budget the other batches already spent.
+            _fetch_current_file_context(read_api, repository, batch, head_sha),
             review_scope={
                 "batch": batch_index,
                 "batch_count": len(review_batches),

@@ -140,6 +140,21 @@ class AuditorContextBudgetTests(unittest.TestCase):
             for batch in batches
         ))
 
+    def test_a_batch_context_does_not_spend_another_batch_budget(self):
+        big = "\n".join(f"def handler_{number}(): return {number}" for number in range(1, 700))
+        others = {f"docs/note_{index}.md": "note text " * 1_000 for index in range(11)}
+        files = [{"filename": "openfooty_agents/big.py", "status": "added", "patch": "+x"}]
+        files += [
+            {"filename": name, "status": "added", "patch": "+x"} for name in others
+        ]
+        api = ContextAPI({**others, "openfooty_agents/big.py": big})
+        whole = _fetch_current_file_context(api, "owner/repo", files, HEAD)
+        big_entry = next(item for item in whole if item["path"] == "openfooty_agents/big.py")
+        self.assertFalse(big_entry["complete"])
+        alone = _fetch_current_file_context(api, "owner/repo", files[:1], HEAD)
+        self.assertTrue(alone[0]["complete"])
+        self.assertEqual(alone[0]["content"], big)
+
     def test_review_request_carries_only_its_own_batch_context(self):
         files = [
             {"filename": "src/first.py", "patch": "+" + ("x" * 9_000)},
