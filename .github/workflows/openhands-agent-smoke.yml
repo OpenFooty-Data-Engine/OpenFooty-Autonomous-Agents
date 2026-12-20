@@ -33,7 +33,9 @@ concurrency:
 jobs:
   probe:
     name: Run one bounded OpenHands conversation
-    if: inputs.confirm_live_call == true
+    # `workflow_dispatch` event inputs are strings, so the owner attestation is
+    # compared in that form; the job never runs without an explicit "true".
+    if: github.event.inputs.confirm_live_call == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

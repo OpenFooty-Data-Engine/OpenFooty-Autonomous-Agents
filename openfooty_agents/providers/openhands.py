@@ -303,7 +303,7 @@ def wait_for_reply(
 
     A finished run can still be syncing its events, so a page that is still
     empty is retried a bounded number of times before it is reported as
-    malformed.
+    malformed. Every other failure is raised on the first read.
     """
     for poll in range(config.reply_polls):
         if poll:
@@ -311,8 +311,10 @@ def wait_for_reply(
         try:
             return last_assistant_text(conversation_id, config=config)
         except ProviderError as exc:
-            if exc.kind is not FailureKind.TRANSIENT:
-                raise
+            # Only an empty page is still syncing; anything else is a defect.
+            if exc.kind is FailureKind.TRANSIENT:
+                continue
+            raise
     raise ProviderError(PROVIDER, FailureKind.INVALID_OUTPUT)
 
 
