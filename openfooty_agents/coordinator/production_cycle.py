@@ -982,11 +982,32 @@ def _report_completed_task_outcomes(
         })
     return results
 
+def _produced_task_criteria(snapshot) -> dict[tuple[str, int], tuple[str, ...]]:
+    """Map each pull request to the acceptance criteria of the task that produced it.
+
+    A review task carries the review process's own criteria, so only the
+    producing engineering task can say what the change was supposed to achieve.
+    """
+    mapping: dict[tuple[str, int], tuple[str, ...]] = {}
+    for item in getattr(snapshot, "tasks", ()) or ():
+        if getattr(item, "role", "") == REVIEW_ROLE or not getattr(item, "checkpoint", ""):
+            continue
+        try:
+            checkpoint = decode_review_checkpoint(item.checkpoint)
+        except Exception:  # noqa: BLE001 - a malformed checkpoint has no criteria to offer
+            continue
+        key = (checkpoint.repository, checkpoint.pull_request)
+        criteria = getattr(item, "acceptance_criteria", ()) or ()
+        if criteria and key not in mapping:
+            mapping[key] = tuple(criteria)
+    return mapping
+
 
 def _reconcile_review_candidate(
     task, *, allow_merge: bool, api, review_api, auditor_api,
     expected_auditor: str, publisher_logins: tuple[str, ...],
     policy_path, ledger_token: str | None, max_parallel_reviews: int = 1,
+    produced_criteria: dict[tuple[str, int], tuple[str, ...]] | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Reconcile one awaiting-review task; return its decisions and a stop flag."""
     decisions: list[dict[str, Any]] = []
@@ -1102,6 +1123,9 @@ def _reconcile_review_candidate(
                 executor_login=os.environ.get("OPENFOOTY_TASK_EXECUTOR_LOGIN", ""),
                 publisher_logins=publisher_logins,
                 max_parallel_reviews=max_parallel_reviews,
+                acceptance_criteria=(produced_criteria or {}).get(
+                    (checkpoint.repository, checkpoint.pull_request), (),
+                ),
             )
         else:
             audit_result = {"status": "auditor_credential_unavailable"}
@@ -1387,12 +1411,15 @@ def _run_guarded_merge_reconciliation(
         "jacksonader003-ship-it",
         "Cyber-Ghorst",
     )))
+    produced_criteria = _produced_task_criteria(snapshot)
+
     def reconcile(task):
         return _reconcile_review_candidate(
             task, allow_merge=allow_merge, api=api, review_api=review_api,
             auditor_api=auditor_api, expected_auditor=expected_auditor,
             publisher_logins=publisher_logins, policy_path=policy_path,
             ledger_token=ledger_token, max_parallel_reviews=max_parallel_reviews,
+            produced_criteria=produced_criteria,
         )
 
     # Each independent review is a separate model call against a separate
