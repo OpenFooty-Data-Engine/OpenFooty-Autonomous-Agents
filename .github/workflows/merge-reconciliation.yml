@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: openfooty-automatic-merge-reconciliation
+  group: openfooty-automatic-merge-reconciliation-unstick
   cancel-in-progress: false
 
 jobs:
