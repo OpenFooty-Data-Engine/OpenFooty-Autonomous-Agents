@@ -21,6 +21,7 @@ from openfooty_agents.coordinator.production_cycle import (
     _append_external_review_candidate, _safe_reconciliation_exception_reason,
     _is_transient_auditor_failure, _safe_auditor_provider_failure_code,
     _safe_runtime_configuration_reason, _record_checkout_failure,
+    _report_completed_task_outcomes,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
 from openfooty_agents.coordinator.acceptance import (
@@ -3100,3 +3101,95 @@ class AuditBoundPolicyTests(unittest.TestCase):
             payload["max_parallel_reviews"] = bound
             with self.assertRaises(RuntimeConfigurationError):
                 load_runtime_policy(json.dumps(payload))
+
+
+class TaskOutcomeReportingTests(unittest.TestCase):
+    """The submitter learns the outcome; the report is idempotent and bounded."""
+
+    class API:
+        def __init__(self, issues=None, comments=None, fail=()):
+            self.issues = issues or {}
+            self.comments = comments or {}
+            self.fail = set(fail)
+            self.calls = []
+
+        def get(self, path):
+            if path in self.fail:
+                raise RuntimeError("boom")
+            number = path.rsplit("/", 1)[-1]
+            return self.issues.get(number, {"state": "open"})
+
+        def pages(self, path):
+            number = path.split("/issues/", 1)[1].split("/", 1)[0]
+            return self.comments.get(number, [])
+
+        def request(self, method, url, payload=None):
+            if url in self.fail:
+                raise RuntimeError("boom")
+            self.calls.append((method, url, payload))
+            return {}
+
+    @staticmethod
+    def task(task_id, status, checkpoint=""):
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+        return SimpleNamespace(
+            task_id=task_id, status=TaskStatus(task_id and status), checkpoint=checkpoint,
+        )
+
+    def test_a_completed_task_is_reported_once_and_its_issue_closed(self):
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=10,
+            tested_base_sha="a" * 40, tested_tree_sha="b" * 40,
+            required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+        ))
+        api = self.API()
+        snapshot = SimpleNamespace(tasks=(self.task("issue-774", "completed", checkpoint),))
+        results = _report_completed_task_outcomes(api, snapshot, "owner/control")
+        self.assertEqual(results[0]["status"], "reported")
+        self.assertEqual(results[0]["pull_request"], REPOSITORY + "#10")
+        methods = [call[0] for call in api.calls]
+        self.assertEqual(methods, ["POST", "PATCH"])
+        self.assertIn("issue-774", api.calls[0][2]["body"])
+        self.assertIn(REPOSITORY + "#10", api.calls[0][2]["body"])
+        self.assertEqual(api.calls[1][2], {"state": "closed", "state_reason": "completed"})
+
+    def test_an_already_reported_issue_is_left_alone(self):
+        from openfooty_agents.coordinator.production_cycle import _TASK_OUTCOME_MARKER
+
+        api = self.API(comments={"774": [{"body": _TASK_OUTCOME_MARKER + "\n\nTask `issue-774` completed."}]})
+        snapshot = SimpleNamespace(tasks=(self.task("issue-774", "completed"),))
+        self.assertEqual(_report_completed_task_outcomes(api, snapshot, "owner/control"), [])
+        self.assertEqual(api.calls, [])
+
+    def test_a_closed_issue_and_unfinished_tasks_are_skipped(self):
+        api = self.API(issues={"774": {"state": "closed"}})
+        snapshot = SimpleNamespace(tasks=(
+            self.task("issue-774", "completed"),
+            self.task("issue-775", "failed"),
+            self.task("external-pr-review-repo-9", "completed"),
+        ))
+        self.assertEqual(_report_completed_task_outcomes(api, snapshot, "owner/control"), [])
+        self.assertEqual(api.calls, [])
+
+    def test_a_report_failure_is_recorded_and_does_not_raise(self):
+        api = self.API(fail={"/repos/owner/control/issues/774"})
+        snapshot = SimpleNamespace(tasks=(self.task("issue-774", "completed"),))
+        results = _report_completed_task_outcomes(api, snapshot, "owner/control")
+        self.assertEqual(results[0]["status"], "report_failed")
+        self.assertEqual(results[0]["reason"], "RuntimeError")
+
+    def test_reports_are_bounded_per_cycle(self):
+        api = self.API()
+        snapshot = SimpleNamespace(tasks=tuple(
+            self.task(f"issue-{700 + index}", "completed") for index in range(9)
+        ))
+        results = _report_completed_task_outcomes(api, snapshot, "owner/control", limit=2)
+        self.assertEqual(len(results), 2)
+
+    def test_a_missing_repository_name_is_not_guessed(self):
+        api = self.API()
+        snapshot = SimpleNamespace(tasks=(self.task("issue-774", "completed"),))
+        self.assertEqual(_report_completed_task_outcomes(api, snapshot, ""), [])
+        self.assertEqual(api.calls, [])
