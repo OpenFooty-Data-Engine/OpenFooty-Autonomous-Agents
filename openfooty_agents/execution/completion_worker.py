@@ -12,6 +12,7 @@ import hashlib
 import json
 import posixpath
 import re
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
@@ -31,8 +32,16 @@ from openfooty_agents.providers.investigation_budget import (
     InvestigationBudget,
     estimate_tokens,
 )
+from openfooty_agents.providers.routing import FailureKind
 
 WORKER_VERSION = "completion-worker-v1"
+DEFERRED_PROVIDER_COOLDOWN = "DEFERRED_PROVIDER_COOLDOWN"
+_PROVIDER_STOP_KINDS = frozenset({
+    FailureKind.COOLDOWN.value,
+    FailureKind.QUOTA_EXHAUSTED.value,
+    FailureKind.PERMISSION.value,
+    FailureKind.CONFIGURATION.value,
+})
 
 _OFFSET = re.compile(
     r"(?:UTC|GMT)\s*[+-]\s*\d{1,2}(?::?\d{2})?|[+-]\d{1,2}:?\d{2}\b|(?<=\d)Z\b",
@@ -655,13 +664,30 @@ def run_completion_worker(
     aggregator_hosts: Iterable[str] = DEFAULT_AGGREGATOR_HOSTS,
     generated_at_utc: str | None = None,
     require_supplied_evidence: bool = False,
+    stop_on_provider_cooldown: bool = True,
 ) -> dict[str, Any]:
     """Investigate queued items within a bounded budget and emit candidates."""
     active_budget = budget or InvestigationBudget()
     queue_items = [item for item in items if isinstance(item, Mapping)]
     candidates: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
-    for item in queue_items:
+
+    def defer(entry: Mapping[str, Any]) -> dict[str, Any]:
+        entry_evidence = [
+            row for row in (entry.get("evidence") or []) if isinstance(row, Mapping)
+        ]
+        return validate_candidate(
+            {**entry, "abstain_reason": DEFERRED_PROVIDER_COOLDOWN},
+            {},
+            model_id=model_id,
+            prompt_sha256=_canonical_sha256(""),
+            response_sha256=_canonical_sha256(""),
+            allowed_hosts=allowed_hosts,
+            aggregator_hosts=aggregator_hosts,
+            evidence=entry_evidence,
+        )
+
+    for index, item in enumerate(queue_items):
         evidence = [
             row for row in (item.get("evidence") or [])
             if isinstance(row, Mapping)
@@ -753,11 +779,21 @@ def run_completion_worker(
             response_model = str(getattr(response, "model", "") or model_id)
             envelope = parse_json_object(response_text)
         except ProviderError as exc:
+            failure_kind = str(getattr(exc.kind, "value", exc.kind))
             errors.append({
                 "entity_key": str(item.get("entity_key") or ""),
                 "field_name": str(item.get("field_name") or ""),
-                "error": f"provider_{exc.kind.value}",
+                "error": f"provider_{failure_kind}",
             })
+            if stop_on_provider_cooldown and failure_kind in _PROVIDER_STOP_KINDS:
+                candidates.append(validate_candidate(
+                    {**item, "abstain_reason": DEFERRED_PROVIDER_COOLDOWN},
+                    {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
+                    response_sha256=_canonical_sha256(response_text), allowed_hosts=allowed_hosts,
+                    aggregator_hosts=aggregator_hosts, evidence=evidence,
+                ))
+                candidates.extend(defer(remaining) for remaining in queue_items[index + 1:])
+                break
             candidates.append(validate_candidate(
                 {**item, "abstain_reason": "ABSTAINED_NO_MODEL"},
                 {}, model_id=model_id, prompt_sha256=_canonical_sha256(prompt),
@@ -820,6 +856,11 @@ def run_completion_worker(
             "items_without_supplied_evidence": sum(
                 1 for item in queue_items if not item.get("evidence")
             ),
+            "abstain_reasons": dict(sorted(Counter(
+                str(candidate.get("validator_reason") or "")
+                for candidate in candidates
+                if candidate.get("validator_outcome") == "ABSTAIN"
+            ).items())),
         },
         "candidates": candidates,
         "errors": errors,
