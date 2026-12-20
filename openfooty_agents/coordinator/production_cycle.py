@@ -31,7 +31,7 @@ from openfooty_agents.policies.access_policy import (
 from openfooty_agents.coordinator.review import (
     REVIEW_ROLE,
     ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
-    reconcile_review_once,
+    is_misrouted_review_only_repair_block, reconcile_review_once,
 )
 from openfooty_agents.coordinator.runtime import run_cycle
 from openfooty_agents.coordinator.runtime_policy import (
@@ -208,6 +208,20 @@ def _append_external_review_candidate(snapshot, task: Task) -> tuple[Any, bool]:
             for item in snapshot.tasks
         )
         return LedgerSnapshot(tasks, snapshot.claims), True
+
+    # A record blocked by a repair dispatch this repository can never receive
+    # says nothing about the pull request, so the same exact checkpoint returns
+    # to the queue instead of leaving the open pull request unreviewable.
+    for prior, _ in same_pr:
+        if prior.checkpoint == task.checkpoint and is_misrouted_review_only_repair_block(prior):
+            requeued = replace(
+                prior, status=TaskStatus.AWAITING_REVIEW, owner=None, last_error="",
+            )
+            tasks = tuple(
+                requeued if item.task_id == prior.task_id else item
+                for item in snapshot.tasks
+            )
+            return LedgerSnapshot(tasks, snapshot.claims), True
 
     task_id = task.task_id
     existing_ids = {prior.task_id for prior in snapshot.tasks}
