@@ -43,10 +43,11 @@ user's own turn is source `user`.
 
 The run status also settles before the sandbox's events reach the app server: a
 finished conversation can answer with an empty event page for a few seconds. The
-adapter therefore reads the reply on a short bounded retry (12 reads at the poll
-interval). Only an empty page is retried; a page that already holds events but
-no agent text is malformed and fails immediately, so a defect is never disguised
-as a sync delay.
+adapter therefore reads the reply on a short bounded retry: `config.reply_polls`
+reads (24 by default) at the poll interval, after which the run is reported as
+having no usable output. Only an empty page is retried; a page that already holds
+events but no agent text is malformed and fails immediately, so a defect is never
+disguised as a sync delay.
 
 A start-task record carries its own `id` and a null `app_conversation_id`; a
 conversation record carries an execution or sandbox status. The adapter keeps
