@@ -189,8 +189,8 @@
         },
         {
           "provider": "nvidia",
-          "model_family": "Nemotron 3.5 Super VL 120B A12B",
-          "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+          "model_family": "Nemotron 3.5 Lightning 30B A3B",
+          "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b"
         }
       ],
       "risk_class": "independent_review",
@@ -439,6 +439,17 @@
       "enabled": true,
       "status": "qualified_free_models_verified_live",
       "free_models": [
+        {
+          "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "model_family": "Nemotron 3.5 Lightning 30B A3B",
+          "status": "verified_live_2026_12_20",
+          "roles": [
+            "reasoning",
+            "evidence_review",
+            "code_patch"
+          ],
+          "evidence": "controlled live smoke on 2026-12-20 returned a valid reviewer schema with the auditor request shape, decision request_changes and no fallback; a six-model benchmark answered 2 of 3 tasks in 17.8s on average"
+        },
         {
           "model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
           "model_family": "Nemotron 3.5 Super VL 120B A12B",
