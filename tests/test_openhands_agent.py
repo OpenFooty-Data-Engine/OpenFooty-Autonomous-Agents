@@ -30,14 +30,14 @@ from openfooty_agents.providers.routing import FailureKind
 
 ROOT = Path(__file__).resolve().parents[1]
 ATTESTED = {
-    "OPENHANDS_API_KEY": "secret-key",
+    "OPENHANDS_API_KEY": "not-a-real-credential",
     "OPENHANDS_ZERO_COST_CONFIRMED": "true",
 }
 
 
 def _config(**overrides) -> OpenHandsConfig:
     values = {
-        "api_key": "secret-key",
+        "api_key": "not-a-real-credential",
         "base_url": DEFAULT_BASE_URL,
         "timeout_seconds": 5,
         "poll_interval_seconds": 0.0,
@@ -80,7 +80,7 @@ class _FakeResponse:
 
 class ConfigurationTests(unittest.TestCase):
     def test_key_and_owner_attestation_are_both_required(self):
-        for values in ({}, {"OPENHANDS_API_KEY": "secret-key"},
+        for values in ({}, {"OPENHANDS_API_KEY": "not-a-real-credential"},
                        {"OPENHANDS_ZERO_COST_CONFIRMED": "true"}):
             with self.assertRaises(ProviderError) as caught:
                 load_config(values)
@@ -89,7 +89,7 @@ class ConfigurationTests(unittest.TestCase):
     def test_attested_key_uses_the_pinned_cloud_endpoint(self):
         config = load_config(ATTESTED)
         self.assertEqual(config.base_url, DEFAULT_BASE_URL)
-        self.assertEqual(config.api_key, "secret-key")
+        self.assertEqual(config.api_key, "not-a-real-credential")
 
     def test_self_hosted_base_url_needs_its_own_attestation_and_tls(self):
         with self.assertRaises(ProviderError):
@@ -122,7 +122,7 @@ class ConfigurationTests(unittest.TestCase):
         )
         configured = inspect_provider_readiness(ATTESTED)
         self.assertTrue(configured["providers"]["openhands"]["ready"])
-        self.assertNotIn("secret-key", json.dumps(configured))
+        self.assertNotIn("not-a-real-credential", json.dumps(configured))
 
     def test_manifest_entry_matches_the_runtime_requirements(self):
         manifest = json.loads((ROOT / "config" / "provider_manifest.json").read_text(encoding="utf-8"))
@@ -157,7 +157,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(result, {"items": []})
         self.assertEqual(sent["request"].get_method(), "GET")
         self.assertIsNone(sent["request"].data)
-        self.assertEqual(sent["request"].get_header("Authorization"), "Bearer secret-key")
+        self.assertEqual(sent["request"].get_header("Authorization"), "Bearer not-a-real-credential")
 
     def test_post_sends_the_json_payload(self):
         sent = {}
@@ -191,7 +191,7 @@ class RequestTests(unittest.TestCase):
     def test_quota_failure_keeps_the_classification_and_hides_the_body(self):
         error = HTTPError(
             "https://app.all-hands.dev/api/v1/app-conversations", 429, "limited", {},
-            io.BytesIO(b'{"error":"daily quota exhausted for secret-key"}'),
+            io.BytesIO(b'{"error":"daily quota exhausted for not-a-real-credential"}'),
         )
         with patch("openfooty_agents.providers.http_adapters.urlopen", side_effect=error):
             with self.assertRaises(ProviderError) as caught:
@@ -200,7 +200,7 @@ class RequestTests(unittest.TestCase):
                 )
         self.assertEqual(caught.exception.provider, "openhands")
         self.assertEqual(caught.exception.kind, FailureKind.QUOTA_EXHAUSTED)
-        self.assertNotIn("secret-key", str(caught.exception))
+        self.assertNotIn("not-a-real-credential", str(caught.exception))
 
 
 class TaskTests(unittest.TestCase):
@@ -403,7 +403,7 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(task.conversation_id, "conv-1")
         self.assertEqual(task.execution_status, "finished")
         self.assertEqual(task.conversation_ui_url, "https://ui/1")
-        self.assertNotIn("secret-key", repr(task))
+        self.assertNotIn("not-a-real-credential", repr(task))
 
     def test_an_errored_conversation_is_a_retryable_execution_failure(self):
         transport = _Transport(
@@ -445,7 +445,7 @@ class TaskTests(unittest.TestCase):
             hashlib.sha256(b"sensitive reply").hexdigest(),
         )
         self.assertNotIn("sensitive reply", json.dumps(report))
-        self.assertNotIn("secret-key", json.dumps(report))
+        self.assertNotIn("not-a-real-credential", json.dumps(report))
 
 
 if __name__ == "__main__":
