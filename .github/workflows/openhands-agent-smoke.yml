@@ -1,0 +1,80 @@
+name: OpenHands Agent Runtime Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: One bounded task prompt
+        required: true
+        type: string
+        default: Reply with the single word ready.
+      repository:
+        description: Optional selected repository (owner/repo)
+        required: false
+        type: string
+        default: OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox
+      branch:
+        description: Optional selected branch
+        required: false
+        type: string
+        default: main
+      confirm_live_call:
+        description: I verified this OpenHands account allowance and accept the spend
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openhands-agent-runtime-smoke
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Run one bounded OpenHands conversation
+    # A manual run starts only after an explicit attestation. Both dispatch
+    # input forms are accepted, so neither reading of the context can silently
+    # open the gate. `workflow_dispatch` needs this file on the default branch,
+    # so the first manual run is possible after the merge that adds it.
+    if: inputs.confirm_live_call == true || github.event.inputs.confirm_live_call == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      OPENHANDS_API_KEY: ${{ secrets.OPENHANDS_API_KEY }}
+      OPENHANDS_ZERO_COST_CONFIRMED: ${{ secrets.OPENHANDS_ZERO_COST_CONFIRMED || vars.OPENHANDS_ZERO_COST_CONFIRMED }}
+      PROMPT: ${{ inputs.prompt }}
+      REPOSITORY: ${{ inputs.repository }}
+      BRANCH: ${{ inputs.branch }}
+    steps:
+      - name: Checkout runtime
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Require the credential and the owner attestation
+        # Reads the job-level env, so a run without either value stops here with
+        # a configuration error instead of calling out.
+        run: |
+          if [ -z "$OPENHANDS_API_KEY" ] || [ "$OPENHANDS_ZERO_COST_CONFIRMED" != "true" ]; then
+            echo "::error::OPENHANDS_API_KEY and OPENHANDS_ZERO_COST_CONFIRMED=true are required"
+            exit 1
+          fi
+      - name: Mask the credential before the runtime prints anything
+        if: env.OPENHANDS_API_KEY != ''
+        run: echo "::add-mask::$OPENHANDS_API_KEY"
+      - name: Start one conversation and report metadata only
+        # Import only the checked-out package, never a shadowing module.
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        working-directory: ${{ github.workspace }}
+        run: |
+          python -m openfooty_agents.providers.openhands \
+            --prompt "$PROMPT" \
+            --repository "$REPOSITORY" \
+            --branch "$BRANCH"

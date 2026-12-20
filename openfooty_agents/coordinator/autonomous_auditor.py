@@ -119,7 +119,7 @@ def _parse_review(raw: str) -> dict:
     return {"decision": decision, "summary": value["summary"].strip(), "findings": normalized}
 
 
-def _partition_review_files(files: list[dict], max_bytes: int = 48_000) -> list[list[dict]]:
+def _partition_review_files(files: list[dict], max_bytes: int = 24_000) -> list[list[dict]]:
     """Partition a complete PR diff into bounded batches without dropping files."""
     if not isinstance(files, list) or not files or len(files) > 40:
         raise ValueError("auditor_diff_file_count_out_of_bounds")
@@ -158,6 +158,14 @@ def _prompt(
         {"path": item["filename"], "patch": item["patch"]}
         for item in files
     ]
+    # A request carries the complete contents of the files in its own batch, not
+    # every changed file: a small lane truncates an oversized prompt and then
+    # reports that the implementation was never supplied.
+    batch_paths = {item["filename"] for item in files}
+    scoped_context = [
+        entry for entry in (file_contexts or [])
+        if isinstance(entry, dict) and entry.get("path") in batch_paths
+    ]
     payload = {
         "repository": pr.get("base", {}).get("repo", {}).get("full_name", ""),
         "pull_request": pr.get("number"),
@@ -166,7 +174,7 @@ def _prompt(
         "description": (pr.get("body") or "")[:6000],
         "head_sha": head_sha,
         "changes": changed,
-        "current_file_context": file_contexts or [],
+        "current_file_context": scoped_context,
         "review_scope": review_scope or {"batch": 1, "batch_count": 1},
     }
     return (
@@ -195,7 +203,11 @@ def _prompt(
 
 
 _MAX_AUDITOR_CONTEXT_BYTES = 96_000
-_MAX_AUDITOR_CONTEXT_FILE_BYTES = 12_000
+# A changed module of 12-20 KB is ordinary here. Delivering only an excerpt of
+# one makes the reviewer reason about code it cannot see, which produced
+# unfounded findings on complete implementations, so the per-file share covers a
+# typical module while the shared total still bounds the whole prompt.
+_MAX_AUDITOR_CONTEXT_FILE_BYTES = 24_000
 
 
 def _changed_line_ranges(patch: str, line_count: int) -> list[tuple[int, int]]:
@@ -745,7 +757,6 @@ def audit_and_submit_review(
         latest = max(current, key=lambda item: item.get("submitted_at") or "")
         return {"status": "already_reviewed", "decision": latest["state"].lower(), "head_sha": head_sha}
     files = read_api.pages(f"/repos/{owner}/{name}/pulls/{number}/files?per_page=100")
-    file_contexts = _fetch_current_file_context(read_api, repository, files, head_sha)
     review_batches = _partition_review_files(files)
     providers = providers_for_role(Role.AUDITOR)
     high_risk = _is_high_risk(tuple(item["filename"] for item in files), policy)
@@ -757,7 +768,11 @@ def audit_and_submit_review(
     # model's strict per-request diff budget.
     prompts = [
         _prompt(
-            pr, batch, head_sha, file_contexts,
+            pr, batch, head_sha,
+            # Each batch draws on its own share of the context budget, so a
+            # batch of one large module receives that module whole instead of a
+            # slice of a budget the other batches already spent.
+            _fetch_current_file_context(read_api, repository, batch, head_sha),
             review_scope={
                 "batch": batch_index,
                 "batch_count": len(review_batches),

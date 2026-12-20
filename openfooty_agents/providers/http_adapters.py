@@ -217,12 +217,32 @@ def load_provider_config(provider: str, environ: Mapping[str, str] | None = None
     return ProviderConfig(name, key, model, base_url=base_url or None, zero_cost_confirmed=True)
 
 
-def _post(url: str, payload: dict, headers: dict[str, str], timeout: int) -> dict:
+def _post(
+    url: str,
+    payload: dict | None,
+    headers: dict[str, str],
+    timeout: int,
+    *,
+    method: str = "POST",
+    allow_list: bool = False,
+) -> dict | list:
+    """Send one JSON request; ``payload=None`` sends a bodyless request.
+
+    ``GET`` is supported for read-only provider endpoints such as an OpenHands
+    conversation status, and ``allow_list`` accepts the bare JSON arrays some of
+    those endpoints return. Error classification is shared so every adapter
+    reads quota, permission and transient failures the same way.
+    """
+    request_headers = {"Accept": "application/json", **headers}
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        request_headers.setdefault("Content-Type", "application/json")
     request = Request(
         url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json", **headers},
-        method="POST",
+        data=data,
+        headers=request_headers,
+        method=method,
     )
     try:
         with urlopen(request, timeout=timeout) as response:
@@ -282,7 +302,7 @@ def _post(url: str, payload: dict, headers: dict[str, str], timeout: int) -> dic
         ) from None
     except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError):
         raise ProviderError("provider", FailureKind.TRANSIENT) from None
-    if not isinstance(result, dict):
+    if not isinstance(result, (dict, list) if allow_list else dict):
         raise ProviderError("provider", FailureKind.INVALID_OUTPUT)
     return result
 
