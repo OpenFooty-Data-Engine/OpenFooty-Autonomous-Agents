@@ -362,6 +362,7 @@ def _order_open_pull_request_reviews(
     publisher_logins: tuple[str, ...] = (),
     max_parallel_reviews: int = 1,
     allowed_base: str = "main",
+    criteria_by_pull_request: dict[tuple[str, int], tuple[str, ...]] | None = None,
     audit=audit_and_submit_review,
 ) -> list[dict[str, Any]]:
     """Order an independent review for every open, reviewable pull request.
@@ -409,6 +410,9 @@ def _order_open_pull_request_reviews(
                     executor_login=executor_login,
                     publisher_logins=publisher_logins,
                     max_parallel_reviews=max_parallel_reviews,
+                    acceptance_criteria=(criteria_by_pull_request or {}).get(
+                        (repository, number), (),
+                    ),
                 )
             except Exception as exc:  # noqa: BLE001 - report the reason code, never the text
                 results.append({**record, "status": "review_not_ordered",
@@ -1492,7 +1496,12 @@ def main(argv: list[str] | None = None) -> int:
             # deserves a review of its exact head; the merge gate keeps the
             # green-check requirement on its own.
             review_orders: list[dict[str, Any]] = []
+            review_criteria: dict[tuple[str, int], tuple[str, ...]] = {}
             if review_only and auditor_token:
+                try:
+                    review_criteria = _produced_task_criteria(store.load().snapshot)
+                except Exception:  # noqa: BLE001 - an unreadable ledger offers no criteria
+                    review_criteria = {}
                 review_orders = _order_open_pull_request_reviews(
                     GitHubAPI(publisher_token), GitHubAPI(auditor_token),
                     Path(__file__).resolve().parents[2] / "config" / "merge_policy.json",
@@ -1503,6 +1512,7 @@ def main(argv: list[str] | None = None) -> int:
                     executor_login=configured_login,
                     publisher_logins=tuple(sorted(allowed_publisher_logins)),
                     max_parallel_reviews=_policy_bound("max_parallel_reviews"),
+                    criteria_by_pull_request=review_criteria,
                 )
             decisions = _run_guarded_merge_reconciliation(
                 store, ledger_token=ledger_token, target_token=merge_token or publisher_token,

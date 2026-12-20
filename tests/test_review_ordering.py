@@ -153,3 +153,40 @@ class ReviewOrderingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewOrderingCriteriaTests(unittest.TestCase):
+    """The scheduled review path judges the change against its task."""
+
+    def test_the_producing_task_criteria_reach_the_auditor(self):
+        seen = {}
+
+        def audit(api, auditor_api, repository, number, policy, **kwargs):
+            seen["criteria"] = kwargs["acceptance_criteria"]
+            return {"status": "submitted", "decision": "approved",
+                    "body_bytes": 240, "stored_body_bytes": 240,
+                    "stored_body_empty": False, "providers": ["cloudflare"],
+                    "finding_count": 0}
+
+        _order_open_pull_request_reviews(
+            FakeAPI({1: pull()}), FakeAPI({}), POLICY,
+            expected_auditor_login="CyGhJa002", audit=audit,
+            criteria_by_pull_request={(REPOSITORY, 1): ("a named test exists",)},
+        )
+        self.assertEqual(seen["criteria"], ("a named test exists",))
+
+    def test_a_pull_request_without_a_producing_task_gets_no_criteria(self):
+        seen = {}
+
+        def audit(api, auditor_api, repository, number, policy, **kwargs):
+            seen["criteria"] = kwargs["acceptance_criteria"]
+            return {"status": "submitted", "decision": "approved",
+                    "body_bytes": 240, "stored_body_bytes": 240,
+                    "stored_body_empty": False, "providers": ["cloudflare"],
+                    "finding_count": 0}
+
+        _order_open_pull_request_reviews(
+            FakeAPI({1: pull()}), FakeAPI({}), POLICY,
+            expected_auditor_login="CyGhJa002", audit=audit,
+        )
+        self.assertEqual(seen["criteria"], ())
