@@ -33,9 +33,11 @@ concurrency:
 jobs:
   probe:
     name: Run one bounded OpenHands conversation
-    # `workflow_dispatch` event inputs are strings, so the owner attestation is
-    # compared in that form; the job never runs without an explicit "true".
-    if: github.event.inputs.confirm_live_call == 'true'
+    # A manual run starts only after an explicit attestation. Both dispatch
+    # input forms are accepted, so neither reading of the context can silently
+    # open the gate. `workflow_dispatch` needs this file on the default branch,
+    # so the first manual run is possible after the merge that adds it.
+    if: inputs.confirm_live_call == true || github.event.inputs.confirm_live_call == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
