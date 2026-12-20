@@ -183,9 +183,9 @@ def _parse_criteria_assessment(value, criteria_count: int) -> list[dict]:
 def _validated_acceptance_criteria(values) -> tuple[str, ...]:
     if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
         raise ValueError("acceptance_criteria_must_be_a_sequence_of_strings")
-    items = tuple(value.strip() for value in values if isinstance(value, str))
-    if len(items) != len(values):
+    if any(not isinstance(value, str) for value in values):
         raise ValueError("acceptance_criteria_must_be_a_sequence_of_strings")
+    items = tuple(value.strip() for value in values)
     if len(items) > _MAX_ACCEPTANCE_CRITERIA:
         raise ValueError("acceptance_criteria_exceed_the_bounded_count")
     if any(not item or len(item) > _MAX_CRITERION_CHARS for item in items):

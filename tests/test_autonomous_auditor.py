@@ -917,6 +917,30 @@ class AcceptanceCriteriaAssessmentTests(unittest.TestCase):
         self.assertEqual(parsed["decision"], "approve")
         self.assertEqual(parsed["criteria_assessment"][0]["status"], "met")
 
+    def test_an_approve_with_every_criterion_met_is_never_turned_into_an_error(self):
+        # Approve, all criteria met, no findings: nothing about the criteria
+        # check may reject this, and the decision must survive as an approval.
+        raw = json.dumps({
+            "decision": "approve", "summary": "Complete.",
+            "findings": [],
+            "criteria_assessment": [
+                {"index": 1, "status": "met", "evidence": "adds the test"},
+                {"index": 2, "status": "met", "evidence": "suite passes"},
+            ],
+        })
+        parsed = _parse_review(raw, criteria_count=2)
+        self.assertEqual(parsed["decision"], "approve")
+        self.assertEqual(parsed["findings"], [])
+        self.assertEqual([item["status"] for item in parsed["criteria_assessment"]], ["met", "met"])
+
+    def test_a_non_string_criterion_is_rejected_before_anything_is_reviewed(self):
+        with self.assertRaises(ValueError):
+            audit_and_submit_review(
+                FakeAPI(login="merge-actor"), FakeAPI(), "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002",
+                acceptance_criteria=("a real criterion", 7),
+            )
+
     def test_a_missing_assessment_fails_closed(self):
         raw = json.dumps({"decision": "approve", "summary": "Complete.", "findings": []})
         with self.assertRaises(ValueError):
