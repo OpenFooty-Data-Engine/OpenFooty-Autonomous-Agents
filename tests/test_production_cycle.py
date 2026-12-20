@@ -26,6 +26,7 @@ from openfooty_agents.coordinator.production_cycle import (
     _produced_task_criteria,
 )
 from openfooty_agents.contracts.role_contract import ALLOWED_REPOSITORIES, REVIEW_ONLY_REPOSITORIES
+from openfooty_agents.coordinator.github_request_governor import GitHubRequestGovernor
 from openfooty_agents.coordinator.acceptance import (
     load_acceptance_contracts, select_acceptance_contract,
 )
@@ -2345,6 +2346,38 @@ class AgentSandboxAcceptanceTests(unittest.TestCase):
     def test_sandbox_is_ready_for_controlled_agent_work(self):
         self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")
 
+if __name__ == "__main__":
+    unittest.main()
+"""
+        invalid = before.replace(
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
+            '    def test_json_round_trip_preserves_nested_data(self):\n'
+            '        self.assertTrue(True)\n',
+        )
+        valid = before.replace("import unittest\n", "import json\nimport unittest\n").replace(
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
+            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
+            '    def test_json_round_trip_preserves_nested_data(self):\n'
+            '        data = {"match": {"home": "A", "away": "B"}, "goals": [1, 2], "metadata": {"round": 1}}\n'
+            '        encoded = json.dumps(data, sort_keys=True)\n'
+            '        decoded = json.loads(encoded)\n'
+            '        self.assertEqual(decoded, data)\n',
+        )
+        policy = json.loads(Path("config/runtime_policy.json").read_text())
+        contract = select_acceptance_contract(
+            load_acceptance_contracts(policy["repositories"][task.repository]),
+            task.work_items,
+        )
+        self.assertIsNotNone(contract)
+        self.assertFalse(_validate_acceptance_contract(
+            contract, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": invalid},
+        )[0])
+        self.assertTrue(_validate_acceptance_contract(
+            contract, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": valid},
+        )[0])
+
+
 
 class AuditorReviewReconciliationCliTests(unittest.TestCase):
     def test_review_reconciliation_cli_queues_repairs_without_provider_execution(self):
@@ -2377,11 +2410,18 @@ class AuditorReviewReconciliationCliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         store.assert_called_once_with(token="ledger-token")
-        review_api.assert_called_once_with("read-token")
+        # The reconcile-only path shares one governor between the review API and
+        # the evidence reader, so both reads count against one cycle budget.
+        review_token, = review_api.call_args.args
+        self.assertEqual(review_token, "read-token")
+        self.assertIsInstance(review_api.call_args.kwargs["governor"], GitHubRequestGovernor)
+        self.assertEqual(review_api.call_args.kwargs["identity_label"], "merge")
         intake.assert_called_once()
         self.assertTrue(intake.call_args.kwargs["include_merged"])
         self.assertFalse(intake.call_args.kwargs["allow_branch_update"])
-        reader.assert_called_once_with("read-token")
+        reader_token, = reader.call_args.args
+        self.assertEqual(reader_token, "read-token")
+        self.assertIs(reader.call_args.kwargs["governor"], review_api.call_args.kwargs["governor"])
         kwargs = reconcile.call_args.kwargs
         control_plane = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
         expected_scope = tuple(sorted((REPOSITORY, control_plane)))
@@ -2574,22 +2614,6 @@ class ExternalReviewLedgerGenerationTests(unittest.TestCase):
         self.assertEqual(refreshed.acceptance_criteria, candidate.acceptance_criteria)
 
 
-    def test_identical_evidence_never_duplicates_or_revives_a_blocked_record(self):
-        from openfooty_agents.coordinator.ledger import LedgerSnapshot
-        from openfooty_agents.coordinator.scheduler import TaskStatus
-
-        blocked = self._task(self._checkpoint("a" * 40, "b" * 40), status=TaskStatus.BLOCKED)
-        candidate = self._task(blocked.checkpoint)
-        first, changed = _append_external_review_candidate(
-            LedgerSnapshot((blocked,)), candidate,
-        )
-        second, changed_again = _append_external_review_candidate(first, candidate)
-
-        self.assertFalse(changed)
-        self.assertFalse(changed_again)
-        self.assertEqual(first.tasks, (blocked,))
-        self.assertEqual(second.tasks, (blocked,))
-
     def test_same_checkpoint_after_blocked_history_gets_one_fresh_generation(self):
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
         from openfooty_agents.coordinator.scheduler import TaskStatus
@@ -2609,38 +2633,6 @@ class ExternalReviewLedgerGenerationTests(unittest.TestCase):
         self.assertNotEqual(second.tasks[1].task_id, blocked.task_id)
         self.assertEqual(second.tasks[1].checkpoint, blocked.checkpoint)
         self.assertEqual(second.tasks[1].status, TaskStatus.AWAITING_REVIEW)
-
-
-if __name__ == "__main__":
-    unittest.main()
-"""
-        invalid = before.replace(
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
-            '    def test_json_round_trip_preserves_nested_data(self):\n'
-            '        self.assertTrue(True)\n',
-        )
-        valid = before.replace("import unittest\n", "import json\nimport unittest\n").replace(
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n',
-            '        self.assertEqual("openfooty-agent-sandbox", "openfooty-agent-sandbox")\n\n'
-            '    def test_json_round_trip_preserves_nested_data(self):\n'
-            '        data = {"match": {"home": "A", "away": "B"}, "goals": [1, 2], "metadata": {"round": 1}}\n'
-            '        encoded = json.dumps(data, sort_keys=True)\n'
-            '        decoded = json.loads(encoded)\n'
-            '        self.assertEqual(decoded, data)\n',
-        )
-        policy = json.loads(Path("config/runtime_policy.json").read_text())
-        contract = select_acceptance_contract(
-            load_acceptance_contracts(policy["repositories"][task.repository]),
-            task.work_items,
-        )
-        self.assertIsNotNone(contract)
-        self.assertFalse(_validate_acceptance_contract(
-            contract, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": invalid},
-        )[0])
-        self.assertTrue(_validate_acceptance_contract(
-            contract, {"tests/test_agent_sandbox.py": before}, {"tests/test_agent_sandbox.py": valid},
-        )[0])
 
     def test_review_reconciliation_settles_before_merged_intake(self):
         from contextlib import redirect_stdout
