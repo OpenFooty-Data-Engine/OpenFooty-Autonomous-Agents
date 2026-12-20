@@ -898,6 +898,91 @@ def _policy_bound(key: str) -> int:
     return load_runtime_policy(raw)[key]
 
 
+_TASK_OUTCOME_MARKER = "<!-- openfooty-task-outcome -->"
+_MAX_OUTCOME_REPORTS_PER_CYCLE = 5
+
+
+def _task_pull_request(task) -> tuple[str, int] | None:
+    """Return the pull request a task published, when its checkpoint names one."""
+    if not getattr(task, "checkpoint", ""):
+        return None
+    try:
+        checkpoint = decode_review_checkpoint(task.checkpoint)
+    except Exception:  # noqa: BLE001 - an unreadable checkpoint simply has no PR to name
+        return None
+    return checkpoint.repository, checkpoint.pull_request
+
+
+def _outcome_comment(task_id: str, pull_request: tuple[str, int] | None) -> str:
+    lines = [
+        _TASK_OUTCOME_MARKER,
+        f"Task `{task_id}` completed.",
+    ]
+    if pull_request is not None:
+        repository, number = pull_request
+        lines.append(
+            f"The change was published as {repository}#{number} and the guarded merge gate merged it."
+        )
+    lines.append(
+        "Closing this issue: the coordinator has finished the work it was asked to do. "
+        "Reopen it if the result does not meet the acceptance criteria above."
+    )
+    return "\n\n".join(lines)
+
+
+def _report_completed_task_outcomes(
+    api, snapshot, repository: str, *, limit: int = _MAX_OUTCOME_REPORTS_PER_CYCLE,
+) -> list[dict[str, Any]]:
+    """Tell each submitter what happened to the task they filed.
+
+    A task issue otherwise receives one comment, "queued", and nothing else, so
+    whoever filed it cannot tell a merged change from a silent stall. Completed
+    tasks are reported once and the issue is closed, so later cycles skip it
+    without reading comments.
+    """
+    if not isinstance(repository, str) or "/" not in repository:
+        return []
+    results: list[dict[str, Any]] = []
+    for task in getattr(snapshot, "tasks", ()) or ():
+        if len(results) >= limit:
+            break
+        task_id = getattr(task, "task_id", "")
+        if not isinstance(task_id, str) or not task_id.startswith("issue-"):
+            continue
+        if getattr(task, "status", None) is not TaskStatus.COMPLETED:
+            continue
+        number = task_id[len("issue-"):]
+        if not number.isdigit():
+            continue
+        pull_request = _task_pull_request(task)
+        try:
+            issue = api.get(f"/repos/{repository}/issues/{number}")
+            if not isinstance(issue, dict) or issue.get("state") != "open":
+                continue
+            comments = api.pages(f"/repos/{repository}/issues/{number}/comments?per_page=100")
+            if any(_TASK_OUTCOME_MARKER in (item.get("body") or "") for item in comments):
+                continue
+            api.request(
+                "POST", f"{API}/repos/{repository}/issues/{number}/comments",
+                {"body": _outcome_comment(task_id, pull_request)},
+            )
+            api.request(
+                "PATCH", f"{API}/repos/{repository}/issues/{number}",
+                {"state": "closed", "state_reason": "completed"},
+            )
+        except Exception as exc:  # noqa: BLE001 - a report must never fail the cycle
+            results.append({
+                "task_id": task_id, "issue": number,
+                "status": "report_failed", "reason": type(exc).__name__,
+            })
+            continue
+        results.append({
+            "task_id": task_id, "issue": number, "status": "reported",
+            "pull_request": None if pull_request is None else f"{pull_request[0]}#{pull_request[1]}",
+        })
+    return results
+
+
 def _reconcile_review_candidate(
     task, *, allow_merge: bool, api, review_api, auditor_api,
     expected_auditor: str, publisher_logins: tuple[str, ...],
@@ -1782,6 +1867,14 @@ def main(argv: list[str] | None = None) -> int:
         }, sort_keys=True))
         return 1
 
+    try:
+        outcome_reports = _report_completed_task_outcomes(
+            GitHubAPI(github_token, governor=cycle_governor, identity_label="ledger"),
+            final_snapshot, os.environ.get("GITHUB_REPOSITORY", ""),
+        )
+    except Exception as exc:  # noqa: BLE001 - reporting is not part of the cycle's contract
+        outcome_reports = [{"status": "report_failed", "reason": type(exc).__name__}]
+
     successful_cycle = task_outcome in {"idle", "awaiting_review", "completed"}
     _write_cost_report_if_requested({
         "task_outcome": task_outcome,
@@ -1798,6 +1891,7 @@ def main(argv: list[str] | None = None) -> int:
         "cycles": cycles,
         "tasks_published_or_attempted": attempted_task_ids,
         "tasks_reconciled": reviewed_task_ids,
+        "task_outcome_reports": outcome_reports,
     }, sort_keys=True))
     return 0 if successful_cycle else 1
 
