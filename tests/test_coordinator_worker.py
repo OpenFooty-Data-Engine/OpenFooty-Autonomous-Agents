@@ -374,6 +374,7 @@ class DispatchOnceTests(unittest.TestCase):
         )
         self.assertEqual(dispatched.status, "awaiting_review")
         self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.AWAITING_REVIEW)
+        self.assertEqual(store.snapshot.tasks[0].pull_request, 42)
         self.assertFalse(store.snapshot.claims)
 
         class Reader:

@@ -190,3 +190,44 @@ class TaskLedgerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TaskPullRequestRecordTests(unittest.TestCase):
+    """A settled task names its change without decoding a checkpoint."""
+
+    def test_the_recorded_pull_request_survives_a_round_trip(self):
+        from openfooty_agents.coordinator.scheduler import Task, WorkItem
+
+        task = Task(
+            task_id="issue-774", repository="OpenFooty-Data-Engine/football-prediction-app",
+            title="Add a test", priority=2,
+            work_items=(WorkItem("item-1", "Add a test", ("tests/a.py",), ("passes",)),),
+            acceptance_criteria=("passes",), pull_request=10,
+        )
+        decoded = decode_snapshot(encode_snapshot(LedgerSnapshot((task,), ())))
+        self.assertEqual(decoded.tasks[0].pull_request, 10)
+
+    def test_a_task_without_a_pull_request_still_decodes(self):
+        from openfooty_agents.coordinator.scheduler import Task, WorkItem
+
+        task = Task(
+            task_id="issue-775", repository="OpenFooty-Data-Engine/football-prediction-app",
+            title="Add a test", priority=2,
+            work_items=(WorkItem("item-1", "Add a test", ("tests/a.py",), ("passes",)),),
+            acceptance_criteria=("passes",),
+        )
+        decoded = decode_snapshot(encode_snapshot(LedgerSnapshot((task,), ())))
+        self.assertIsNone(decoded.tasks[0].pull_request)
+
+    def test_an_impossible_pull_request_number_is_rejected(self):
+        from openfooty_agents.coordinator.scheduler import Task, WorkItem, validate_task
+
+        for value in (0, -1, True, "10"):
+            task = Task(
+                task_id="issue-776", repository="OpenFooty-Data-Engine/football-prediction-app",
+                title="Add a test", priority=2,
+                work_items=(WorkItem("item-1", "Add a test", ("tests/a.py",), ("passes",)),),
+                acceptance_criteria=("passes",), pull_request=value,
+            )
+            with self.assertRaises(ValueError):
+                validate_task(task)
