@@ -29,6 +29,10 @@ _PROFILES = {
 }
 _MAX_REPAIR_TASKS_PER_ORIGINAL = 3
 REVIEW_ROLE = "evidence_review"
+# A review-only repository has no execution lane, so an auditor changes-request
+# is never a repair dispatch. The record stays queued instead; the same reason
+# text is reused to recognise records a previous pass blocked by mistake.
+REVIEW_ONLY_REPAIR_BLOCK_REASON = "Review-only repositories cannot enter repair dispatch"
 
 
 @dataclass(frozen=True)
@@ -338,7 +342,7 @@ def _root_task_id(task: Task, tasks: dict[str, Task]) -> str:
 def _build_repair_task(task: Task, checkpoint: ReviewCheckpoint, evidence, tasks: dict[str, Task]) -> Task:
     validate_task(task)
     if is_review_only_repository(task.repository):
-        raise ValueError("Review-only repositories cannot enter repair dispatch")
+        raise ValueError(REVIEW_ONLY_REPAIR_BLOCK_REASON)
     validate_review_checkpoint(checkpoint)
     if (
         not is_allowed_repository(task.repository)
@@ -483,6 +487,20 @@ def _reopenable_block(task: Task) -> bool:
         task.status is TaskStatus.BLOCKED
         and bool(task.checkpoint)
         and (task.last_error or "").startswith(_STATE_DEPENDENT_BLOCK_PREFIXES)
+    )
+
+
+def is_misrouted_review_only_repair_block(task: Task) -> bool:
+    """Whether a block records a repair dispatch this repository can never receive.
+
+    Such a block is a control-plane routing error rather than a verdict on the
+    pull request, so the same exact checkpoint may be returned to the review
+    queue when intake sees the pull request again.
+    """
+    return (
+        task.status is TaskStatus.BLOCKED
+        and is_review_only_repository(task.repository)
+        and (task.last_error or "").strip() == REVIEW_ONLY_REPAIR_BLOCK_REASON
     )
 
 
@@ -743,6 +761,13 @@ def reconcile_review_once(
                 continue
 
             if getattr(evidence, "review_decision", "") == "changes_requested":
+                if is_review_only_repository(task.repository):
+                    # There is no execution lane to dispatch a repair into. The
+                    # record stays in the review queue: blocking it would remove
+                    # the only ledger entry for an open pull request and leave
+                    # the queue invariant permanently violated.
+                    pending.append(task.task_id)
+                    continue
                 try:
                     repair = _build_repair_task(task, checkpoint, evidence, tasks)
                     existing = tasks.get(repair.task_id)
