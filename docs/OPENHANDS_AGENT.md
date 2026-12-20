@@ -51,7 +51,13 @@ as a sync delay.
 A start-task record carries its own `id` and a null `app_conversation_id`; a
 conversation record carries an execution or sandbox status. The adapter keeps
 the two apart, because passing a start-task id to a conversation endpoint is a
-404 on every later call.
+404 on every later call. A settled record whose `id` names another conversation
+is rejected instead of being accepted as this task's run.
+
+The start payload carries the optional `selected_repository` and
+`selected_branch` selectors from the app-conversation schema. A deployment that
+ignores them still receives the bounded prompt, and the adapter never treats the
+selection as a sandbox guarantee.
 
 `execution_status` is polled until it reads `finished`, `error` or `stopped`.
 `error` is a retryable execution failure, `stopped` was abandoned and can never

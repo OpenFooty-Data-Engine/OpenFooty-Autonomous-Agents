@@ -318,6 +318,15 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(text, "ready")
         self.assertEqual(len(transport.calls), 2)
 
+    def test_another_conversations_record_is_not_accepted(self):
+        transport = _Transport({"items": [
+            {"id": "conv-other", "execution_status": "finished"},
+        ]})
+        with patch.object(openhands, "_request_json", transport):
+            with self.assertRaises(ProviderError) as caught:
+                wait_for_conversation("conv-1", config=_config(), sleep=lambda _: None)
+        self.assertEqual(caught.exception.kind, FailureKind.INVALID_OUTPUT)
+
     def test_a_non_mapping_record_is_skipped_instead_of_crashing(self):
         transport = _Transport(
             {"app_conversation_id": "conv-1"},

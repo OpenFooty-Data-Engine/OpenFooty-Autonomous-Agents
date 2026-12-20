@@ -254,6 +254,14 @@ def wait_for_conversation(
         item = _first_item(record)
         status = str(item.get("execution_status") or "").strip().lower()
         if status in TERMINAL_EXECUTION_STATUSES:
+            # A filtered read can return another conversation; settling on it
+            # would hand this task someone else's reply.
+            returned = {
+                str(item.get(key) or "").strip()
+                for key in ("id", "app_conversation_id")
+            } - {""}
+            if returned and conversation_id not in returned:
+                raise ProviderError(PROVIDER, FailureKind.INVALID_OUTPUT)
             return item
     # A conversation still running is a deferred task, not a failure to retry
     # inline: the caller decides whether to poll again on a later cycle.
