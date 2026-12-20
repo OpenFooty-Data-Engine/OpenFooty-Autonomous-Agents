@@ -474,11 +474,29 @@ def _same_repair_definition(existing: Task, proposed: Task) -> bool:
 # valid while that state holds. Once the pull request is merged or closed no
 # later review can clear it, so the record must settle instead of waiting for
 # an operator who was never told which fact changed.
-_STATE_DEPENDENT_BLOCK_PREFIXES = (
+_STALE_EVIDENCE_BLOCK_PREFIXES = (
     "PR commit parent does not match the tested review checkpoint",
     "Published PR tree does not match the tested review checkpoint",
+)
+_STATE_DEPENDENT_BLOCK_PREFIXES = (
+    *_STALE_EVIDENCE_BLOCK_PREFIXES,
     "Merged pull request lacks valid exact-head completion evidence",
 )
+
+
+def is_stale_evidence_review_block(task: Task) -> bool:
+    """Whether a block records evidence the pull request no longer carries.
+
+    The checkpoint was taken from a head that has since been replaced, so
+    nothing could satisfy it. That says nothing about the pull request itself:
+    once intake rebuilds the same checkpoint from the live head, the recorded
+    base and tree are live again and the record may return to the queue.
+    """
+    return (
+        task.status is TaskStatus.BLOCKED
+        and bool(task.checkpoint)
+        and (task.last_error or "").startswith(_STALE_EVIDENCE_BLOCK_PREFIXES)
+    )
 
 
 def _reopenable_block(task: Task) -> bool:
