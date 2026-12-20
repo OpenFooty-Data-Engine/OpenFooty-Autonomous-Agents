@@ -190,3 +190,73 @@ class ReviewOrderingCriteriaTests(unittest.TestCase):
             expected_auditor_login="CyGhJa002", audit=audit,
         )
         self.assertEqual(seen["criteria"], ())
+
+
+class LineageAPI(FakeAPI):
+    """Serves pull requests plus the commit lineage the behind-head guard reads."""
+
+    def __init__(self, pulls, lineage):
+        super().__init__(pulls)
+        self.lineage = lineage
+
+    def pages(self, path):
+        if "/commits" in path:
+            return self.lineage
+        return super().pages(path)
+
+
+def commits(base_sha, head=HEAD):
+    return [{"sha": head, "parents": [{"sha": base_sha}]}]
+
+
+class BehindHeadReviewTests(unittest.TestCase):
+    """A review must not record a base the head does not contain."""
+
+    def audit_calls(self):
+        calls = []
+
+        def audit(api, auditor_api, repository, number, policy, **kwargs):
+            calls.append(number)
+            return {"status": "submitted", "decision": "approved",
+                    "body_bytes": 240, "stored_body_bytes": 240,
+                    "stored_body_empty": False, "providers": ["cloudflare"],
+                    "finding_count": 0}
+
+        return calls, audit
+
+    def test_a_head_behind_the_base_is_left_for_the_branch_update(self):
+        calls, audit = self.audit_calls()
+        ahead = "b" * 40
+        pr = {**pull(), "base": {"ref": "main", "sha": ahead}}
+        results = _order_open_pull_request_reviews(
+            LineageAPI({1: pr}, commits("c" * 40)), FakeAPI({}), POLICY,
+            expected_auditor_login="CyGhJa002", audit=audit,
+        )
+        self.assertEqual(calls, [])
+        self.assertEqual(results[0]["status"], "waiting_for_current_base")
+
+    def test_a_head_on_the_current_base_is_reviewed(self):
+        calls, audit = self.audit_calls()
+        ahead = "b" * 40
+        pr = {**pull(), "base": {"ref": "main", "sha": ahead}}
+        results = _order_open_pull_request_reviews(
+            LineageAPI({1: pr}, commits(ahead)), FakeAPI({}), POLICY,
+            expected_auditor_login="CyGhJa002", audit=audit,
+        )
+        self.assertEqual(calls, [1])
+        self.assertEqual(results[0]["status"], "review_ordered")
+
+    def test_unreadable_lineage_does_not_stop_the_review(self):
+        calls, audit = self.audit_calls()
+        ahead = "b" * 40
+        pr = {**pull(), "base": {"ref": "main", "sha": ahead}}
+        for lineage in ([], [{"sha": "d" * 40, "parents": [{"sha": "c" * 40}]}],
+                        [{"sha": HEAD, "parents": []}]):
+            with self.subTest(lineage=lineage):
+                calls.clear()
+                results = _order_open_pull_request_reviews(
+                    LineageAPI({1: pr}, lineage), FakeAPI({}), POLICY,
+                    expected_auditor_login="CyGhJa002", audit=audit,
+                )
+                self.assertEqual(calls, [1])
+                self.assertEqual(results[0]["status"], "review_ordered")

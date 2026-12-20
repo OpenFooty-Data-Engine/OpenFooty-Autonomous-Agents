@@ -352,6 +352,34 @@ def _close_pr_when_changes_are_already_on_main(
 REVIEW_ORDER_FAILURE_STATUSES = frozenset({"review_not_ordered", "empty_body_approval"})
 
 
+def _pull_request_branch_base(api: GitHubAPI, prefix: str, number: int, head: str) -> str:
+    """Return the commit the pull request was branched from, when GitHub says so.
+
+    ``base.sha`` is the base branch tip, which moves. The review checkpoint
+    records a base, and the completion reader later requires the pull request's
+    own first commit to sit on that exact base, so a review taken while the head
+    is behind records a base the head does not contain and blocks the record for
+    good. Reading the first commit's parent gives the base the head actually
+    contains.
+    """
+    try:
+        commits = api.pages(f"{prefix}/pulls/{number}/commits?per_page=100")
+    except Exception:  # noqa: BLE001 - an unreadable lineage simply skips the guard
+        return ""
+    if not isinstance(commits, list) or not commits:
+        return ""
+    first, last = commits[0], commits[-1]
+    parents = first.get("parents", []) if isinstance(first, dict) else []
+    if (
+        not isinstance(last, dict) or last.get("sha") != head
+        or not isinstance(parents, list) or len(parents) != 1
+        or not isinstance(parents[0], dict)
+    ):
+        return ""
+    base = parents[0].get("sha", "")
+    return base if isinstance(base, str) and len(base) == 40 else ""
+
+
 def _order_open_pull_request_reviews(
     api: GitHubAPI,
     auditor_api: GitHubAPI,
@@ -403,6 +431,15 @@ def _order_open_pull_request_reviews(
                                 "base_branch": str(base_branch)[:120]})
                 continue
             head = (pr.get("head") or {}).get("sha", "")
+            base_sha = (pr.get("base") or {}).get("sha", "")
+            branch_base = _pull_request_branch_base(api, prefix, number, head)
+            if branch_base and branch_base != base_sha:
+                # Reviewing here would record a base the head does not contain,
+                # and the completion reader blocks such a record forever. Intake
+                # brings the branch up to date; the next run reviews the new head.
+                results.append({**record, "status": "waiting_for_current_base",
+                                "head_sha": head})
+                continue
             try:
                 outcome = audit(
                     api, auditor_api, repository, number, policy,
