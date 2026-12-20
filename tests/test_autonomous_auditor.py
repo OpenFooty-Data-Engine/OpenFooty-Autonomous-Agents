@@ -54,6 +54,18 @@ class FakeAPI:
         return {}, {}
 
 
+def _prompt_payload(prompt):
+    """The JSON object in the prompt, found without assuming the first brace opens it."""
+    for position, character in enumerate(prompt):
+        if character != "{":
+            continue
+        try:
+            return json.loads(prompt[position:])
+        except json.JSONDecodeError:
+            continue
+    raise AssertionError("prompt carries no JSON payload")
+
+
 class AutonomousAuditorTests(unittest.TestCase):
     def test_transient_provider_failure_is_retried_once_after_retry_after(self):
         response = ModelResponse(
@@ -985,13 +997,73 @@ class AcceptanceCriteriaAssessmentTests(unittest.TestCase):
             {"number": 7, "title": "t", "body": "b"}, [{"filename": "a.py", "patch": "@@ -1 +1 @@\n-a\n+b"}],
             HEAD, acceptance_criteria=("only a.py changes", "the suite passes"),
         )
-        payload = json.loads(prompt[prompt.index("{"):])
+        payload = _prompt_payload(prompt)
         self.assertEqual(
             payload["acceptance_criteria"],
             [{"index": 1, "criterion": "only a.py changes"},
              {"index": 2, "criterion": "the suite passes"}],
         )
         self.assertIn("criteria_assessment", prompt)
+
+    def test_each_lane_criteria_assessment_reaches_the_body(self):
+        read_api = FakeAPI(
+            login="merge-actor",
+            files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}],
+        )
+        reviewer_api = FakeAPI()
+        met = {
+            "decision": "request_changes", "summary": "First lane.", "findings": [],
+            "criteria_assessment": [
+                {"index": 1, "status": "met", "evidence": "config updated"},
+            ],
+        }
+        unmet = {
+            "decision": "request_changes", "summary": "Second lane.", "findings": [],
+            "criteria_assessment": [
+                {"index": 1, "status": "unmet", "evidence": "no rollout note"},
+            ],
+        }
+        with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+                   return_value=("cloudflare", "gemini")), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._model_review",
+                   side_effect=[("cf-model", met), ("gemini-model", unmet)]):
+            result = audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                publisher_logins=("Cyber-Ghorst",),
+                acceptance_criteria=("a rollout note exists",),
+            )
+        body = reviewer_api.calls[0][2]["body"]
+        self.assertIn("cloudflare/cf-model:", body)
+        self.assertIn("gemini/gemini-model:", body)
+        self.assertIn("1. met: a rollout note exists", body)
+        self.assertIn("1. unmet: a rollout note exists", body)
+        self.assertEqual(result["criteria_unmet"], [1])
+
+    def test_agreeing_lanes_report_the_criteria_once(self):
+        read_api = FakeAPI(
+            login="merge-actor",
+            files=[{"filename": "config/runtime.json", "patch": "@@ -1 +1 @@\n-old\n+new"}],
+        )
+        reviewer_api = FakeAPI()
+        review = {
+            "decision": "approve", "summary": "Fine.", "findings": [],
+            "criteria_assessment": [
+                {"index": 1, "status": "met", "evidence": "config updated"},
+            ],
+        }
+        with patch("openfooty_agents.coordinator.autonomous_auditor.providers_for_role",
+                   return_value=("cloudflare", "gemini")), \
+             patch("openfooty_agents.coordinator.autonomous_auditor._model_review",
+                   side_effect=[("cf-model", review), ("gemini-model", review)]):
+            audit_and_submit_review(
+                read_api, reviewer_api, "owner/repo", 7, policy(),
+                expected_auditor_login="CyGhJa002", executor_login="task-publisher",
+                publisher_logins=("Cyber-Ghorst",),
+                acceptance_criteria=("a rollout note exists",),
+            )
+        body = reviewer_api.calls[0][2]["body"]
+        self.assertEqual(body.count("1. met: a rollout note exists"), 1)
 
     def test_the_review_body_records_each_criterion(self):
         read_api = FakeAPI(login="merge-actor")

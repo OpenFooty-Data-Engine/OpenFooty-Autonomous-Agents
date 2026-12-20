@@ -140,6 +140,13 @@ def _parse_review(raw: str, *, criteria_count: int = 0) -> dict:
     }
 
 
+def _criteria_lines(assessment, criteria) -> str:
+    return "\n".join(
+        f"- {item['index']}. {item['status']}: {criteria[item['index'] - 1]} — {item['evidence']}"
+        for item in assessment
+    )
+
+
 def _parse_criteria_assessment(value, criteria_count: int) -> list[dict]:
     """Normalize the per-criterion verdicts an auditor returns.
 
@@ -947,19 +954,28 @@ def audit_and_submit_review(
             "models; independent-provider diversity was unavailable. "
             "This fallback is temporary and does not constitute two-provider independence."
         )
-    criteria_assessment = next(
-        (
-            review["criteria_assessment"]
-            for _, _, review in model_reviews
-            if review.get("criteria_assessment")
-        ),
-        [],
-    )
-    if criteria_assessment:
-        summary += "\n\nAcceptance criteria:\n" + "\n".join(
-            f"- {item['index']}. {item['status']}: {criteria[item['index'] - 1]} — {item['evidence']}"
-            for item in criteria_assessment
-        )
+    assessments = [
+        (provider, model, review["criteria_assessment"])
+        for provider, model, review in model_reviews
+        if review.get("criteria_assessment")
+    ]
+    if assessments:
+        # A lane that judges a criterion unmet already forces request_changes, so
+        # an approval cannot hide disagreement. A request_changes body still must
+        # not show only the first lane: that is where a reader looks for the
+        # criterion the other lane rejected.
+        if len({json.dumps(items, sort_keys=True) for _, _, items in assessments}) == 1:
+            summary += "\n\nAcceptance criteria:\n" + _criteria_lines(assessments[0][2], criteria)
+        else:
+            summary += "\n\nAcceptance criteria:"
+            for provider, model, items in assessments:
+                summary += f"\n\n{provider}/{model}:\n" + _criteria_lines(items, criteria)
+    criteria_unmet = sorted({
+        item["index"]
+        for _, _, items in assessments
+        for item in items
+        if item["status"] == "unmet"
+    })
     if findings:
         summary += "\n\nFindings:\n" + "\n".join(
             f"- [{item['severity']}] {item['path']}:{item['line']} — {item['detail']}"
@@ -1002,9 +1018,7 @@ def audit_and_submit_review(
         "providers": [provider for provider, _, _ in model_reviews],
         "independence_degraded": independence_degraded,
         "finding_count": len(findings),
-        "criteria_unmet": [
-            item["index"] for item in criteria_assessment if item["status"] == "unmet"
-        ],
+        "criteria_unmet": criteria_unmet,
         "decider": decider_verdict,
         # A count, never the text: it lets a later run show whether the body was
         # sent when the review that landed carries none.
