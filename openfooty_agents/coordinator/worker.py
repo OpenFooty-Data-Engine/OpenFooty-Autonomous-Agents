@@ -348,12 +348,13 @@ def dispatch_once(
             store, executor, owner=owner, lease_seconds=lease_seconds,
             heartbeat_interval_seconds=heartbeat_interval, clock=clock,
         )
+        published_pull_request: int | None = None
         outcome = heartbeat_executor(claimed_task)
         if not isinstance(outcome, ExecutionOutcome) or not isinstance(outcome.success, bool):
             outcome = ExecutionOutcome(False, FailureKind.INVALID_OUTPUT, "Executor returned an invalid outcome")
         elif outcome.awaiting_review:
             try:
-                decode_review_checkpoint(outcome.checkpoint)
+                published_pull_request = decode_review_checkpoint(outcome.checkpoint).pull_request
                 if outcome.success:
                     raise ValueError("Review-wait outcome cannot also claim success")
             except ValueError:
@@ -402,7 +403,8 @@ def dispatch_once(
             tasks = {item.task_id: item for item in released.tasks}
             tasks[selected_task_id] = replace(
                 tasks[selected_task_id], status=TaskStatus.AWAITING_REVIEW,
-                checkpoint=outcome.checkpoint, last_error="", owner=None,
+                checkpoint=outcome.checkpoint, pull_request=published_pull_request,
+                last_error="", owner=None,
             )
             settled = LedgerSnapshot(
                 tasks=tuple(tasks[item.task_id] for item in released.tasks),
