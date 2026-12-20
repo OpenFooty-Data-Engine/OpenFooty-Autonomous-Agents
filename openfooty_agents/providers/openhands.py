@@ -311,9 +311,10 @@ def wait_for_reply(
 ) -> str:
     """Read the reply once the sandbox has published it.
 
-    A finished run can still be syncing its events, so a page that is still
-    empty is retried a bounded number of times before it is reported as
-    malformed. Every other failure is raised on the first read.
+    A finished run publishes its state and the prompt before the agent message,
+    so a well-formed page without a reply is retried a bounded number of times
+    before it is reported as malformed. A malformed page, and any other
+    failure, is raised on the first read.
     """
     for poll in range(config.reply_polls):
         if poll:
@@ -321,7 +322,8 @@ def wait_for_reply(
         try:
             return last_assistant_text(conversation_id, config=config)
         except ProviderError as exc:
-            # Only an empty page is still syncing; anything else is a defect.
+            # A well-formed page without a reply is still syncing; a malformed
+            # page is a defect and was raised as INVALID_OUTPUT already.
             if exc.kind is FailureKind.TRANSIENT:
                 continue
             raise
