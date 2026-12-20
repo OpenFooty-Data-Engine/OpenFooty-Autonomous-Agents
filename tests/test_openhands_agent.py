@@ -318,6 +318,17 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(text, "ready")
         self.assertEqual(len(transport.calls), 2)
 
+    def test_a_lookup_id_is_percent_encoded_in_the_query(self):
+        # The shared endpoint builder encodes query values, so an id with a
+        # reserved character cannot break the request.
+        transport = _Transport({"items": [{"app_conversation_id": "conv-1"}]})
+        with patch.object(openhands, "_request_json", transport):
+            resolved = wait_for_start_task(
+                {"id": "start&task=1"}, config=_config(), sleep=lambda _: None,
+            )
+        self.assertEqual(resolved, "conv-1")
+        self.assertIn("ids=start%26task%3D1", transport.calls[0]["url"])
+
     def test_another_conversations_record_is_not_accepted(self):
         transport = _Transport({"items": [
             {"id": "conv-other", "execution_status": "finished"},
