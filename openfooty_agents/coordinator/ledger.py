@@ -242,9 +242,15 @@ def checkpoint_claim(
         raise ValueError("A current, unexpired claim by this owner is required")
     if not isinstance(checkpoint, str) or not checkpoint.strip():
         raise ValueError("A non-empty verified checkpoint is required")
+    from openfooty_agents.coordinator.review import decode_review_checkpoint
+
+    try:
+        published_pull_request = decode_review_checkpoint(checkpoint).pull_request
+    except Exception:  # noqa: BLE001 - an unreadable checkpoint names no pull request
+        published_pull_request = None
     tasks = {
         task.task_id: (
-            replace(task, checkpoint=checkpoint[:1000])
+            replace(task, checkpoint=checkpoint[:1000], pull_request=published_pull_request)
             if task.task_id == task_id else task
         )
         for task in snapshot.tasks
@@ -338,6 +344,7 @@ def decode_snapshot(raw: str) -> LedgerSnapshot:
                 attempts=item.get("attempts", 0),
                 max_attempts=item.get("max_attempts", 3),
                 checkpoint=item.get("checkpoint", ""),
+                pull_request=item.get("pull_request"),
                 last_error=item.get("last_error", ""),
                 reconnaissance_sha=item.get("reconnaissance_sha", ""),
                 reconnaissance_base_sha=item.get("reconnaissance_base_sha", ""),

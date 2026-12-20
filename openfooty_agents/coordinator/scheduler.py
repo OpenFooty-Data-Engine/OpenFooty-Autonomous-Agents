@@ -49,6 +49,9 @@ class Task:
     attempts: int = 0
     max_attempts: int = 3
     checkpoint: str = ""
+    # The pull request this task published, kept beside the checkpoint so a
+    # settled task names its change without decoding anything.
+    pull_request: int | None = None
     last_error: str = ""
     reconnaissance_sha: str = ""
     reconnaissance_base_sha: str = ""
@@ -152,6 +155,12 @@ def validate_task(task: Task) -> None:
         raise ValueError("Reconnaissance scan ID and base commit must be stored together")
     if task.owner is not None and (not isinstance(task.owner, str) or not task.owner.strip()):
         raise ValueError("Task owner must be non-empty when assigned")
+    if task.pull_request is not None and (
+        isinstance(task.pull_request, bool)
+        or not isinstance(task.pull_request, int)
+        or task.pull_request < 1
+    ):
+        raise ValueError("Task pull request must be a positive integer when recorded")
     if task.repair_of is not None and (not isinstance(task.repair_of, str) or not task.repair_of.strip() or task.repair_of == task.task_id):
         raise ValueError("Repair task must reference a different, non-empty original task ID")
     if task_role is Role.ENGINEERING2 and task.repair_of is None:
