@@ -11,7 +11,9 @@ from openfooty_agents.coordinator.completion import (
     StaleReviewCheckpointError,
 )
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, decode_snapshot, encode_snapshot
+from openfooty_agents.coordinator.production_cycle import _append_external_review_candidate
 from openfooty_agents.coordinator.review import (
+    REVIEW_ONLY_REPAIR_BLOCK_REASON,
     ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint, reconcile_review_once,
 )
 from openfooty_agents.coordinator.runtime import run_cycle
@@ -910,3 +912,81 @@ class BlockedReviewRecheckTests(unittest.TestCase):
         result = reconcile_review_once(store, Reader())
         self.assertEqual(result.failed_task_ids, ("task-original",))
         self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.FAILED)
+
+
+REVIEW_ONLY_REPOSITORY = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+
+
+def review_only_task(status=TaskStatus.AWAITING_REVIEW, last_error=""):
+    checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+        repository=REVIEW_ONLY_REPOSITORY, pull_request=42,
+        tested_base_sha=BASE, tested_tree_sha=TREE,
+        required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+    ))
+    return Task(
+        task_id="external-pr-review-control-plane-42",
+        repository=REVIEW_ONLY_REPOSITORY,
+        title="Independent review and guarded merge for PR #42",
+        priority=1,
+        work_items=(WorkItem("review-pr-42", "Review exact PR snapshot", ("src/feature.py",),
+                             ("Review only the exact PR head",)),),
+        acceptance_criteria=("Review-only ledger record",),
+        status=status, checkpoint=checkpoint, role="evidence_review",
+        max_attempts=1, last_error=last_error,
+    )
+
+
+class ReviewOnlyRepairRoutingTests(unittest.TestCase):
+    def test_a_review_only_changes_request_keeps_the_record_in_the_review_queue(self):
+        store = MemoryStore(LedgerSnapshot((review_only_task(),), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(
+                    repository=REVIEW_ONLY_REPOSITORY,
+                    review_findings=(ReviewFinding(
+                        finding_id="1", reviewer_id="trusted-auditor",
+                        reviewed_sha=HEAD, path="src/feature.py",
+                        body="Please handle the missing-value case.",
+                    ),),
+                )
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.repair_task_ids, ())
+        self.assertEqual(result.blocked_task_ids, ())
+        self.assertEqual(result.pending_task_ids, ("external-pr-review-control-plane-42",))
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.AWAITING_REVIEW)
+        self.assertEqual(store.snapshot.tasks[0].last_error, "")
+
+    def test_a_misrouted_repair_block_returns_to_the_queue_for_the_same_checkpoint(self):
+        blocked = review_only_task(
+            status=TaskStatus.BLOCKED,
+            last_error=REVIEW_ONLY_REPAIR_BLOCK_REASON,
+        )
+        snapshot = LedgerSnapshot((blocked,), ())
+        updated, registered = _append_external_review_candidate(snapshot, review_only_task())
+        self.assertTrue(registered)
+        self.assertEqual(updated.tasks[0].status, TaskStatus.AWAITING_REVIEW)
+        self.assertEqual(updated.tasks[0].last_error, "")
+
+    def test_other_blocks_are_never_revived_by_intake(self):
+        blocked = review_only_task(
+            status=TaskStatus.BLOCKED,
+            last_error="Review checkpoint is invalid; operator repair required",
+        )
+        snapshot = LedgerSnapshot((blocked,), ())
+        updated, _ = _append_external_review_candidate(snapshot, review_only_task())
+        # A genuine verdict stays blocked; only a new evidence generation may
+        # be appended beside it.
+        self.assertEqual(updated.tasks[0].status, TaskStatus.BLOCKED)
+        self.assertEqual(
+            updated.tasks[0].last_error,
+            "Review checkpoint is invalid; operator repair required",
+        )
+
+    def test_an_active_record_for_the_pull_request_is_not_duplicated(self):
+        active = review_only_task()
+        snapshot = LedgerSnapshot((active,), ())
+        updated, registered = _append_external_review_candidate(snapshot, review_only_task())
+        self.assertFalse(registered)
+        self.assertEqual(len(updated.tasks), 1)
