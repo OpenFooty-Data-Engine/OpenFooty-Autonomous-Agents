@@ -294,13 +294,13 @@ def last_assistant_text(conversation_id: str, *, config: OpenHandsConfig) -> str
         text = _message_text(event)
         if text:
             return text
-    # An empty page means the sandbox has not published its events yet, which a
-    # bounded retry can still resolve. A page that already holds entries but no
-    # agent text is malformed, including a page whose entries are not events at
-    # all, so retrying it would only hide the defect.
-    raise ProviderError(
-        PROVIDER, FailureKind.TRANSIENT if not items else FailureKind.INVALID_OUTPUT,
-    )
+    if len(events) != len(items):
+        # A page whose entries are not events is malformed, so retrying it
+        # would only hide the defect.
+        raise ProviderError(PROVIDER, FailureKind.INVALID_OUTPUT)
+    # A well-formed page without an agent message is still syncing: the sandbox
+    # publishes the conversation state and the prompt before the reply.
+    raise ProviderError(PROVIDER, FailureKind.TRANSIENT)
 
 
 def wait_for_reply(
@@ -311,9 +311,10 @@ def wait_for_reply(
 ) -> str:
     """Read the reply once the sandbox has published it.
 
-    A finished run can still be syncing its events, so a page that is still
-    empty is retried a bounded number of times before it is reported as
-    malformed. Every other failure is raised on the first read.
+    A finished run publishes its state and the prompt before the agent message,
+    so a well-formed page without a reply is retried a bounded number of times
+    before it is reported as malformed. A malformed page, and any other
+    failure, is raised on the first read.
     """
     for poll in range(config.reply_polls):
         if poll:
@@ -321,7 +322,8 @@ def wait_for_reply(
         try:
             return last_assistant_text(conversation_id, config=config)
         except ProviderError as exc:
-            # Only an empty page is still syncing; anything else is a defect.
+            # A well-formed page without a reply is still syncing; a malformed
+            # page is a defect and was raised as INVALID_OUTPUT already.
             if exc.kind is FailureKind.TRANSIENT:
                 continue
             raise
