@@ -55,7 +55,13 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Mask the credential before the runtime prints anything
+        run: echo "::add-mask::$OPENHANDS_API_KEY"
       - name: Start one conversation and report metadata only
+        # Import only the checked-out package, never a shadowing module.
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        working-directory: ${{ github.workspace }}
         run: |
           python -m openfooty_agents.providers.openhands \
             --prompt "$PROMPT" \

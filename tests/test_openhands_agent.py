@@ -312,6 +312,20 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(text, "ready")
         self.assertEqual(len(transport.calls), 2)
 
+    def test_a_missing_conversation_is_a_permanent_read_failure(self):
+        # The shared request helper classifies every HTTP status, so a GET for a
+        # conversation that does not exist fails as configuration instead of
+        # being retried as a sync delay.
+        error = HTTPError(
+            "https://app.example/api/v1/app-conversations?ids=conv-1",
+            404, "Not Found", {},
+            io.BytesIO(b'{"detail": "conversation not found"}'),
+        )
+        with patch("openfooty_agents.providers.http_adapters.urlopen", side_effect=error):
+            with self.assertRaises(ProviderError) as caught:
+                wait_for_conversation("conv-1", config=_config(), sleep=lambda _: None)
+        self.assertEqual(caught.exception.kind, FailureKind.CONFIGURATION)
+
     def test_a_malformed_event_page_fails_without_retrying(self):
         transport = _Transport({"items": [
             {"kind": "MessageEvent", "source": "user", "message": {"content": "only a prompt"}},

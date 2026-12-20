@@ -59,6 +59,11 @@ answer, and a conversation still running after `max_polls` raises a transient
 failure so the caller can decide to poll again on a later cycle rather than
 blocking the run.
 
+The reads reuse the shared request helper, so every HTTP status is classified
+once for the whole provider layer: a missing conversation (`404`) is a
+configuration failure rather than a transient sync delay, and only transport
+errors and the documented transient codes are retried.
+
 ## Configuration
 
 | Name | Kind | Meaning |
