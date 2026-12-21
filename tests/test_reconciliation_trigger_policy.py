@@ -23,6 +23,14 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
         self.assertIn("--reconcile-merges-only", workflow)
         self.assertNotIn("--review-open-prs-only", workflow)
 
+    def test_the_gate_wakes_when_the_external_check_app_finishes(self):
+        # A high-risk pull request waits for an external review app's check,
+        # which is not a workflow run, so workflow_run cannot wake the gate.
+        workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
+        self.assertIn("check_suite:", workflow)
+        self.assertIn("github.event.check_suite.app.slug == 'kilo-code-bot'", workflow)
+        self.assertIn("github.event.check_suite.conclusion == 'success'", workflow)
+
     def test_scheduled_recovery_and_manual_operator_trigger_remain(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
         self.assertIn("workflow_dispatch:", workflow)
