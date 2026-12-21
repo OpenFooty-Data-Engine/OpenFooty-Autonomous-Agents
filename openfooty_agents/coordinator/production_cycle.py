@@ -31,8 +31,8 @@ from openfooty_agents.policies.access_policy import (
 from openfooty_agents.coordinator.review import (
     REVIEW_ROLE,
     ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
-    is_misrouted_review_only_repair_block, is_stale_evidence_review_block,
-    reconcile_review_once,
+    is_misrouted_review_only_repair_block, is_self_resolving_review_block,
+    is_stale_evidence_review_block, reconcile_review_once,
 )
 from openfooty_agents.coordinator.runtime import run_cycle
 from openfooty_agents.coordinator.runtime_policy import (
@@ -1340,6 +1340,20 @@ def _reconnaissance_scanner(
     return reconnaissance
 
 
+def _self_clearing_block_pull_requests(tasks) -> set[tuple[str, int]]:
+    """Pull requests whose only remaining record is a block that clears itself."""
+    cleared: set[tuple[str, int]] = set()
+    for task in tasks:
+        if not task.checkpoint or not is_self_resolving_review_block(task):
+            continue
+        try:
+            checkpoint = decode_review_checkpoint(task.checkpoint)
+        except ValueError:
+            continue
+        cleared.add((checkpoint.repository, checkpoint.pull_request))
+    return cleared
+
+
 def _run_guarded_merge_reconciliation(
     store,
     *,
@@ -1456,12 +1470,21 @@ def _run_guarded_merge_reconciliation(
         "review_only": not allow_merge,
     })
     if eligible_open_prs and not candidates:
-        decisions.append({
-            "status": "blocked",
-            "reason": "review_queue_invariant_violation",
-            "eligible_open_pr_count": len(eligible_open_prs),
-            "ledger_candidate_count": 0,
-        })
+        # The invariant exists to catch a registration write that never landed.
+        # A record that exists but is not actionable this cycle is a different
+        # state: a block that clears itself when the head moves needs no
+        # operator, and failing the whole run for it painted every scheduled
+        # reconciliation red while nothing was wrong. A block that needs the
+        # repair lane still fails, because that red run is its only signal.
+        self_clearing = _self_clearing_block_pull_requests(snapshot.tasks)
+        unexplained = eligible_open_prs - self_clearing
+        if unexplained:
+            decisions.append({
+                "status": "blocked",
+                "reason": "review_queue_invariant_violation",
+                "eligible_open_pr_count": len(eligible_open_prs),
+                "ledger_candidate_count": 0,
+            })
     api = GitHubAPI(target_token or review_token, governor=governor, identity_label="merge")
     auditor_api = GitHubAPI(auditor_token, governor=governor, identity_label="auditor") if auditor_token.strip() else None
     expected_auditor = os.environ.get("OPENFOOTY_EXPECTED_AUDITOR_LOGIN", "").strip()
