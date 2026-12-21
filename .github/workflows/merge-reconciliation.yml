@@ -45,7 +45,9 @@ jobs:
         )
       )
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Twenty polls of a 30-second wait plus setup needs headroom over the
+    # 15 minutes a single reconciliation pass used.
+    timeout-minutes: 30
     permissions:
       contents: write
       # Registering a pull request for review is useless if nothing reviews it,
@@ -128,15 +130,21 @@ jobs:
           # last check finishes; a check_suite trigger startup-fails on this
           # workflow. Wait for the inventory inside the run instead of leaving
           # the merge to a wake-up that does not exist.
-          for attempt in $(seq 1 6); do
+          # Poll while a high-risk check is still running. Kilo Code Review
+          # took ten minutes on #806 and finished two seconds after the last
+          # fixed-interval attempt, so the wait has to outlast the app, not a
+          # guessed number of minutes. Absent or failed checks are not waited
+          # for: those need a human, and waiting would only delay the report.
+          for attempt in $(seq 1 20); do
             python -m openfooty_agents.coordinator.production_cycle --reconcile-merges-only | tee "$RUNNER_TEMP/reconcile.json"
             if ! grep -q 'High-risk check is not complete on exact head' "$RUNNER_TEMP/reconcile.json"; then
               break
             fi
-            if [ "$attempt" = 6 ]; then
+            if [ "$attempt" = 20 ]; then
+              echo "::warning::A high-risk check was still incomplete after 20 polls; the next wake-up will reconsider."
               break
             fi
-            sleep 60
+            sleep 30
           done
       # A newly registered pull request needs a review before it can merge, and
       # the review dispatch has no reliable event of its own: the schedule is

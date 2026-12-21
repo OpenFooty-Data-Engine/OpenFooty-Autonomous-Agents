@@ -101,6 +101,8 @@ jobs:
         # The engine validates CSV headers by exact equality, so a snapshot from
         # before a schema change fails inside the reader with a traceback that
         # names neither the artifact nor the drift. Check the headers first.
+        env:
+          PYTHONPATH: ${{ github.workspace }}
         run: |
           set -o pipefail
           python scripts/check_snapshot_compatibility.py \
