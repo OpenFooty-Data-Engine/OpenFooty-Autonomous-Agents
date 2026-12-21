@@ -3236,6 +3236,88 @@ class TaskOutcomeReportingTests(unittest.TestCase):
         self.assertEqual(_report_completed_task_outcomes(api, snapshot, ""), [])
         self.assertEqual(api.calls, [])
 
+class ReviewQueueInvariantTests(unittest.TestCase):
+    """A pull request with a record is not a lost registration."""
+
+    def _run(self, last_error, pull_request=77):
+        from types import SimpleNamespace
+        from openfooty_agents.coordinator.review import ReviewCheckpoint, encode_review_checkpoint
+        from openfooty_agents.coordinator.scheduler import TaskStatus
+
+        checkpoint = encode_review_checkpoint(ReviewCheckpoint(
+            repository=REPOSITORY, pull_request=pull_request,
+            tested_base_sha="a" * 40, tested_tree_sha="b" * 40,
+            required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+        ))
+        task = SimpleNamespace(
+            task_id="task-blocked", repository=REPOSITORY,
+            status=TaskStatus.BLOCKED,
+            checkpoint=checkpoint, last_error=last_error,
+        )
+        store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=(task,))))
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"),
+            patch(
+                "openfooty_agents.coordinator.production_cycle._register_external_review_candidates",
+                return_value=[{
+                    "repository": REPOSITORY, "pull_request": pull_request,
+                    "status": "already_registered",
+                }],
+            ),
+        ):
+            return _run_guarded_merge_reconciliation(
+                store, ledger_token="central-ledger-token", target_token="target-token",
+                auditor_token="independent-auditor-token",
+                policy_path=Path("config/merge_policy.json"),
+                publisher_api=make_verified_publisher_api(),
+            )
+
+    def test_a_block_that_clears_itself_does_not_fail_the_run(self):
+        decisions = self._run(
+            "PR commit parent does not match the tested review checkpoint: "
+            "head does not descend from the recorded base",
+        )
+        self.assertNotIn(
+            "review_queue_invariant_violation",
+            [item.get("reason") for item in decisions],
+        )
+        scan = next(item for item in decisions if item.get("status") == "review_queue_scan")
+        self.assertEqual(scan["eligible_open_pr_count"], 1)
+        self.assertEqual(scan["ledger_candidate_count"], 0)
+
+    def test_a_block_that_needs_the_repair_lane_still_fails_the_run(self):
+        decisions = self._run("Acceptance criteria not met: no rollout note")
+        self.assertIn(
+            "review_queue_invariant_violation",
+            [item.get("reason") for item in decisions],
+        )
+
+    def test_an_open_pull_request_without_any_record_still_fails_the_run(self):
+        from types import SimpleNamespace
+
+        store = SimpleNamespace(load=lambda: SimpleNamespace(snapshot=SimpleNamespace(tasks=())))
+        with (
+            patch("openfooty_agents.coordinator.production_cycle.GitHubAPI"),
+            patch(
+                "openfooty_agents.coordinator.production_cycle._register_external_review_candidates",
+                return_value=[{
+                    "repository": REPOSITORY, "pull_request": 78,
+                    "status": "registered_for_independent_review",
+                }],
+            ),
+        ):
+            decisions = _run_guarded_merge_reconciliation(
+                store, ledger_token="central-ledger-token", target_token="target-token",
+                auditor_token="independent-auditor-token",
+                policy_path=Path("config/merge_policy.json"),
+                publisher_api=make_verified_publisher_api(),
+            )
+        self.assertIn(
+            "review_queue_invariant_violation",
+            [item.get("reason") for item in decisions],
+        )
+
+
 class ProducedTaskCriteriaTests(unittest.TestCase):
     """The auditor judges a change against the task that asked for it."""
 

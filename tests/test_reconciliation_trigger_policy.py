@@ -44,6 +44,20 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
         self.assertIn('cron: "7,22,37,52 * * * *"', workflow)
         self.assertIn("cancel-in-progress: false", workflow)
 
+    def test_the_gate_wakes_the_review_dispatch_for_a_new_registration(self):
+        # Registering a pull request for review is useless when nothing reviews
+        # it, and the schedule is throttled, so the gate dispatches the review.
+        workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
+        self.assertIn("actions: write", workflow)
+        self.assertIn(
+            "gh workflow run independent-review-dispatch.yml --repo \"$GITHUB_REPOSITORY\"",
+            workflow,
+        )
+        self.assertIn("registered_for_independent_review", workflow)
+        # A pipeline reports the exit status of its last command, so a failing
+        # gate would pass the step when its JSON is piped into tee.
+        self.assertIn("set -o pipefail", workflow)
+
     def test_reconciliation_keeps_identity_and_review_gate_steps(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
         self.assertNotIn("Verify primary publisher or rate-limit-only secondary failover", workflow)
