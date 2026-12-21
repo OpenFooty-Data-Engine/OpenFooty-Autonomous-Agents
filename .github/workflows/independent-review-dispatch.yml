@@ -16,10 +16,13 @@ on:
 permissions:
   contents: write
 
-# Share the reconciliation lock: review dispatch and merge reconciliation must
-# not race while reading/updating the central review ledger.
+# A review dispatch and a merge reconciliation used to share one group.
+# GitHub keeps only one pending run per group, so each workflow evicted the
+# other's queued run: reviews were cancelled mid-queue and dispatched merges
+# were dropped. They touch different state and the gate re-fetches its own
+# evidence, so they serialize with their own kind and not with each other.
 concurrency:
-  group: openfooty-automatic-merge-reconciliation
+  group: openfooty-independent-review-dispatch
   cancel-in-progress: false
 
 jobs:
