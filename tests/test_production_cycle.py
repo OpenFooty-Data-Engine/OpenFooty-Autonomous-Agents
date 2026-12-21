@@ -1950,10 +1950,11 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertEqual(checkpoint.tested_tree_sha, tree)
 
     def test_review_only_intake_defers_blocked_history_beyond_one_pass(self):
+        from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
         from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
         from openfooty_agents.coordinator.review import (
-            ReviewCheckpoint, encode_review_checkpoint,
+            ReviewCheckpoint, decode_review_checkpoint, encode_review_checkpoint,
         )
         from openfooty_agents.coordinator.production_cycle import (
             MAX_MERGED_INTAKE_PULL_REQUESTS,
@@ -1961,7 +1962,22 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
         repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
         owner, name = repository.split("/", 1)
+        tested_base, live_base, tree = "b" * 40, "e" * 40, "c" * 40
         numbers = list(range(300, 300 + MAX_MERGED_INTAKE_PULL_REQUESTS + 2))
+        heads = {number: f"{number % 10}" * 40 for number in numbers}
+
+        class Store:
+            def __init__(self, snapshot):
+                self.snapshot = snapshot
+                self.saves = 0
+
+            def load(self):
+                return SimpleNamespace(snapshot=self.snapshot, blob_sha="ledger-blob")
+
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                self.saves += 1
+                return SimpleNamespace(snapshot=snapshot, blob_sha="new-ledger-blob")
 
         class API:
             def __init__(self):
@@ -1969,21 +1985,48 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
 
             def pages(self, path):
                 if path.endswith("/pulls?state=all&per_page=100"):
-                    return [
-                        {"number": number, "state": "closed", "merged_at": "2026-12-01T00:00:00Z"}
-                        for number in numbers
-                    ]
-                raise AssertionError(f"Unexpected pages path: {path}")
+                    return [{"number": number} for number in numbers]
+                for number in numbers:
+                    if path.endswith(f"/pulls/{number}/commits?per_page=100"):
+                        return [
+                            {"sha": "a" * 40, "parents": [{"sha": tested_base}]},
+                            {"sha": heads[number], "parents": [{"sha": "a" * 40}]},
+                        ]
+                    if path.endswith(f"/pulls/{number}/files?per_page=100"):
+                        return [{"filename": ".github/workflows/example.yml"}]
+                return []
 
             def get(self, path):
-                self.pull_reads.append(path)
-                raise RuntimeError("stop after the read is counted")
+                for number in numbers:
+                    if path.endswith(f"/pulls/{number}"):
+                        self.pull_reads.append(number)
+                        return {
+                            "state": "closed", "draft": False, "merged": True,
+                            "mergeable": None,
+                            "base": {"ref": "main", "sha": live_base},
+                            "head": {"sha": heads[number], "repo": {"full_name": repository}},
+                        }
+                for head in heads.values():
+                    if path.endswith(f"/commits/{head}"):
+                        return {"commit": {"tree": {"sha": tree}}}
+                if "/actions/runs?" in path:
+                    return {"workflow_runs": [{
+                        "head_sha": path.split("head_sha=")[1].split("&")[0],
+                        "event": "pull_request", "pull_requests": [],
+                    }]}
+                if path.endswith("/check-runs?per_page=100"):
+                    head = path.split("/commits/")[1].split("/")[0]
+                    return {"total_count": 1, "check_runs": [{
+                        "name": "unit-tests", "head_sha": head,
+                        "status": "completed", "conclusion": "success",
+                    }]}
+                raise AssertionError(f"Unexpected API path: {path}")
 
             def request(self, *args, **kwargs):
                 raise AssertionError("Review-only intake must never write")
 
-        blocked = tuple(
-            Task(
+        def blocked(number):
+            return Task(
                 task_id=f"external-pr-review-control-plane-{number}",
                 repository=repository, title=f"Blocked review record for PR #{number}",
                 priority=1,
@@ -1997,32 +2040,43 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
                 last_error="Review-only repositories cannot enter repair dispatch",
                 checkpoint=encode_review_checkpoint(ReviewCheckpoint(
                     repository=repository, pull_request=number,
-                    tested_base_sha="b" * 40, tested_tree_sha="c" * 40,
+                    tested_base_sha=tested_base, tested_tree_sha=tree,
                     required_checks=("unit-tests",), auditor_logins=("CyGhJa002",),
                 )),
             )
-            for number in numbers
-        )
-        class Store:
-            def __init__(self):
-                self.snapshot = LedgerSnapshot(blocked)
 
-            def load(self):
-                return type("Version", (), {"snapshot": self.snapshot, "blob_sha": "v1"})()
-
-            def save(self, snapshot, expected_blob_sha):
-                self.snapshot = snapshot
-                return self.load()
-
-        store = Store()
+        store = Store(LedgerSnapshot(tuple(blocked(number) for number in numbers)))
         api = API()
-        results = _register_external_review_candidates(
+
+        first = _register_external_review_candidates(
             store, api, Path("config/merge_policy.json"),
             include_merged=True, allow_branch_update=False,
         )
-        self.assertEqual(len(api.pull_reads), MAX_MERGED_INTAKE_PULL_REQUESTS)
-        self.assertTrue(all(path.startswith(f"/repos/{owner}/{name}/pulls/") for path in api.pull_reads))
-        self.assertIn("intake_budget_deferred", [item["status"] for item in results])
+        self.assertEqual(
+            api.pull_reads, numbers[:MAX_MERGED_INTAKE_PULL_REQUESTS],
+            "one pass must read a bounded slice of the blocked history",
+        )
+        self.assertEqual(
+            [item["status"] for item in first].count("registered_for_independent_review"),
+            MAX_MERGED_INTAKE_PULL_REQUESTS,
+        )
+        deferred = [item for item in first if item["status"] == "intake_budget_deferred"]
+        self.assertEqual(deferred[0]["remaining_pull_requests"], 2)
+        awaiting = {
+            decode_review_checkpoint(item.checkpoint).pull_request
+            for item in store.snapshot.tasks
+            if item.status is TaskStatus.AWAITING_REVIEW
+        }
+        self.assertEqual(awaiting, set(numbers[:MAX_MERGED_INTAKE_PULL_REQUESTS]))
+
+        _register_external_review_candidates(
+            store, api, Path("config/merge_policy.json"),
+            include_merged=True, allow_branch_update=False,
+        )
+        self.assertEqual(
+            api.pull_reads, numbers,
+            "the next pass must continue with the records the first pass deferred",
+        )
 
     def test_review_only_intake_skips_merged_prs_without_blocked_history(self):
         from types import SimpleNamespace

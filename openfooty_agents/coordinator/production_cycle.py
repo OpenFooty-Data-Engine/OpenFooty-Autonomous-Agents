@@ -520,22 +520,33 @@ def _register_external_review_candidates(
         return []
     results: list[dict[str, Any]] = []
     blocked_review_prs: dict[str, set[int]] = {}
+    active_review_prs: dict[str, set[int]] = {}
     if include_merged:
         # Merged-PR intake exists only to repair already-recorded blocked review
         # history. Read the ledger once so the per-PR GitHub inventory does not
         # spend the whole request budget on PRs with nothing to reconcile. A
         # failed record is terminal for a merged pull request: nothing can be
-        # reviewed again, so it is not an intake candidate.
+        # reviewed again, so it is not an intake candidate. A pull request that
+        # already carries an awaiting-review record is not a candidate either,
+        # which is what lets successive passes advance through the blocked
+        # history instead of re-reading the same first slice.
         for prior in store.load().snapshot.tasks:
-            if prior.status is not TaskStatus.BLOCKED or not prior.checkpoint:
+            if not prior.checkpoint:
                 continue
             try:
                 prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
             except ValueError:
                 continue
-            blocked_review_prs.setdefault(prior_checkpoint.repository, set()).add(
-                prior_checkpoint.pull_request
-            )
+            if prior.status is TaskStatus.AWAITING_REVIEW:
+                active_review_prs.setdefault(prior_checkpoint.repository, set()).add(
+                    prior_checkpoint.pull_request
+                )
+            elif prior.status is TaskStatus.BLOCKED:
+                blocked_review_prs.setdefault(prior_checkpoint.repository, set()).add(
+                    prior_checkpoint.pull_request
+                )
+        for prior_repository, numbers in blocked_review_prs.items():
+            numbers -= active_review_prs.get(prior_repository, set())
     for repository in repositories:
         try:
             policy = load_merge_policy(str(policy_path), repository)
