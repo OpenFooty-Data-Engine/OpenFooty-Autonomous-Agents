@@ -19,11 +19,6 @@ on:
       - "Network-Restricted Offline Runtime Acceptance"
       - "Independent PR review dispatch"
     types: [completed]
-  # The high-risk check inventory includes an external review app, so its
-  # completion is the last thing a merge waits for. Checks are not workflow
-  # runs, and workflow_run cannot see them.
-  check_suite:
-    types: [completed]
 
 permissions:
   contents: write
@@ -48,11 +43,6 @@ jobs:
           github.event.workflow_run.event == 'pull_request' ||
           github.event.workflow_run.head_branch == 'main'
         )
-      ) ||
-      (
-        github.event_name == 'check_suite' &&
-        github.event.check_suite.app.slug == 'kilo-code-bot' &&
-        github.event.check_suite.conclusion == 'success'
       )
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -133,7 +123,21 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python -m openfooty_agents.coordinator.production_cycle --reconcile-merges-only | tee "$RUNNER_TEMP/reconcile.json"
+          # The high-risk check inventory includes an external review app, and
+          # a check is not a workflow run, so no event wakes this gate when the
+          # last check finishes; a check_suite trigger startup-fails on this
+          # workflow. Wait for the inventory inside the run instead of leaving
+          # the merge to a wake-up that does not exist.
+          for attempt in $(seq 1 6); do
+            python -m openfooty_agents.coordinator.production_cycle --reconcile-merges-only | tee "$RUNNER_TEMP/reconcile.json"
+            if ! grep -q 'High-risk check is not complete on exact head' "$RUNNER_TEMP/reconcile.json"; then
+              break
+            fi
+            if [ "$attempt" = 6 ]; then
+              break
+            fi
+            sleep 60
+          done
       # A newly registered pull request needs a review before it can merge, and
       # the review dispatch has no reliable event of its own: the schedule is
       # throttled and this repository suppresses pull_request events raised by

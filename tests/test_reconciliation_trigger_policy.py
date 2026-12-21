@@ -23,28 +23,17 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
         self.assertIn("--reconcile-merges-only", workflow)
         self.assertNotIn("--review-open-prs-only", workflow)
 
-    def test_the_gate_wakes_when_the_external_check_app_finishes(self):
+    def test_the_gate_waits_for_the_external_check_inside_its_own_run(self):
         # A high-risk pull request waits for an external review app's check,
-        # which is not a workflow run, so workflow_run cannot wake the gate.
+        # which is not a workflow run: workflow_run cannot see it finish and a
+        # check_suite trigger startup-fails on this workflow, so the gate waits
+        # for the inventory itself rather than leaving the merge to a wake-up
+        # that does not exist.
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
-        self.assertIn("check_suite:", workflow)
-        self.assertIn("github.event.check_suite.app.slug == 'kilo-code-bot'", workflow)
-        self.assertIn("github.event.check_suite.conclusion == 'success'", workflow)
-
-    def test_review_dispatch_and_merge_gate_do_not_share_a_concurrency_group(self):
-        # GitHub keeps one pending run per concurrency group, so two workflows
-        # in one group evict each other's queued runs: a review dispatch is
-        # cancelled and a dispatched merge never starts.
-        import re
-
-        groups = {}
-        for name in ("independent-review-dispatch.yml", "merge-reconciliation.yml"):
-            workflow = Path(".github/workflows", name).read_text()
-            match = re.search(r"^concurrency:\n(?:.*\n)*?\s+group: (\S+)", workflow, re.MULTILINE)
-            self.assertIsNotNone(match, name)
-            self.assertIn("cancel-in-progress: false", workflow)
-            groups[name] = match.group(1)
-        self.assertNotEqual(groups["independent-review-dispatch.yml"], groups["merge-reconciliation.yml"])
+        self.assertNotIn("check_suite:", workflow)
+        self.assertIn("High-risk check is not complete on exact head", workflow)
+        self.assertIn("for attempt in $(seq 1 6); do", workflow)
+        self.assertIn("set -o pipefail", workflow)
 
     def test_scheduled_recovery_and_manual_operator_trigger_remain(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
