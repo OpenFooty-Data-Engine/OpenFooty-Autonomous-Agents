@@ -58,6 +58,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      # Registering a pull request for review is useless if nothing reviews it,
+      # and the schedule is throttled, so the gate wakes the review dispatch.
+      actions: write
     steps:
       - name: Check out trusted control-plane code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -127,4 +130,20 @@ jobs:
           # review that lands both passes on one provider is refused unless the
           # owner has accepted that gap.
           OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED: ${{ vars.OPENFOOTY_HIGH_RISK_DEGRADED_INDEPENDENCE_APPROVED }}
-        run: python -m openfooty_agents.coordinator.production_cycle --reconcile-merges-only
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m openfooty_agents.coordinator.production_cycle --reconcile-merges-only | tee "$RUNNER_TEMP/reconcile.json"
+      # A newly registered pull request needs a review before it can merge, and
+      # the review dispatch has no reliable event of its own: the schedule is
+      # throttled and this repository suppresses pull_request events raised by
+      # its own token. Waking it here closes the loop for the pull request that
+      # was just registered, and the review run wakes this gate again on
+      # completion, so the pair converges instead of waiting for a cron slot.
+      - name: Wake the review dispatch for a newly registered pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if grep -q '"status": "registered_for_independent_review"' "$RUNNER_TEMP/reconcile.json"; then
+            gh workflow run independent-review-dispatch.yml --repo "$GITHUB_REPOSITORY"
+          fi
