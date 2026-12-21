@@ -898,12 +898,12 @@ def reconcile_review_once(
                     completed.append(ancestor_id)
 
 
-        # A blocked review record whose pull request later merged at a trusted
-        # head has reached its outcome. Blocking only meant this lane could not
-        # act (a changes-requested review of a repository with no repair access
-        # profile, for example), so it must not stay blocked forever after the
-        # change landed. The merged head still has to carry the exact-head
-        # approval and required checks the gate would demand.
+        # A blocked review record whose pull request reached a terminal state has
+        # reached its outcome. Blocking only meant this lane could not act (a
+        # changes-requested review of a repository with no repair access
+        # profile, for example), so it must not stay blocked forever once the
+        # pull request closed or merged. Settlement still demands the exact-head
+        # approval and required checks the merge gate would demand.
         for task in snapshot.tasks:
             if task.status is not TaskStatus.BLOCKED or task.role != REVIEW_ROLE:
                 continue
@@ -926,17 +926,34 @@ def reconcile_review_once(
                 )
             except Exception:
                 continue
-            if not (
-                getattr(evidence, "pr_state", "") == "closed"
-                and getattr(evidence, "merged", False) is True
-            ):
+            if getattr(evidence, "pr_state", "") != "closed":
                 continue
-            if not _merged_head_is_trusted(evidence, checkpoint):
+            merged = getattr(evidence, "merged", False) is True
+            if merged and _merged_head_is_trusted(evidence, checkpoint):
+                settled = _settle_merged_checkpoint(task, checkpoint, evidence)
+            elif is_misrouted_review_only_repair_block(task):
+                # The block recorded a repair this repository can never receive,
+                # which is a control-plane routing error rather than a verdict on
+                # the pull request. Once the pull request is terminal no later
+                # pass can use the record, so it settles with what GitHub says.
+                settled = replace(
+                    task, status=TaskStatus.FAILED, owner=None,
+                    last_error=(
+                        "Merged pull request lacks valid exact-head completion "
+                        "evidence; operator reconciliation required"
+                        if merged else
+                        "Published pull request was closed without merge "
+                        f"(PR #{checkpoint.pull_request})"
+                    ),
+                )
+            else:
                 continue
-            tasks[task.task_id] = _settle_merged_checkpoint(task, checkpoint, evidence)
+            tasks[task.task_id] = settled
             if task.task_id in blocked:
                 blocked.remove(task.task_id)
-            completed.append(task.task_id)
+            outcome = completed if settled.status is TaskStatus.COMPLETED else failed
+            if task.task_id not in outcome:
+                outcome.append(task.task_id)
             changed = True
 
         if not changed:
