@@ -32,7 +32,8 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
         self.assertNotIn("check_suite:", workflow)
         self.assertIn("High-risk check is not complete on exact head", workflow)
-        self.assertIn("for attempt in $(seq 1 6); do", workflow)
+        self.assertIn("for attempt in $(seq 1 20); do", workflow)
+        self.assertIn("sleep 30", workflow)
         self.assertIn("set -o pipefail", workflow)
 
     def test_scheduled_recovery_and_manual_operator_trigger_remain(self):
