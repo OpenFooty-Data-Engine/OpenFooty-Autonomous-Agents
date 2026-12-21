@@ -2,12 +2,13 @@ name: Automatic PR review and guarded merge reconciliation
 
 on:
   workflow_dispatch:
-  # No pull_request_review trigger. GitHub creates a zero-job startup_failure
-  # run for every review submitted on this repository, so the trigger only ever
-  # produced red runs and never a reconciliation. A review does not change the
-  # head, so the offline-check workflow_run below cannot wake on it either; the
-  # scheduled full inventory is the reliable dispatcher, and it discovers every
-  # open pull request rather than only the one that caused an event.
+  # Re-run the guarded gate immediately after an independent/human review.
+  pull_request_review:
+    types: [submitted]
+  # GitHub repeatedly creates zero-job startup_failure runs for this workflow
+  # on pull_request events in this repository. The scheduled full inventory is
+  # therefore the reliable dispatcher; it discovers every open PR, not only
+  # the PR that caused a workflow event.
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_run:
