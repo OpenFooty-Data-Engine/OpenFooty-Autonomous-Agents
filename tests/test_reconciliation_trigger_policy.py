@@ -9,7 +9,10 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
         self.assertIn("pull_request_review:", workflow)
         self.assertIn("types: [submitted]", workflow)
         self.assertIn("scheduled full inventory is", workflow)
-        self.assertIn('workflows: ["Network-Restricted Offline Runtime Acceptance"]', workflow)
+        self.assertIn('      - "Network-Restricted Offline Runtime Acceptance"', workflow)
+        # Approval to merge must not wait for a throttled cron slot.
+        self.assertIn('      - "Independent PR review dispatch"', workflow)
+        self.assertIn("github.event.workflow_run.name == 'Independent PR review dispatch'", workflow)
         self.assertIn("ref: main", workflow)
         self.assertIn("persist-credentials: false", workflow)
         self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)

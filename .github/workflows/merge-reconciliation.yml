@@ -11,8 +11,13 @@ on:
   # the PR that caused a workflow event.
   schedule:
     - cron: "7,22,37,52 * * * *"
+  # The review dispatch is the event that makes a merge possible, and cron is
+  # throttled to a handful of runs a day, so waking on the review run is what
+  # turns an approval into a merge within seconds instead of at the next slot.
   workflow_run:
-    workflows: ["Network-Restricted Offline Runtime Acceptance"]
+    workflows:
+      - "Network-Restricted Offline Runtime Acceptance"
+      - "Independent PR review dispatch"
     types: [completed]
 
 permissions:
@@ -31,6 +36,7 @@ jobs:
       (
         github.event.workflow_run.conclusion == 'success' &&
         (
+          github.event.workflow_run.name == 'Independent PR review dispatch' ||
           github.event.workflow_run.event == 'pull_request' ||
           github.event.workflow_run.head_branch == 'main'
         )
