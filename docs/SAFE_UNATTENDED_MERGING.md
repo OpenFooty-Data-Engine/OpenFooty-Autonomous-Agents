@@ -14,7 +14,7 @@ Both the example policy and the active `config/merge_policy.json` start with `en
 ## Six safeguards
 
 1. **Independent exact-head approval:** approval must come from a trusted auditor allowlist, not the PR author or task executor, and must reference the current PR head SHA. The latest review by each reviewer is authoritative.
-2. **Exact-head CI:** every configured required check must be present, completed, successful, and tied to the current head SHA. The collector also verifies that a pull-request workflow run for that exact head records the PR's current base SHA.
+2. **Exact-head CI:** every configured required check must be present, completed, successful, and tied to the current head SHA. The collector also verifies that a pull-request workflow run for that exact head records the PR's current base SHA. A high-risk pull request additionally needs every check on the head to be complete. The one exception is a non-required check that never left the queue: after `max_queued_check_wait_minutes` (default 45) it stops counting as missing evidence and appears in the audit as a queued-check timeout. A required check, and any check that reports a conclusion, is never tolerated.
 3. **Review hygiene:** unresolved GraphQL review threads and any latest `CHANGES_REQUESTED` decision block eligibility. A new commit changes the head SHA and invalidates previous evidence.
 4. **Owner sign-off:** workflow, configuration, migration, secret/credential, and explicitly classified paths require a separate owner approval on the exact head.
 5. **Dry-run and opt-in:** policy must explicitly set `enabled=true` and `dry_run=false`, and the workflow must be dispatched with `execute=true`. Either missing condition blocks execution. No production dispatch gate is changed.

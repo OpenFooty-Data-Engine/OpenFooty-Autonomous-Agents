@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -251,7 +252,15 @@ def load_policy(path: str, repository: str) -> MergePolicy:
         owner_logins=tuple(raw.get("owner_logins", [])),
         high_risk_paths=tuple(raw.get("high_risk_paths", [])),
         high_risk_prefixes=tuple(raw.get("high_risk_prefixes", [])),
-        merge_method=raw.get("merge_method", "squash"))
+        merge_method=raw.get("merge_method", "squash"),
+        max_queued_check_wait_minutes=_queued_check_wait_minutes(raw))
+
+def _queued_check_wait_minutes(raw: dict) -> int:
+    value = raw.get("max_queued_check_wait_minutes", 45)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError("max_queued_check_wait_minutes must be a non-negative integer")
+    return value
+
 
 def _review_threads(reader, query: str, variables: dict) -> list[MergeThread]:
     """Read every review-thread page, refusing a repeated or endless cursor."""
@@ -321,8 +330,9 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
     latest_checks = latest_gating_checks(reader, prefix, raw_checks)
     checks = tuple(MergeCheck(item.get("name", ""), item.get("head_sha", ""),
                               item.get("status", ""), item.get("conclusion") or "",
-                              item.get("completed_at") or "")
+                              item.get("completed_at") or "", item.get("started_at") or "")
                    for item in latest_checks.values())
+    queued_check_timeouts = _queued_check_timeouts(checks, policy)
     check_inventory_complete = (
         isinstance(raw_checks, list)
         and isinstance(check_data.get("total_count"), int)
@@ -374,7 +384,39 @@ def collect_evidence(api: GitHubAPI, repository: str, number: int, policy: Merge
         changed_paths=tuple(item["filename"] for item in files),
         checks=checks, reviews=reviews, threads=tuple(threads),
         check_inventory_complete=check_inventory_complete,
-        live_base_sha=live_base_sha)
+        live_base_sha=live_base_sha, queued_check_timeouts=queued_check_timeouts)
+
+def _queued_check_timeouts(checks: tuple[MergeCheck, ...], policy: MergePolicy) -> tuple[str, ...]:
+    """Name queued, non-required checks that never started within the policy wait.
+
+    A required check is never tolerated, and neither is one that reports a
+    conclusion: the gate drops missing evidence, not bad evidence.
+    """
+    limit = policy.max_queued_check_wait_minutes
+    if not isinstance(limit, int) or limit <= 0:
+        return ()
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=limit)
+    required = set(policy.required_checks)
+    stalled = []
+    for check in checks:
+        if check.status != "queued" or check.conclusion or check.completed_at:
+            continue
+        if not check.name or check.name in required:
+            continue
+        started = _parse_timestamp(check.started_at)
+        if started is not None and started <= cutoff:
+            stalled.append(check.name)
+    return tuple(sorted(stalled))
+
+
+def _parse_timestamp(value: str):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
 
 def persist_audit(api: GitHubAPI, repository: str, number: int, audit_json: str) -> None:
     audit = json.loads(audit_json)

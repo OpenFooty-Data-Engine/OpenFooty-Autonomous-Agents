@@ -4,17 +4,53 @@ import json
 import tempfile
 from pathlib import Path
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from openfooty_agents.coordinator.github_merge_runtime import (
     GitHubAPI, PublisherGitHubAPI, execute_gate, load_policy, request_auditor_review, _safe_merge_failure,
-    _review_threads,
+    _review_threads, _queued_check_timeouts,
 )
 from openfooty_agents.coordinator.merge_gate import (
     MergeCheck, MergeEvidence, MergePolicy, MergeReview, MergeThread,
 )
 
 HEAD, BASE, TREE = "d" * 40, "b" * 40, "c" * 40
+
+
+def _stamp(minutes_ago: int) -> str:
+    return (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat().replace("+00:00", "Z")
+
+
+def _check(name, status, *, conclusion="", completed="", started=""):
+    return MergeCheck(name, HEAD, status, conclusion, completed, started)
+
+
+class QueuedCheckTimeoutTests(unittest.TestCase):
+    """A check that never leaves the queue must not hold a pull request forever."""
+
+    def test_a_long_queued_optional_check_is_named(self):
+        policy = make_policy(max_queued_check_wait_minutes=45)
+        checks = (
+            _check("unit-tests", "completed", conclusion="success", completed=_stamp(30)),
+            _check("third-party-review", "queued", started=_stamp(90)),
+        )
+        self.assertEqual(_queued_check_timeouts(checks, policy), ("third-party-review",))
+
+    def test_recent_running_required_and_failed_checks_are_never_tolerated(self):
+        policy = make_policy(max_queued_check_wait_minutes=45)
+        checks = (
+            _check("unit-tests", "queued", started=_stamp(120)),
+            _check("third-party-review", "queued", started=_stamp(10)),
+            _check("running-review", "in_progress", started=_stamp(120)),
+            _check("reported-review", "queued", conclusion="failure", started=_stamp(120)),
+        )
+        self.assertEqual(_queued_check_timeouts(checks, policy), ())
+
+    def test_the_wait_can_be_disabled(self):
+        policy = make_policy(max_queued_check_wait_minutes=0)
+        checks=(_check("third-party-review", "queued", started=_stamp(600)),)
+        self.assertEqual(_queued_check_timeouts(checks, policy), ())
 
 
 def make_policy(**changes):

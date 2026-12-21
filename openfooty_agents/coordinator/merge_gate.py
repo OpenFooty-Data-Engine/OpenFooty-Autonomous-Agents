@@ -26,6 +26,10 @@ class MergePolicy:
     high_risk_paths: tuple[str, ...] = ()
     high_risk_prefixes: tuple[str, ...] = ()
     merge_method: str = "squash"
+    # A third-party check that never leaves the queue says nothing about the
+    # pull request. After this wait a queued, non-required check stops counting
+    # as missing evidence; a check that reports a failure still blocks.
+    max_queued_check_wait_minutes: int = 45
 
 @dataclass(frozen=True)
 class MergeCheck:
@@ -34,6 +38,7 @@ class MergeCheck:
     status: str
     conclusion: str
     completed_at: str = ""
+    started_at: str = ""
 
 @dataclass(frozen=True)
 class MergeReview:
@@ -77,6 +82,7 @@ class MergeEvidence:
     threads: tuple[MergeThread, ...]
     check_inventory_complete: bool = True
     live_base_sha: str = ""
+    queued_check_timeouts: tuple[str, ...] = ()
 
 @dataclass(frozen=True)
 class MergeDecision:
@@ -100,6 +106,7 @@ class MergeDecision:
     check_evidence: tuple[str, ...] = ()
     review_evidence: tuple[str, ...] = ()
     unresolved_thread_ids: tuple[str, ...] = ()
+    queued_check_timeouts: tuple[str, ...] = ()
 
 def _valid_sha(value: str) -> bool:
     return isinstance(value, str) and _SHA.fullmatch(value) is not None
@@ -224,7 +231,12 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
             errors.append("High-risk PR check inventory is incomplete")
         if not evidence.checks:
             errors.append("High-risk PR has no complete check evidence")
+        tolerated = set(evidence.queued_check_timeouts)
         for check in evidence.checks:
+            # Tolerated checks are only ever ones that never started, so a check
+            # that reports a conclusion is still judged on that conclusion.
+            if check.name in tolerated and check.status == "queued" and not check.conclusion:
+                continue
             if (check.head_sha != evidence.head_sha or check.status != "completed"
                 or check.conclusion not in {"success", "skipped"}):
                 errors.append(f"High-risk check is not complete on exact head: {check.name or 'unnamed check'}")
@@ -259,6 +271,7 @@ def evaluate_merge(evidence: MergeEvidence, policy: MergePolicy) -> MergeDecisio
         evidence_fingerprint=fingerprint, tested_base_sha=evidence.tested_base_sha,
         live_base_sha=evidence.live_base_sha, tested_tree_sha=evidence.tested_tree_sha, check_evidence=check_evidence,
         review_evidence=review_evidence, unresolved_thread_ids=unresolved_thread_ids,
+        queued_check_timeouts=tuple(evidence.queued_check_timeouts),
     )
 
 def serialize_merge_audit(decision: MergeDecision, decided_at: str | None = None) -> str:
