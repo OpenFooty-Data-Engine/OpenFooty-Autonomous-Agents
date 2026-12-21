@@ -28,10 +28,10 @@ _PROFILES = {
     ACTIONS_PROFILE.repository: ACTIONS_PROFILE,
 }
 _MAX_REPAIR_TASKS_PER_ORIGINAL = 3
-# A terminal-state settlement costs one evidence read (five GitHub calls), so a
-# pass settles a bounded slice. Settled records leave the blocked set, which
-# makes the next pass take the next slice instead of repeating this one.
-MAX_TERMINAL_SETTLEMENTS_PER_PASS = 5
+# Examining one blocked review record costs a five-call evidence read whether or
+# not it settles, so a pass examines a bounded slice. Settled records leave the
+# blocked set, which makes the next pass take the next slice.
+MAX_BLOCKED_REVIEWS_EXAMINED_PER_PASS = 5
 REVIEW_ROLE = "evidence_review"
 # A review-only repository has no execution lane, so an auditor changes-request
 # is never a repair dispatch. The record stays queued instead; the same reason
@@ -902,7 +902,7 @@ def reconcile_review_once(
                     completed.append(ancestor_id)
 
 
-        settled_count = 0
+        examined_count = 0
         # A blocked review record whose pull request reached a terminal state has
         # reached its outcome. Blocking only meant this lane could not act (a
         # changes-requested review of a repository with no repair access
@@ -910,7 +910,7 @@ def reconcile_review_once(
         # pull request closed or merged. Settlement still demands the exact-head
         # approval and required checks the merge gate would demand.
         for task in snapshot.tasks:
-            if settled_count >= MAX_TERMINAL_SETTLEMENTS_PER_PASS:
+            if examined_count >= MAX_BLOCKED_REVIEWS_EXAMINED_PER_PASS:
                 break
             if task.status is not TaskStatus.BLOCKED or task.role != REVIEW_ROLE:
                 continue
@@ -920,6 +920,7 @@ def reconcile_review_once(
                 checkpoint = decode_review_checkpoint(task.checkpoint)
             except ValueError:
                 continue
+            examined_count += 1
             try:
                 evidence = evidence_reader.read(
                     repository=checkpoint.repository,
@@ -962,7 +963,6 @@ def reconcile_review_once(
             if task.task_id not in outcome:
                 outcome.append(task.task_id)
             changed = True
-            settled_count += 1
 
         if not changed:
             return snapshot, ReviewReconcileResult(
