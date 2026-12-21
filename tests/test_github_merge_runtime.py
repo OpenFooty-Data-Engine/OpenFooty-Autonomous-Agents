@@ -47,6 +47,11 @@ class QueuedCheckTimeoutTests(unittest.TestCase):
         )
         self.assertEqual(_queued_check_timeouts(checks, policy), ())
 
+    def test_a_queued_check_without_a_start_timestamp_is_treated_as_never_started(self):
+        policy = make_policy(max_queued_check_wait_minutes=45)
+        checks=(_check("third-party-review", "queued"),)
+        self.assertEqual(_queued_check_timeouts(checks, policy), ("third-party-review",))
+
     def test_the_wait_can_be_disabled(self):
         policy = make_policy(max_queued_check_wait_minutes=0)
         checks=(_check("third-party-review", "queued", started=_stamp(600)),)

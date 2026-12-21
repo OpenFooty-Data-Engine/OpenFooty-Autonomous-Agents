@@ -390,7 +390,8 @@ def _queued_check_timeouts(checks: tuple[MergeCheck, ...], policy: MergePolicy) 
     """Name queued, non-required checks that never started within the policy wait.
 
     A required check is never tolerated, and neither is one that reports a
-    conclusion: the gate drops missing evidence, not bad evidence.
+    conclusion: the gate drops missing evidence, not bad evidence. A queued
+    check without a start timestamp counts as never started.
     """
     limit = policy.max_queued_check_wait_minutes
     if not isinstance(limit, int) or limit <= 0:
@@ -404,7 +405,9 @@ def _queued_check_timeouts(checks: tuple[MergeCheck, ...], policy: MergePolicy) 
         if not check.name or check.name in required:
             continue
         started = _parse_timestamp(check.started_at)
-        if started is not None and started <= cutoff:
+        # A queued check with no start timestamp has never started, which is the
+        # case this tolerance exists for.
+        if started is None or started <= cutoff:
             stalled.append(check.name)
     return tuple(sorted(stalled))
 
