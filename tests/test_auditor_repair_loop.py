@@ -969,6 +969,61 @@ class ReviewOnlyRepairRoutingTests(unittest.TestCase):
         self.assertEqual(updated.tasks[0].status, TaskStatus.AWAITING_REVIEW)
         self.assertEqual(updated.tasks[0].last_error, "")
 
+    def test_a_misrouted_block_settles_once_its_pull_request_closed(self):
+        blocked = review_only_task(
+            status=TaskStatus.BLOCKED,
+            last_error=REVIEW_ONLY_REPAIR_BLOCK_REASON,
+        )
+        store = MemoryStore(LedgerSnapshot((blocked,), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(
+                    repository=REVIEW_ONLY_REPOSITORY,
+                    pr_state="closed", merged=False,
+                )
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.failed_task_ids, ("external-pr-review-control-plane-42",))
+        self.assertEqual(result.blocked_task_ids, ())
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.FAILED)
+        self.assertIn("closed without merge", store.snapshot.tasks[0].last_error)
+
+    def test_a_misrouted_block_settles_against_the_merged_evidence(self):
+        blocked = review_only_task(
+            status=TaskStatus.BLOCKED,
+            last_error=REVIEW_ONLY_REPAIR_BLOCK_REASON,
+        )
+        store = MemoryStore(LedgerSnapshot((blocked,), ()))
+
+        class Reader:
+            def merge_state(self, **kwargs):
+                return "merged"
+
+            def read(self, **kwargs):
+                return merged(repository=REVIEW_ONLY_REPOSITORY)
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(result.completed_task_ids, ("external-pr-review-control-plane-42",))
+        self.assertEqual(result.blocked_task_ids, ())
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.COMPLETED)
+        self.assertEqual(store.snapshot.tasks[0].last_error, "")
+
+    def test_a_misrouted_block_on_an_open_pull_request_stays_blocked(self):
+        blocked = review_only_task(
+            status=TaskStatus.BLOCKED,
+            last_error=REVIEW_ONLY_REPAIR_BLOCK_REASON,
+        )
+        store = MemoryStore(LedgerSnapshot((blocked,), ()))
+
+        class Reader:
+            def read(self, **kwargs):
+                return rejection(repository=REVIEW_ONLY_REPOSITORY, pr_state="open")
+
+        result = reconcile_review_once(store, Reader())
+        self.assertEqual(store.snapshot.tasks[0].status, TaskStatus.BLOCKED)
+        self.assertEqual(store.saves, 0, "an open pull request must not rewrite the ledger")
+
     def test_other_blocks_are_never_revived_by_intake(self):
         blocked = review_only_task(
             status=TaskStatus.BLOCKED,
