@@ -559,7 +559,9 @@ def _register_external_review_candidates(
                     results.append({
                         "repository": repository,
                         "status": "intake_budget_deferred",
-                        "remaining_pull_requests": len(blocked_review_prs.get(repository, set())) - fetched_merged,
+                        "remaining_pull_requests": max(
+                            0, len(blocked_review_prs.get(repository, set())) - fetched_merged,
+                        ),
                     })
                     break
                 if include_merged and number not in blocked_review_prs.get(repository, set()):

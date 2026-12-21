@@ -910,6 +910,8 @@ def reconcile_review_once(
         # pull request closed or merged. Settlement still demands the exact-head
         # approval and required checks the merge gate would demand.
         for task in snapshot.tasks:
+            if settled_count >= MAX_TERMINAL_SETTLEMENTS_PER_PASS:
+                break
             if task.status is not TaskStatus.BLOCKED or task.role != REVIEW_ROLE:
                 continue
             if selected_repositories is not None and task.repository not in selected_repositories:
@@ -961,8 +963,6 @@ def reconcile_review_once(
                 outcome.append(task.task_id)
             changed = True
             settled_count += 1
-            if settled_count >= MAX_TERMINAL_SETTLEMENTS_PER_PASS:
-                break
 
         if not changed:
             return snapshot, ReviewReconcileResult(
