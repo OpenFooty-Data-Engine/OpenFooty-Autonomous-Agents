@@ -508,6 +508,17 @@ def _reopenable_block(task: Task) -> bool:
     )
 
 
+def is_self_resolving_review_block(task: Task) -> bool:
+    """Whether a block clears itself once the pull request moves.
+
+    A record blocked because the head was replaced, or because a repair was
+    misrouted to a repository that cannot receive one, is not a verdict on the
+    pull request and needs no operator. Every other block is a state the repair
+    lane or a human must act on, so it stays visible.
+    """
+    return _reopenable_block(task) or is_misrouted_review_only_repair_block(task)
+
+
 def is_misrouted_review_only_repair_block(task: Task) -> bool:
     """Whether a block records a repair dispatch this repository can never receive.
 
