@@ -493,6 +493,13 @@ def _order_open_pull_request_reviews(
     return results
 
 
+# Merged-PR intake repairs blocked history, not the whole pull-request archive:
+# one candidate costs a pull-request read, a commit page and a check inventory,
+# and the per-identity request budget cannot carry the full blocked set in one
+# pass.
+MAX_MERGED_INTAKE_PULL_REQUESTS = 5
+
+
 def _register_external_review_candidates(
     store, api: GitHubAPI, policy_path: Path, *,
     include_merged: bool = False, allow_branch_update: bool = True,
@@ -514,12 +521,13 @@ def _register_external_review_candidates(
     results: list[dict[str, Any]] = []
     blocked_review_prs: dict[str, set[int]] = {}
     if include_merged:
-        # Merged-PR intake exists only to repair already-recorded blocked or
-        # failed review history. Read the ledger once so the per-PR GitHub
-        # inventory does not spend the whole request budget on PRs with
-        # nothing to reconcile.
+        # Merged-PR intake exists only to repair already-recorded blocked review
+        # history. Read the ledger once so the per-PR GitHub inventory does not
+        # spend the whole request budget on PRs with nothing to reconcile. A
+        # failed record is terminal for a merged pull request: nothing can be
+        # reviewed again, so it is not an intake candidate.
         for prior in store.load().snapshot.tasks:
-            if prior.status not in (TaskStatus.BLOCKED, TaskStatus.FAILED) or not prior.checkpoint:
+            if prior.status is not TaskStatus.BLOCKED or not prior.checkpoint:
                 continue
             try:
                 prior_checkpoint = decode_review_checkpoint(prior.checkpoint)
@@ -538,10 +546,22 @@ def _register_external_review_candidates(
             # Include non-main and draft PRs in the inventory so they receive an
             # explicit waiting reason instead of disappearing from automation.
             pull_requests = api.pages(f"{prefix}/pulls?state={pull_state}&per_page=100")
+            fetched_merged = 0
             for listed in pull_requests:
                 number = listed.get("number")
                 if isinstance(number, bool) or not isinstance(number, int) or number < 1:
                     continue
+                if include_merged and fetched_merged >= MAX_MERGED_INTAKE_PULL_REQUESTS:
+                    # Each candidate costs a pull-request read, a commit page and
+                    # a check inventory, which is more than the per-identity
+                    # request budget allows for the whole blocked history. The
+                    # rest is examined on later passes.
+                    results.append({
+                        "repository": repository,
+                        "status": "intake_budget_deferred",
+                        "remaining_pull_requests": len(blocked_review_prs.get(repository, set())) - fetched_merged,
+                    })
+                    break
                 if include_merged and number not in blocked_review_prs.get(repository, set()):
                     # Only merged PRs are candidates for this repair-only pass.
                     if listed.get("state") == "closed" and listed.get("merged_at") is not None:
@@ -551,6 +571,8 @@ def _register_external_review_candidates(
                         })
                     continue
                 stage = "pull_request_snapshot"
+                if include_merged:
+                    fetched_merged += 1
                 try:
                     pr = api.get(f"{prefix}/pulls/{number}")
                     is_merged = pr.get("state") == "closed" and pr.get("merged") is True

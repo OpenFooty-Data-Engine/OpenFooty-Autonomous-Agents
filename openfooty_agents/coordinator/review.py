@@ -28,6 +28,10 @@ _PROFILES = {
     ACTIONS_PROFILE.repository: ACTIONS_PROFILE,
 }
 _MAX_REPAIR_TASKS_PER_ORIGINAL = 3
+# A terminal-state settlement costs one evidence read (five GitHub calls), so a
+# pass settles a bounded slice. Settled records leave the blocked set, which
+# makes the next pass take the next slice instead of repeating this one.
+MAX_TERMINAL_SETTLEMENTS_PER_PASS = 5
 REVIEW_ROLE = "evidence_review"
 # A review-only repository has no execution lane, so an auditor changes-request
 # is never a repair dispatch. The record stays queued instead; the same reason
@@ -898,6 +902,7 @@ def reconcile_review_once(
                     completed.append(ancestor_id)
 
 
+        settled_count = 0
         # A blocked review record whose pull request reached a terminal state has
         # reached its outcome. Blocking only meant this lane could not act (a
         # changes-requested review of a repository with no repair access
@@ -955,6 +960,9 @@ def reconcile_review_once(
             if task.task_id not in outcome:
                 outcome.append(task.task_id)
             changed = True
+            settled_count += 1
+            if settled_count >= MAX_TERMINAL_SETTLEMENTS_PER_PASS:
+                break
 
         if not changed:
             return snapshot, ReviewReconcileResult(

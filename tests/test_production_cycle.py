@@ -1949,6 +1949,81 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertNotEqual(checkpoint.tested_base_sha, live_base)
         self.assertEqual(checkpoint.tested_tree_sha, tree)
 
+    def test_review_only_intake_defers_blocked_history_beyond_one_pass(self):
+        from openfooty_agents.coordinator.ledger import LedgerSnapshot
+        from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem
+        from openfooty_agents.coordinator.review import (
+            ReviewCheckpoint, encode_review_checkpoint,
+        )
+        from openfooty_agents.coordinator.production_cycle import (
+            MAX_MERGED_INTAKE_PULL_REQUESTS,
+        )
+
+        repository = "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents"
+        owner, name = repository.split("/", 1)
+        numbers = list(range(300, 300 + MAX_MERGED_INTAKE_PULL_REQUESTS + 2))
+
+        class API:
+            def __init__(self):
+                self.pull_reads = []
+
+            def pages(self, path):
+                if path.endswith("/pulls?state=all&per_page=100"):
+                    return [
+                        {"number": number, "state": "closed", "merged_at": "2026-12-01T00:00:00Z"}
+                        for number in numbers
+                    ]
+                raise AssertionError(f"Unexpected pages path: {path}")
+
+            def get(self, path):
+                self.pull_reads.append(path)
+                raise RuntimeError("stop after the read is counted")
+
+            def request(self, *args, **kwargs):
+                raise AssertionError("Review-only intake must never write")
+
+        blocked = tuple(
+            Task(
+                task_id=f"external-pr-review-control-plane-{number}",
+                repository=repository, title=f"Blocked review record for PR #{number}",
+                priority=1,
+                work_items=(WorkItem(
+                    item_id=f"review-pr-{number}", title=f"Review PR #{number}",
+                    paths=(".github/workflows/example.yml",),
+                    acceptance_criteria=("Review exact evidence",),
+                ),),
+                acceptance_criteria=("Review-only ledger record",),
+                status=TaskStatus.BLOCKED, role="evidence_review", max_attempts=1,
+                last_error="Review-only repositories cannot enter repair dispatch",
+                checkpoint=encode_review_checkpoint(ReviewCheckpoint(
+                    repository=repository, pull_request=number,
+                    tested_base_sha="b" * 40, tested_tree_sha="c" * 40,
+                    required_checks=("unit-tests",), auditor_logins=("CyGhJa002",),
+                )),
+            )
+            for number in numbers
+        )
+        class Store:
+            def __init__(self):
+                self.snapshot = LedgerSnapshot(blocked)
+
+            def load(self):
+                return type("Version", (), {"snapshot": self.snapshot, "blob_sha": "v1"})()
+
+            def save(self, snapshot, expected_blob_sha):
+                self.snapshot = snapshot
+                return self.load()
+
+        store = Store()
+        api = API()
+        results = _register_external_review_candidates(
+            store, api, Path("config/merge_policy.json"),
+            include_merged=True, allow_branch_update=False,
+        )
+        self.assertEqual(len(api.pull_reads), MAX_MERGED_INTAKE_PULL_REQUESTS)
+        self.assertTrue(all(path.startswith(f"/repos/{owner}/{name}/pulls/") for path in api.pull_reads))
+        self.assertIn("intake_budget_deferred", [item["status"] for item in results])
+
     def test_review_only_intake_skips_merged_prs_without_blocked_history(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
