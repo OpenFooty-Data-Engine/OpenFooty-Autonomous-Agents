@@ -23,6 +23,14 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
         self.assertIn("--reconcile-merges-only", workflow)
         self.assertNotIn("--review-open-prs-only", workflow)
 
+    def test_the_gate_wakes_when_the_external_check_app_finishes(self):
+        # A high-risk pull request waits for an external review app's check,
+        # which is not a workflow run, so workflow_run cannot wake the gate.
+        workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
+        self.assertIn("check_suite:", workflow)
+        self.assertIn("github.event.check_suite.app.slug == 'kilo-code-bot'", workflow)
+        self.assertIn("github.event.check_suite.conclusion == 'success'", workflow)
+
     def test_review_dispatch_and_merge_gate_do_not_share_a_concurrency_group(self):
         # GitHub keeps one pending run per concurrency group, so two workflows
         # in one group evict each other's queued runs: a review dispatch is

@@ -19,6 +19,11 @@ on:
       - "Network-Restricted Offline Runtime Acceptance"
       - "Independent PR review dispatch"
     types: [completed]
+  # The high-risk check inventory includes an external review app, so its
+  # completion is the last thing a merge waits for. Checks are not workflow
+  # runs, and workflow_run cannot see them.
+  check_suite:
+    types: [completed]
 
 permissions:
   contents: write
@@ -32,14 +37,22 @@ jobs:
     # The successful offline-check event wakes review immediately; scheduled
     # and manual dispatches recover any missed event without fragile PR hooks.
     if: >-
-      github.event_name != 'workflow_run' ||
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
+      github.event_name == 'pull_request_review' ||
       (
+        github.event_name == 'workflow_run' &&
         github.event.workflow_run.conclusion == 'success' &&
         (
           github.event.workflow_run.name == 'Independent PR review dispatch' ||
           github.event.workflow_run.event == 'pull_request' ||
           github.event.workflow_run.head_branch == 'main'
         )
+      ) ||
+      (
+        github.event_name == 'check_suite' &&
+        github.event.check_suite.app.slug == 'kilo-code-bot' &&
+        github.event.check_suite.conclusion == 'success'
       )
     runs-on: ubuntu-latest
     timeout-minutes: 15
