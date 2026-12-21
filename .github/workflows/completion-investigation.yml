@@ -54,11 +54,24 @@ jobs:
         run: |
           set -euo pipefail
           engine_repo="OpenFooty-Data-Engine/OpenFooty-Data-Engine"
-          run_id="$(gh run list --repo "$engine_repo" --workflow collect-football-data.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          engine_sha="$(git -C engine rev-parse HEAD)"
+          # The consumer validates CSV headers by exact equality, so prefer the
+          # newest snapshot whose producer commit matches the engine we run.
+          # Falling back to an older producer is allowed only so the schema
+          # check below can explain the drift instead of the reader traceback.
+          candidates="$(gh run list --repo "$engine_repo" --workflow collect-football-data.yml --branch main --status success --limit 20 --json databaseId,headSha)"
+          run_id="$(printf '%s' "$candidates" | jq -r --arg sha "$engine_sha" '[.[] | select(.headSha == $sha)][0].databaseId // empty')"
+          producer_match=true
+          if [ -z "$run_id" ]; then
+            producer_match=false
+            run_id="$(printf '%s' "$candidates" | jq -r '.[0].databaseId // empty')"
+            echo "::warning::No successful collection run was produced at engine commit $engine_sha; using the newest available snapshot, which the schema check must accept."
+          fi
           if [ -z "$run_id" ]; then
             echo "::error::No successful engine collection run is available; refusing to build a queue from an empty snapshot."
             exit 1
           fi
+          producer_sha="$(gh run view "$run_id" --repo "$engine_repo" --json headSha --jq '.headSha')"
           artifact="$(gh api "repos/$engine_repo/actions/runs/$run_id/artifacts" --jq '.artifacts[] | select(.name | startswith("openfooty-csv-")) | .name' | head -1)"
           if [ -z "$artifact" ]; then
             echo "::error::Engine run $run_id has no openfooty-csv artifact; refusing to build a queue from an empty snapshot."
@@ -79,7 +92,23 @@ jobs:
             fi
           done
           echo "data_dir=$data_dir" >> "$GITHUB_OUTPUT"
-          echo "Canonical data directory: $data_dir (engine run $run_id, artifact $artifact)"
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+          echo "producer_sha=$producer_sha" >> "$GITHUB_OUTPUT"
+          echo "producer_match=$producer_match" >> "$GITHUB_OUTPUT"
+          echo "Canonical data directory: $data_dir (engine run $run_id, artifact $artifact, producer $producer_sha, matches consumer: $producer_match)"
+
+      - name: Verify the snapshot matches the installed engine schema
+        # The engine validates CSV headers by exact equality, so a snapshot from
+        # before a schema change fails inside the reader with a traceback that
+        # names neither the artifact nor the drift. Check the headers first.
+        run: |
+          set -o pipefail
+          python scripts/check_snapshot_compatibility.py \
+            --data-dir "${{ steps.canonical_data.outputs.data_dir }}" \
+            --datasets teams,seasons,fixtures \
+            --artifact "${{ steps.canonical_data.outputs.artifact }}" \
+            --producer-sha "${{ steps.canonical_data.outputs.producer_sha }}" \
+            --engine-sha "$(git -C engine rev-parse HEAD)" | tee snapshot-compatibility.json
 
       - name: Download recent quarantine artifacts
         env:
