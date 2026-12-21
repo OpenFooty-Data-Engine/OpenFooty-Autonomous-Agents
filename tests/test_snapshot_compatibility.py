@@ -5,6 +5,7 @@ from pathlib import Path
 from openfooty_agents.integrations.snapshot_compatibility import (
     check_snapshot,
     compare_headers,
+    engine_read_probe,
     read_header,
 )
 
@@ -105,3 +106,55 @@ class SnapshotCheckTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EngineProbeTests(unittest.TestCase):
+    """A differing header only blocks the run when the engine cannot read it."""
+
+    def _snapshot(self, root: Path) -> Path:
+        _write(root, "fixtures.csv", "fixture_id,venue,record_hash")
+        return root
+
+    def test_a_header_the_engine_widens_is_a_warning_not_a_failure(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = self._snapshot(Path(scratch))
+            report = check_snapshot(
+                root, SCHEMAS, ("fixtures",), can_read=lambda path, dataset: None,
+            )
+
+        self.assertTrue(report.compatible)
+        self.assertEqual(report.blocking, ())
+        self.assertEqual([item.dataset for item in report.migrated], ["fixtures"])
+        self.assertIn("readable: the engine widens this legacy header",
+                      report.migrated[0].describe())
+        self.assertEqual(report.summary()["migrated_datasets"], ["fixtures"])
+        self.assertTrue(report.summary()["mismatches"][0]["migrated"])
+
+    def test_a_header_the_engine_refuses_still_fails_and_quotes_the_engine(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = self._snapshot(Path(scratch))
+            report = check_snapshot(
+                root, SCHEMAS, ("fixtures",),
+                can_read=lambda path, dataset: "ValueError: Invalid header in fixtures.csv",
+            )
+
+        self.assertFalse(report.compatible)
+        self.assertEqual(len(report.blocking), 1)
+        self.assertIn("engine refused it: ValueError", report.blocking[0].describe())
+        self.assertIn("missing ['venue_id']", report.error_line())
+
+    def test_without_a_probe_a_differing_header_blocks(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = self._snapshot(Path(scratch))
+            report = check_snapshot(root, SCHEMAS, ("fixtures",))
+
+        self.assertFalse(report.compatible)
+        self.assertEqual(report.migrated, ())
+
+    def test_the_probe_does_not_rewrite_the_snapshot(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = self._snapshot(Path(scratch))
+            original = (root / "fixtures.csv").read_bytes()
+            engine_read_probe(str(root / "fixtures.csv"), "fixtures")
+
+            self.assertEqual((root / "fixtures.csv").read_bytes(), original)

@@ -11,7 +11,10 @@ import json
 import sys
 from pathlib import Path
 
-from openfooty_agents.integrations.snapshot_compatibility import check_snapshot
+from openfooty_agents.integrations.snapshot_compatibility import (
+    check_snapshot,
+    engine_read_probe,
+)
 
 
 def _consumer_schemas() -> dict[str, tuple[str, ...]]:
@@ -52,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::Snapshot directory {arguments.data_dir} does not exist.")
         return 1
 
-    report = check_snapshot(arguments.data_dir, schemas, datasets)
+    report = check_snapshot(arguments.data_dir, schemas, datasets, can_read=engine_read_probe)
     print(json.dumps({
         "ok": report.compatible,
         "artifact": arguments.artifact,
@@ -60,6 +63,8 @@ def main(argv: list[str] | None = None) -> int:
         "engine_sha": arguments.engine_sha,
         **report.summary(),
     }, sort_keys=True))
+    for item in report.migrated:
+        print(f"::warning::{item.describe()}")
     if report.compatible:
         return 0
     print("::error::" + report.error_line(
