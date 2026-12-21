@@ -150,6 +150,7 @@ class EngineProbeTests(unittest.TestCase):
 
         self.assertFalse(report.compatible)
         self.assertEqual(report.migrated, ())
+        self.assertNotIn("engine refused it", report.blocking[0].describe())
 
     def test_the_probe_does_not_rewrite_the_snapshot(self):
         with tempfile.TemporaryDirectory() as scratch:

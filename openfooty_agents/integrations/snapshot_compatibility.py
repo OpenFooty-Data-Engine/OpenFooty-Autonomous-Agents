@@ -179,7 +179,10 @@ def check_snapshot(data_dir: str | Path, schemas: Mapping[str, Sequence[str]],
             continue
         mismatch = compare_headers(dataset, str(path), expected, read_header(path))
         if mismatch is not None:
-            reason = can_read(str(path), dataset) if can_read is not None else "unchecked"
+            if can_read is None:
+                mismatches.append(mismatch)
+                continue
+            reason = can_read(str(path), dataset)
             mismatch = replace(mismatch, migrated=reason is None, unreadable_reason=reason or "")
             mismatches.append(mismatch)
     return SnapshotReport(
