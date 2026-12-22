@@ -32,9 +32,19 @@ class ReconciliationTriggerPolicyTests(unittest.TestCase):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
         self.assertNotIn("check_suite:", workflow)
         self.assertIn("High-risk check is not complete on exact head", workflow)
-        self.assertIn("for attempt in $(seq 1 20); do", workflow)
+        self.assertIn('for attempt in $(seq 1 "$polls"); do', workflow)
         self.assertIn("sleep 30", workflow)
         self.assertIn("set -o pipefail", workflow)
+
+    def test_the_in_run_wait_spans_the_queued_check_tolerance(self):
+        # A queued check that never starts stops blocking only once the policy
+        # tolerance passes. A fixed short poll window ends before that, so the
+        # tolerance is unreachable and the merge waits for an unrelated event.
+        workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()
+        self.assertIn("max_queued_check_wait_minutes", workflow)
+        self.assertIn('polls=$(( tolerance_minutes * 2 + 10 ))', workflow)
+        self.assertIn("timeout-minutes: 60", workflow)
+        self.assertIn('if [ "$polls" -lt 20 ]; then polls=20; fi', workflow)
 
     def test_scheduled_recovery_and_manual_operator_trigger_remain(self):
         workflow = Path(".github/workflows/merge-reconciliation.yml").read_text()

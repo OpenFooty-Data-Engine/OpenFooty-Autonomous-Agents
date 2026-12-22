@@ -45,9 +45,9 @@ jobs:
         )
       )
     runs-on: ubuntu-latest
-    # Twenty polls of a 30-second wait plus setup needs headroom over the
-    # 15 minutes a single reconciliation pass used.
-    timeout-minutes: 30
+    # The wait is derived from the queued-check tolerance, so the job must
+    # outlast that tolerance plus setup and one reconciliation pass.
+    timeout-minutes: 60
     permissions:
       contents: write
       # Registering a pull request for review is useless if nothing reviews it,
@@ -135,13 +135,20 @@ jobs:
           # fixed-interval attempt, so the wait has to outlast the app, not a
           # guessed number of minutes. Absent or failed checks are not waited
           # for: those need a human, and waiting would only delay the report.
-          for attempt in $(seq 1 20); do
+          # A queued check that never starts stops blocking after the policy's
+          # tolerance, so the wait has to span that tolerance: polling for less
+          # leaves the tolerance unreachable and the pull request unmerged until
+          # an unrelated event happens to wake the gate.
+          tolerance_minutes=$(python -c "import json; print(int(json.load(open('config/merge_policy.json')).get('max_queued_check_wait_minutes', 0)))")
+          polls=$(( tolerance_minutes * 2 + 10 ))
+          if [ "$polls" -lt 20 ]; then polls=20; fi
+          for attempt in $(seq 1 "$polls"); do
             python -m openfooty_agents.coordinator.production_cycle --reconcile-merges-only | tee "$RUNNER_TEMP/reconcile.json"
             if ! grep -q 'High-risk check is not complete on exact head' "$RUNNER_TEMP/reconcile.json"; then
               break
             fi
-            if [ "$attempt" = 20 ]; then
-              echo "::warning::A high-risk check was still incomplete after 20 polls; the next wake-up will reconsider."
+            if [ "$attempt" = "$polls" ]; then
+              echo "::warning::A high-risk check was still incomplete after $polls polls; the next wake-up will reconsider."
               break
             fi
             sleep 30
