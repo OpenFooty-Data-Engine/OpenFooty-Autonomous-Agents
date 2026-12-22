@@ -936,6 +936,51 @@ def review_only_task(status=TaskStatus.AWAITING_REVIEW, last_error=""):
     )
 
 
+class TerminalSettlementBoundTests(unittest.TestCase):
+    """One pass settles a bounded slice so the read budget is never exhausted."""
+
+    def _store(self, count):
+        tasks = tuple(
+            replace(
+                review_only_task(
+                    status=TaskStatus.BLOCKED,
+                    last_error=REVIEW_ONLY_REPAIR_BLOCK_REASON,
+                ),
+                task_id=f"external-pr-review-control-plane-{number}",
+                checkpoint=encode_review_checkpoint(ReviewCheckpoint(
+                    repository=REVIEW_ONLY_REPOSITORY, pull_request=number,
+                    tested_base_sha=BASE, tested_tree_sha=TREE,
+                    required_checks=("unit-tests",), auditor_logins=("trusted-auditor",),
+                )),
+            )
+            for number in range(100, 100 + count)
+        )
+        return MemoryStore(LedgerSnapshot(tasks, ()))
+
+    def test_a_pass_settles_only_its_slice_and_the_next_pass_continues(self):
+        store = self._store(7)
+
+        class Reader:
+            def read(self, **kwargs):
+                return merged(repository=REVIEW_ONLY_REPOSITORY)
+
+        first = reconcile_review_once(store, Reader())
+        self.assertEqual(
+            len(first.completed_task_ids) + len(first.failed_task_ids), 5,
+        )
+        self.assertEqual(
+            sum(1 for item in store.snapshot.tasks if item.status is TaskStatus.BLOCKED), 2,
+        )
+
+        second = reconcile_review_once(store, Reader())
+        self.assertEqual(
+            len(second.completed_task_ids) + len(second.failed_task_ids), 2,
+        )
+        self.assertEqual(
+            sum(1 for item in store.snapshot.tasks if item.status is TaskStatus.BLOCKED), 0,
+        )
+
+
 class ReviewOnlyRepairRoutingTests(unittest.TestCase):
     def test_a_review_only_changes_request_keeps_the_record_in_the_review_queue(self):
         store = MemoryStore(LedgerSnapshot((review_only_task(),), ()))
