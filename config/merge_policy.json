@@ -57,5 +57,6 @@
   "review_intake_repositories": [
     "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
     "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox"
-  ]
+  ],
+  "max_queued_check_wait_minutes": 45
 }

@@ -145,6 +145,41 @@ class SafeMergeGateTests(unittest.TestCase):
                MergeCheck("security-scan", "e"*40, "completed", "success"))
         self.assertFalse(evaluate_merge(replace(ev, checks=stale), policy()).eligible)
 
+    def test_high_risk_tolerates_only_a_queued_check_that_never_started(self):
+        high_risk = evidence(
+            changed_paths=("scripts/production.py",),
+            checks=(
+                MergeCheck("unit-tests", HEAD, "completed", "success"),
+                MergeCheck("third-party-review", HEAD, "queued", ""),
+            ),
+        )
+        self.assertFalse(evaluate_merge(high_risk, policy()).eligible)
+
+        tolerated = replace(high_risk, queued_check_timeouts=("third-party-review",))
+        decision = evaluate_merge(tolerated, policy())
+        self.assertTrue(decision.eligible)
+        self.assertEqual(decision.queued_check_timeouts, ("third-party-review",))
+
+        # A check that reports a failure is judged on that failure, even when a
+        # caller claims it timed out.
+        failed = replace(
+            high_risk,
+            checks=(
+                MergeCheck("unit-tests", HEAD, "completed", "success"),
+                MergeCheck("third-party-review", HEAD, "completed", "failure"),
+            ),
+            queued_check_timeouts=("third-party-review",),
+        )
+        self.assertFalse(evaluate_merge(failed, policy()).eligible)
+
+        # A required check is never tolerated.
+        required_queued = replace(
+            high_risk,
+            checks=(MergeCheck("unit-tests", HEAD, "queued", ""),),
+            queued_check_timeouts=("unit-tests",),
+        )
+        self.assertFalse(evaluate_merge(required_queued, policy()).eligible)
+
     def test_high_risk_allows_optional_skips_but_required_checks_must_pass(self):
         ev=evidence(
             changed_paths=("scripts/production.py",),
