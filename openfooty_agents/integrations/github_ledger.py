@@ -90,14 +90,15 @@ class GitHubContentsLedgerStore:
         self.governor = governor or GitHubRequestGovernor()
         self.identity_label = identity_label.strip()
 
-    def _request(self, method: str, body: dict | None = None) -> dict:
+    def _request(self, method: str, body: dict | None = None, endpoint: str | None = None) -> dict:
         owner, name = self.repository.split("/", 1)
-        endpoint = (
-            f"{API_ROOT}/repos/{quote(owner)}/{quote(name)}/contents/"
-            f"{quote(self.path, safe='/')}"
-        )
-        if method == "GET":
-            endpoint += f"?ref={quote(self.branch, safe='')}"
+        if endpoint is None:
+            endpoint = (
+                f"{API_ROOT}/repos/{quote(owner)}/{quote(name)}/contents/"
+                f"{quote(self.path, safe='/')}"
+            )
+            if method == "GET":
+                endpoint += f"?ref={quote(self.branch, safe='')}"
         # Ledger and cooldown documents are mutable across concurrent
         # workflow runs; never serve them from the evidence-response cache.
         if method != "GET":
@@ -179,12 +180,36 @@ class GitHubContentsLedgerStore:
             raise LedgerTransportError("GitHub returned a malformed ledger response")
         return payload
 
+    def _blob_content(self, blob_sha: str) -> str:
+        """Read a stored blob directly; the contents API omits files over 1 MB."""
+        owner, name = self.repository.split("/", 1)
+        payload = self._request(
+            "GET",
+            endpoint=f"{API_ROOT}/repos/{quote(owner)}/{quote(name)}/git/blobs/{quote(blob_sha, safe='')}",
+        )
+        content = payload.get("content")
+        if not isinstance(content, str) or not content:
+            raise LedgerTransportError("GitHub omitted the content of a stored ledger blob")
+        return content
+
+    def _file_content(self, payload: dict) -> str:
+        """Return the file text, falling back to the blob API above 1 MB."""
+        content = payload.get("content")
+        if not isinstance(content, str):
+            raise LedgerTransportError("Ledger path is not a regular file")
+        if content:
+            return content
+        blob_sha = payload.get("sha")
+        if not isinstance(blob_sha, str) or not blob_sha:
+            raise LedgerTransportError("GitHub response omitted the ledger blob SHA")
+        return self._blob_content(blob_sha)
+
     def load(self) -> LedgerVersion:
         payload = self._request("GET")
-        if payload.get("type") != "file" or not isinstance(payload.get("content"), str):
+        if payload.get("type") != "file":
             raise LedgerTransportError("Ledger path is not a regular file")
         try:
-            raw = base64.b64decode(payload["content"], validate=False).decode("utf-8")
+            raw = base64.b64decode(self._file_content(payload), validate=False).decode("utf-8")
             snapshot = decode_snapshot(raw)
         except (ValueError, UnicodeDecodeError) as exc:
             raise LedgerStoreError("Stored task ledger failed structural validation") from exc
@@ -224,10 +249,10 @@ class GitHubContentsLedgerStore:
             if "HTTP 404" in str(exc):
                 return {}, None
             raise
-        if payload.get("type") != "file" or not isinstance(payload.get("content"), str):
+        if payload.get("type") != "file":
             raise LedgerTransportError("Auxiliary state path is not a regular file")
         try:
-            raw = base64.b64decode(payload["content"], validate=False).decode("utf-8")
+            raw = base64.b64decode(self._file_content(payload), validate=False).decode("utf-8")
             document = json.loads(raw)
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError, binascii.Error):
             raise LedgerStoreError("Auxiliary state document failed structural validation") from None
