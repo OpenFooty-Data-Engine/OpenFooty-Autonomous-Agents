@@ -500,6 +500,28 @@ def _order_open_pull_request_reviews(
 MAX_MERGED_INTAKE_PULL_REQUESTS = 5
 
 
+def _review_reconciliation_pass(store, review_api, evidence_reader, policy_path, repositories):
+    """Discover candidates before spending the rest of the pass on records.
+
+    Both phases draw on one merge-identity budget, so the order decides which
+    one starves. Discovery runs first: a pass that runs out of budget while
+    settling records still registers the pull requests it found, and a
+    registered candidate is picked up by the next pass either way. Record
+    reconciliation is the phase that tolerates deferral per record.
+    """
+    intake = _register_external_review_candidates(
+        store, review_api, policy_path,
+        include_merged=True, allow_branch_update=False,
+    )
+    try:
+        result = reconcile_review_once(store, evidence_reader, repositories=repositories)
+    except RuntimeError as exc:
+        if "budget" not in str(exc):
+            raise
+        return intake, None
+    return intake, result
+
+
 def _register_external_review_candidates(
     store, api: GitHubAPI, policy_path: Path, *,
     include_merged: bool = False, allow_branch_update: bool = True,
@@ -1710,23 +1732,18 @@ def main(argv: list[str] | None = None) -> int:
             evidence_reader = GitHubCompletionEvidenceReader(
                 read_token, governor=governor, identity_label="merge",
             )
-            # Settle existing exact-head evidence before scanning merged PR
-            # history. Intake can consume the whole merge-identity request
-            # budget, which previously left already-recorded review tasks
-            # pending even though their evidence was complete.
-            result = reconcile_review_once(store, evidence_reader, repositories=repositories)
-            intake = _register_external_review_candidates(
-                store, review_api, policy_path,
-                include_merged=True, allow_branch_update=False,
+            intake, result = _review_reconciliation_pass(
+                store, review_api, evidence_reader, policy_path, repositories,
             )
             print(json.dumps({
                 "ok": True, "mode": "auditor_review_reconciliation_only",
                 "intake": intake,
                 "repositories_scanned": list(repositories),
-                "completed": list(result.completed_task_ids),
-                "pending": list(result.pending_task_ids),
-                "blocked": list(result.blocked_task_ids),
-                "repair_tasks_queued": list(result.repair_task_ids),
+                "records_deferred": result is None,
+                "completed": [] if result is None else list(result.completed_task_ids),
+                "pending": [] if result is None else list(result.pending_task_ids),
+                "blocked": [] if result is None else list(result.blocked_task_ids),
+                "repair_tasks_queued": [] if result is None else list(result.repair_task_ids),
                 "provider_calls_made": False,
                 "task_execution_started": False,
                 "github_request_governor": governor.snapshot(),

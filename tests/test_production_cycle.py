@@ -1949,6 +1949,24 @@ class ProductionCycleConfigurationTests(unittest.TestCase):
         self.assertNotEqual(checkpoint.tested_base_sha, live_base)
         self.assertEqual(checkpoint.tested_tree_sha, tree)
 
+    def test_a_non_budget_failure_is_not_treated_as_deferral(self):
+        from unittest.mock import patch
+        from openfooty_agents.coordinator.production_cycle import (
+            _review_reconciliation_pass,
+        )
+
+        with patch(
+            "openfooty_agents.coordinator.production_cycle._register_external_review_candidates",
+            return_value=[],
+        ), patch(
+            "openfooty_agents.coordinator.production_cycle.reconcile_review_once",
+            side_effect=RuntimeError("ledger_write_failed"),
+        ):
+            with self.assertRaises(RuntimeError):
+                _review_reconciliation_pass(
+                    object(), object(), object(), Path("config/merge_policy.json"), (),
+                )
+
     def test_review_only_intake_defers_blocked_history_beyond_one_pass(self):
         from types import SimpleNamespace
         from openfooty_agents.coordinator.ledger import LedgerSnapshot
@@ -2811,7 +2829,7 @@ class ExternalReviewLedgerGenerationTests(unittest.TestCase):
         self.assertEqual(second.tasks[1].checkpoint, blocked.checkpoint)
         self.assertEqual(second.tasks[1].status, TaskStatus.AWAITING_REVIEW)
 
-    def test_review_reconciliation_settles_before_merged_intake(self):
+    def test_review_reconciliation_discovers_before_record_housekeeping(self):
         from contextlib import redirect_stdout
         from io import StringIO
         from types import SimpleNamespace
@@ -2846,7 +2864,9 @@ class ExternalReviewLedgerGenerationTests(unittest.TestCase):
             code = main(["--reconcile-reviews-only"])
 
         self.assertEqual(code, 0)
-        self.assertEqual(calls, ["reconcile", "intake"])
+        # Discovery runs first so a budget that record housekeeping exhausts
+        # cannot hide a newly opened pull request for another pass.
+        self.assertEqual(calls, ["intake", "reconcile"])
 
     def test_closed_unmerged_review_pr_requeues_only_the_scoped_repository_task(self):
         from dataclasses import replace
