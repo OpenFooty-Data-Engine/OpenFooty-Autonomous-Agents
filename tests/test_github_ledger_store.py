@@ -40,6 +40,27 @@ class GitHubContentsLedgerStoreTests(unittest.TestCase):
         self.assertIsNone(version.commit_sha)
         request.assert_called_once_with("GET")
 
+    def test_load_reads_the_blob_api_when_the_contents_api_omits_a_large_file(self):
+        # The contents API returns an empty content field once a file passes
+        # 1 MB, which is how the central task ledger once froze the control plane.
+        encoded = base64.b64encode(encode_snapshot(self.snapshot).encode()).decode()
+        with patch.object(self.store, "_request", side_effect=[
+            {"type": "file", "content": "", "encoding": "none", "sha": "large-blob-sha"},
+            {"encoding": "base64", "content": encoded, "sha": "large-blob-sha"},
+        ]) as request:
+            version = self.store.load()
+        self.assertEqual(version.snapshot, self.snapshot)
+        self.assertEqual(version.blob_sha, "large-blob-sha")
+        self.assertIn("/git/blobs/large-blob-sha", request.call_args.kwargs["endpoint"])
+
+    def test_load_rejects_a_large_file_whose_blob_is_also_empty(self):
+        with patch.object(self.store, "_request", side_effect=[
+            {"type": "file", "content": "", "sha": "large-blob-sha"},
+            {"encoding": "base64", "content": "", "sha": "large-blob-sha"},
+        ]):
+            with self.assertRaises(LedgerTransportError):
+                self.store.load()
+
     def test_save_requires_expected_blob_sha_and_returns_new_version(self):
         with patch.object(self.store, "_request", return_value={
             "content": {"sha": "new-blob-sha"},
