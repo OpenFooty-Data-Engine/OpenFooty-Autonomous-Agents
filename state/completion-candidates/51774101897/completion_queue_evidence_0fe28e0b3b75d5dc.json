@@ -1,0 +1,1772 @@
+{
+  "discovery": {
+    "discovery_version": "evidence-discovery-v2",
+    "failures": [
+      {
+        "reason": "ExtractionError: Host is not allowlisted for efl: efl.com",
+        "source_id": "efl",
+        "url": "https://efl.com/fantasy-efl/set-piece-takers"
+      },
+      {
+        "reason": "ExtractionError: Host is not allowlisted for efl: efl.com",
+        "source_id": "efl",
+        "url": "https://efl.com/innovationlab"
+      },
+      {
+        "reason": "ExtractionError: Host is not allowlisted for efl: efl.com",
+        "source_id": "efl",
+        "url": "https://efl.com/isc"
+      },
+      {
+        "reason": "ExtractionError: Host is not allowlisted for efl: efl.com",
+        "source_id": "efl",
+        "url": "https://efl.com/match-officials/steve-martin"
+      },
+      {
+        "reason": "ExtractionError: Host is not allowlisted for efl: efl.com",
+        "source_id": "efl",
+        "url": "https://efl.com/scan-to-smile/barnsley"
+      },
+      {
+        "reason": "ExtractionError: Host is not allowlisted for efl: efl.com",
+        "source_id": "efl",
+        "url": "https://efl.com/terms-and-conditions/predict-the-boxing-day-goal-tally"
+      },
+      {
+        "reason": "ExtractionError: Host is not allowlisted for efl: efl.com",
+        "source_id": "efl",
+        "url": "https://efl.com/working-at-the-efl"
+      },
+      {
+        "reason": "ExtractionError: HTTP 307 while retrieving https://www.legaseriea.it/",
+        "source_id": "legaseriea",
+        "url": "https://www.legaseriea.it/"
+      },
+      {
+        "reason": "ExtractionError: Response exceeded 2000000 byte limit.",
+        "source_id": "ligue1",
+        "url": "https://ligue1.com/api/sitemap/sitemap-videos-fr"
+      },
+      {
+        "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 403).",
+        "source_id": "premierleague",
+        "url": "https://www.premierleague.com/sitemap_index.xml"
+      },
+      {
+        "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 403).",
+        "source_id": "uefa",
+        "url": "https://www.uefa.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/sitemap.xml"
+      },
+      {
+        "reason": "INVALID_SITEMAP: no <loc> entries found",
+        "source_id": "barcelona",
+        "url": "https://www.fcbarcelona.com/en/sitemap/galleries/index.xml"
+      },
+      {
+        "reason": "NETWORK_ERROR: robots policy unavailable: Unable to read robots policy (HTTP 403).",
+        "source_id": "bayern",
+        "url": "https://fcbayern.com/sitemap.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/sitemap.xml"
+      },
+      {
+        "reason": "ExtractionError: HTTP 500 while retrieving https://www.chelseafc.com/en/match/brighton-and-hove-albion-women-vs-chelsea-women-english-womens-super-league-2026-12-19",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/en/match/brighton-and-hove-albion-women-vs-chelsea-women-english-womens-super-league-2026-12-19"
+      },
+      {
+        "reason": "ExtractionError: HTTP 500 while retrieving https://www.chelseafc.com/en/match/tottenham-hotspur-u18-vs-chelsea-u18-english-u18-premier-league-2026-12-19",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/en/match/tottenham-hotspur-u18-vs-chelsea-u18-english-u18-premier-league-2026-12-19"
+      },
+      {
+        "reason": "ExtractionError: HTTP 500 while retrieving https://www.chelseafc.com/en/match/chelsea-vs-liverpool-english-premier-league-2026-12-05",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/en/match/chelsea-vs-liverpool-english-premier-league-2026-12-05"
+      },
+      {
+        "reason": "ExtractionError: HTTP 500 while retrieving https://www.chelseafc.com/en/match/chelsea-u18-vs-arsenal-u18-english-u18-premier-league-2026-11-21",
+        "source_id": "chelsea",
+        "url": "https://www.chelseafc.com/en/match/chelsea-u18-vs-arsenal-u18-english-u18-premier-league-2026-11-21"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/sitemap.xml"
+      },
+      {
+        "reason": "INVALID_SITEMAP: no <loc> entries found",
+        "source_id": "juventus",
+        "url": "https://www.juventus.com/it/xml-sitemap/sitemap_jofc.xml"
+      },
+      {
+        "reason": "SITEMAP_NOT_FOUND: HTTP 404",
+        "source_id": "tottenham",
+        "url": "https://www.tottenhamhotspur.com/sitemap.xml"
+      }
+    ],
+    "generated_at_utc": "2026-12-25T11:02:38Z",
+    "source_index": {
+      "by_source": {
+        "arsenal": {
+          "events": 0,
+          "pages": 0,
+          "requests": 5
+        },
+        "barcelona": {
+          "events": 0,
+          "pages": 0,
+          "requests": 5
+        },
+        "bayern": {
+          "events": 0,
+          "pages": 0,
+          "requests": 0
+        },
+        "bundesliga": {
+          "events": 0,
+          "pages": 0,
+          "requests": 8
+        },
+        "chelsea": {
+          "events": 0,
+          "pages": 0,
+          "requests": 5
+        },
+        "dfb": {
+          "events": 0,
+          "pages": 0,
+          "requests": 6
+        },
+        "efl": {
+          "events": 0,
+          "pages": 0,
+          "requests": 8
+        },
+        "eredivisie": {
+          "events": 0,
+          "pages": 0,
+          "requests": 6
+        },
+        "juventus": {
+          "events": 0,
+          "pages": 0,
+          "requests": 5
+        },
+        "laliga": {
+          "events": 0,
+          "pages": 0,
+          "requests": 8
+        },
+        "legaseriea": {
+          "events": 0,
+          "pages": 4,
+          "requests": 8
+        },
+        "ligaportugal": {
+          "events": 0,
+          "pages": 5,
+          "requests": 6
+        },
+        "ligue1": {
+          "events": 0,
+          "pages": 5,
+          "requests": 8
+        },
+        "liverpool": {
+          "events": 0,
+          "pages": 2,
+          "requests": 5
+        },
+        "mancity": {
+          "events": 0,
+          "pages": 1,
+          "requests": 5
+        },
+        "manutd": {
+          "events": 0,
+          "pages": 0,
+          "requests": 5
+        },
+        "nottinghamforest": {
+          "events": 0,
+          "pages": 4,
+          "requests": 5
+        },
+        "openfootball": {
+          "events": 2916,
+          "pages": 8,
+          "requests": 8
+        },
+        "openligadb": {
+          "events": 612,
+          "pages": 2,
+          "requests": 2
+        },
+        "premierleague": {
+          "events": 0,
+          "pages": 0,
+          "requests": 0
+        },
+        "premierleague-official": {
+          "events": 380,
+          "pages": 1,
+          "requests": 1
+        },
+        "psg": {
+          "events": 0,
+          "pages": 4,
+          "requests": 5
+        },
+        "realmadrid": {
+          "events": 0,
+          "pages": 0,
+          "requests": 5
+        },
+        "thefa": {
+          "events": 0,
+          "pages": 0,
+          "requests": 1
+        },
+        "tottenham": {
+          "events": 0,
+          "pages": 0,
+          "requests": 5
+        },
+        "uefa": {
+          "events": 0,
+          "pages": 0,
+          "requests": 0
+        }
+      },
+      "events_indexed": 3908,
+      "pages_indexed": 36,
+      "source_requests_used": 125,
+      "sources_indexed": 26
+    },
+    "summary": {
+      "evidence": 31,
+      "evidence_records": 31,
+      "failures": 22,
+      "items": 20,
+      "items_eligible_for_gemini": 18,
+      "items_examined": 20,
+      "items_unmatched_by_identity": 2,
+      "items_with_evidence": 18,
+      "items_with_no_published_evidence": 2,
+      "pages_failed": 13,
+      "pages_fetched": 36,
+      "per_source_failures": {
+        "barcelona": 2,
+        "bayern": 1,
+        "chelsea": 5,
+        "efl": 7,
+        "juventus": 2,
+        "legaseriea": 1,
+        "ligue1": 1,
+        "premierleague": 1,
+        "tottenham": 1,
+        "uefa": 1
+      },
+      "queue_items_available": 32120,
+      "source_requests_used": 125,
+      "sources_attempted": 10
+    }
+  },
+  "items": [
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-championship",
+      "current_value": "19:45",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Cardiff City FC",
+        "away_team_id": "openfootball:team:db10c912206e4acdbf9b",
+        "competition_id": "eng-championship",
+        "fixture_id": "openfootball:fixture:635d52536abc2c36084f",
+        "home_team": "Birmingham City FC",
+        "home_team_id": "openfootball:team:4ba8a0636e2ffe90d8c4",
+        "kickoff_date": "2026-12-29",
+        "kickoff_utc": "2026-12-29T19:45:00Z",
+        "season_id": "eng-championship:2026-27",
+        "venue": ""
+      },
+      "entity_key": "openfootball:fixture:635d52536abc2c36084f",
+      "evidence": [
+        {
+          "authority": 0.85,
+          "content_sha256": "869f91d6f0c3d48e50c3a7c05d5a220e309077c47ff48a15f3848b78bc346d45",
+          "evidence_id": "ev_b445277a520c180571eb0401",
+          "field_name": "kickoff_time_local",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110225Z_869f91d6f0c3d48e.metadata.json",
+          "quote": "{\"round\": \"Matchday 24\", \"date\": \"2026-12-29\", \"time\": \"19:45\", \"team1\": \"Birmingham City FC\", \"team2\": \"Cardiff City FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110225Z_869f91d6f0c3d48e.json",
+          "retrieved_at_utc": "2026-12-25T11:02:25Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.2.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "kickoff_time_local",
+      "inference_warning": "",
+      "item_id": "6121575bc6e4b52c4d5546f43b1c94a70886037a1aeb4330acddcee5475d8d6a",
+      "observations": [
+        {
+          "observed_value": "19:45",
+          "retrieved_at_utc": "2026-12-19T09:14:16Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.2.json"
+        },
+        {
+          "observed_value": "19:45",
+          "retrieved_at_utc": "2026-12-19T09:14:16Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.2.json"
+        },
+        {
+          "observed_value": "20:00",
+          "retrieved_at_utc": "2026-12-17T11:27:03Z",
+          "source_id": "football-data-org",
+          "source_url": "https://api.football-data.org/v4/matches?competitions=BL1%2CCL%2CDED%2CELC%2CFL1%2CPD%2CPL%2CPPL%2CSA&dateFrom=2026-12-25&dateTo=2027-01-01&permission=TIER_ONE"
+        },
+        {
+          "observed_value": "20:00",
+          "retrieved_at_utc": "2026-12-17T12:46:32Z",
+          "source_id": "efl-official",
+          "source_url": "https://multi-club-matches.webapi.gc.eflservices.co.uk/v2/matches/g2647526"
+        },
+        {
+          "observed_value": "20:00",
+          "retrieved_at_utc": "2026-12-25T10:58:32Z",
+          "source_id": "raw",
+          "source_url": "https://www.football-charts.com/predictions/england/championship/2026-12-29-birmingham-vs-cardiff?ref=api"
+        },
+        {
+          "observed_value": "20:00",
+          "retrieved_at_utc": "2026-12-25T10:58:33Z",
+          "source_id": "database",
+          "source_url": ""
+        },
+        {
+          "observed_value": "20:00",
+          "retrieved_at_utc": "2026-12-24T10:57:01Z",
+          "source_id": "goal-api",
+          "source_url": "https://api.goal-api.com/v1/fixtures/date/2026-12-29?leagueId=cmr77dvkr005hrx068xaahpuh&limit=100&offset=0"
+        }
+      ],
+      "observed_values": [
+        "19:45",
+        "20:00"
+      ],
+      "season_id": "eng-championship:2026-27",
+      "source_id": "canonical,database,efl-official,football-data-org,goal-api,raw",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 17",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "AFC Bournemouth",
+        "away_team_id": "openfootball:team:edf20a865efff3cc5622",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:099f0aecfee1796caf71",
+        "home_team": "Tottenham Hotspur FC",
+        "home_team_id": "openfootball:team:893977c8958614b6fd8d",
+        "kickoff_date": "2026-12-26",
+        "kickoff_utc": "2026-12-26T15:00:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "Tottenham Hotspur Stadium"
+      },
+      "entity_key": "openfootball:fixture:099f0aecfee1796caf71",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_6e1a4df52690a23b633e780a",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19777.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":17.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.7982972E12,\"label\":\"Sat 26 Dec 2026, 15:00 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.7982972E12,\"label\":\"Sat 26 Dec 2026, 15:00 GMT\"},\"teams\":[{\"team\":{\"name\":\"Tottenham Hotspur\",\"club\":{\"name\":\"Tottenham Hotspur\",\"shortName\":\"Spurs\",\"abbr\":\"TOT\",\"id\":21.0},\"teamType\":\"FIRST\",\"shortName\":\"Spurs\",\"id\":21.0}},{\"team\":{\"name\":\"Bournemouth\",\"club\":{\"name\":\"Bournemouth\",\"shortName\":\"Bournemouth\",\"abbr\":\"BOU\",\"id\":127.0},\"teamType\":\"FIRST\",\"shortName\":\"Bournemouth\",\"id\":127.0}}],\"replay\":false,\"ground\":{\"name\":\"Tottenham Hotspur Stadium\",\"city\":\"London\",\"source\":\"OPTA\",\"id\":3921.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129092.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_17c6e174006169fc3079976c",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 17\", \"date\": \"2026-12-26\", \"time\": \"15:00\", \"team1\": \"Tottenham Hotspur FC\", \"team2\": \"AFC Bournemouth\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "009721942978269fb7499f464517cb25ef2e79d4f9c646a95b474759b1c35b2a",
+      "observations": [
+        {
+          "observed_value": "Matchday 17",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "17.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "17.0",
+        "Matchday 17"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 17",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Liverpool FC",
+        "away_team_id": "openfootball:team:b8ff1b42ab84d2c3dc91",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:3466bfe88f5c6393fb22",
+        "home_team": "Hull City AFC",
+        "home_team_id": "openfootball:team:75555985c8e83f91e4da",
+        "kickoff_date": "2026-12-26",
+        "kickoff_utc": "2026-12-26T17:30:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "The MKM Stadium"
+      },
+      "entity_key": "openfootball:fixture:3466bfe88f5c6393fb22",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_e554e130956a6dca4398bbd6",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19777.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":17.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.7983062E12,\"label\":\"Sat 26 Dec 2026, 17:30 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.7983062E12,\"label\":\"Sat 26 Dec 2026, 17:30 GMT\"},\"teams\":[{\"team\":{\"name\":\"Hull City\",\"club\":{\"name\":\"Hull City\",\"shortName\":\"Hull\",\"abbr\":\"HUL\",\"id\":41.0},\"teamType\":\"FIRST\",\"shortName\":\"Hull\",\"id\":41.0}},{\"team\":{\"name\":\"Liverpool\",\"club\":{\"name\":\"Liverpool\",\"shortName\":\"Liverpool\",\"abbr\":\"LIV\",\"id\":10.0},\"teamType\":\"FIRST\",\"shortName\":\"Liverpool\",\"id\":10.0}}],\"replay\":false,\"ground\":{\"name\":\"The MKM Stadium\",\"city\":\"Hull\",\"source\":\"OPTA\",\"id\":9569.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129088.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_03fd8f1e729a2a4c1be7a808",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 17\", \"date\": \"2026-12-26\", \"time\": \"17:30\", \"team1\": \"Hull City AFC\", \"team2\": \"Liverpool FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "972fc403d952e1098ab38efa53736feb3d5ca8b05700edc2b5684bb9989e56dc",
+      "observations": [
+        {
+          "observed_value": "Matchday 17",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "17.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "17.0",
+        "Matchday 17"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 17",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Brighton & Hove Albion FC",
+        "away_team_id": "openfootball:team:c736e6ef9c8b4ce017f0",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:43cbd9d4026d8317cb62",
+        "home_team": "Fulham FC",
+        "home_team_id": "openfootball:team:84513473ccb99fed5612",
+        "kickoff_date": "2026-12-26",
+        "kickoff_utc": "2026-12-26T15:00:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "Craven Cottage"
+      },
+      "entity_key": "openfootball:fixture:43cbd9d4026d8317cb62",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_2d901fe7e0e9357e1c793423",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19777.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":17.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.7982972E12,\"label\":\"Sat 26 Dec 2026, 15:00 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.7982972E12,\"label\":\"Sat 26 Dec 2026, 15:00 GMT\"},\"teams\":[{\"team\":{\"name\":\"Fulham\",\"club\":{\"name\":\"Fulham\",\"shortName\":\"Fulham\",\"abbr\":\"FUL\",\"id\":34.0},\"teamType\":\"FIRST\",\"shortName\":\"Fulham\",\"id\":34.0}},{\"team\":{\"name\":\"Brighton \\u0026 Hove Albion\",\"club\":{\"name\":\"Brighton and Hove Albion\",\"shortName\":\"Brighton\",\"abbr\":\"BHA\",\"id\":131.0},\"teamType\":\"FIRST\",\"shortName\":\"Brighton\",\"id\":131.0}}],\"replay\":false,\"ground\":{\"name\":\"Craven Cottage\",\"city\":\"London\",\"source\":\"OPTA\",\"id\":9521.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129087.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_fe66ef6fde173c3a683b8cea",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 17\", \"date\": \"2026-12-26\", \"time\": \"15:00\", \"team1\": \"Fulham FC\", \"team2\": \"Brighton & Hove Albion FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "7a50741b7d0ab60b2b0df881bcacb9258631a16a35256e54691ea5efb0c5695f",
+      "observations": [
+        {
+          "observed_value": "Matchday 17",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "17.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "17.0",
+        "Matchday 17"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 17",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Manchester City FC",
+        "away_team_id": "openfootball:team:8387ad2886b76515bc7d",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:765680c4f88925aa9b2d",
+        "home_team": "Newcastle United FC",
+        "home_team_id": "openfootball:team:dadf4aefc41ef1ccc837",
+        "kickoff_date": "2026-12-26",
+        "kickoff_utc": "2026-12-26T20:00:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "St. James' Park"
+      },
+      "entity_key": "openfootball:fixture:765680c4f88925aa9b2d",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_bdd863a039376c0f5ed4a113",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19777.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":17.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.7983152E12,\"label\":\"Sat 26 Dec 2026, 20:00 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.7983152E12,\"label\":\"Sat 26 Dec 2026, 20:00 GMT\"},\"teams\":[{\"team\":{\"name\":\"Newcastle United\",\"club\":{\"name\":\"Newcastle United\",\"shortName\":\"Newcastle\",\"abbr\":\"NEW\",\"id\":23.0},\"teamType\":\"FIRST\",\"shortName\":\"Newcastle\",\"id\":23.0}},{\"team\":{\"name\":\"Manchester City\",\"club\":{\"name\":\"Manchester City\",\"shortName\":\"Man City\",\"abbr\":\"MCI\",\"id\":11.0},\"teamType\":\"FIRST\",\"shortName\":\"Man City\",\"id\":11.0}}],\"replay\":false,\"ground\":{\"name\":\"St. James\\u0027 Park\",\"city\":\"Newcastle\",\"source\":\"OPTA\",\"id\":9517.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129091.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_ffb87f078189aaa63a888da1",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 17\", \"date\": \"2026-12-26\", \"time\": \"20:00\", \"team1\": \"Newcastle United FC\", \"team2\": \"Manchester City FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "81bc6266b2083e4f210f473c12a8a5f847108e6d60d93a5432ce321068a31f68",
+      "observations": [
+        {
+          "observed_value": "Matchday 17",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "17.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "17.0",
+        "Matchday 17"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 17",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Brentford FC",
+        "away_team_id": "openfootball:team:593dc223d1f0a37035ac",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:aafd9a0aea76ef213adc",
+        "home_team": "Ipswich Town FC",
+        "home_team_id": "openfootball:team:b0dcfdae4bc3d7bfb08c",
+        "kickoff_date": "2026-12-26",
+        "kickoff_utc": "2026-12-26T15:00:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "Portman Road"
+      },
+      "entity_key": "openfootball:fixture:aafd9a0aea76ef213adc",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_d49291f7b33af2ce7317d0d6",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19777.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":17.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.7982972E12,\"label\":\"Sat 26 Dec 2026, 15:00 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.7982972E12,\"label\":\"Sat 26 Dec 2026, 15:00 GMT\"},\"teams\":[{\"team\":{\"name\":\"Ipswich Town\",\"club\":{\"name\":\"Ipswich Town\",\"shortName\":\"Ipswich\",\"abbr\":\"IPS\",\"id\":8.0},\"teamType\":\"FIRST\",\"shortName\":\"Ipswich\",\"id\":8.0}},{\"team\":{\"name\":\"Brentford\",\"club\":{\"name\":\"Brentford\",\"shortName\":\"Brentford\",\"abbr\":\"BRE\",\"id\":130.0},\"teamType\":\"FIRST\",\"shortName\":\"Brentford\",\"id\":130.0}}],\"replay\":false,\"ground\":{\"name\":\"Portman Road\",\"city\":\"Ipswich\",\"source\":\"OPTA\",\"id\":9568.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129089.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_60543714827414aebd67447f",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 17\", \"date\": \"2026-12-26\", \"time\": \"15:00\", \"team1\": \"Ipswich Town FC\", \"team2\": \"Brentford FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "87080f2d4c256b9d11478d112067b4a256c7d6cd58730a7120f8a5d83fef5185",
+      "observations": [
+        {
+          "observed_value": "Matchday 17",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "17.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "17.0",
+        "Matchday 17"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 17",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Leeds United FC",
+        "away_team_id": "openfootball:team:0e84fadc314f32aa8198",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:abee084e24a2c08ae4be",
+        "home_team": "Aston Villa FC",
+        "home_team_id": "openfootball:team:169d765d1864c979874a",
+        "kickoff_date": "2026-12-26",
+        "kickoff_utc": "2026-12-26T12:30:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "Villa Park"
+      },
+      "entity_key": "openfootball:fixture:abee084e24a2c08ae4be",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_bbb2c85c14d1ac3c97a7818b",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19777.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":17.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.7982882E12,\"label\":\"Sat 26 Dec 2026, 12:30 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.7982882E12,\"label\":\"Sat 26 Dec 2026, 12:30 GMT\"},\"teams\":[{\"team\":{\"name\":\"Aston Villa\",\"club\":{\"name\":\"Aston Villa\",\"shortName\":\"Aston Villa\",\"abbr\":\"AVL\",\"id\":2.0},\"teamType\":\"FIRST\",\"shortName\":\"Aston Villa\",\"id\":2.0}},{\"team\":{\"name\":\"Leeds United\",\"club\":{\"name\":\"Leeds United\",\"shortName\":\"Leeds\",\"abbr\":\"LEE\",\"id\":9.0},\"teamType\":\"FIRST\",\"shortName\":\"Leeds\",\"id\":9.0}}],\"replay\":false,\"ground\":{\"name\":\"Villa Park\",\"city\":\"Birmingham\",\"source\":\"OPTA\",\"id\":9518.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129083.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_5acd506e9036553c0d324116",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 17\", \"date\": \"2026-12-26\", \"time\": \"12:30\", \"team1\": \"Aston Villa FC\", \"team2\": \"Leeds United FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "6f18a450464061c39c726cdbeb8f53e2145a4e433af570b8912491e0d5301e02",
+      "observations": [
+        {
+          "observed_value": "Matchday 17",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "17.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "17.0",
+        "Matchday 17"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 17",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Sunderland AFC",
+        "away_team_id": "openfootball:team:e9e8e45e4e5c58df5d36",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:f0bf9e2da9b3a7880379",
+        "home_team": "Everton FC",
+        "home_team_id": "openfootball:team:47aff2df473970acf64a",
+        "kickoff_date": "2026-12-26",
+        "kickoff_utc": "2026-12-26T15:00:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "Hill Dickinson Stadium"
+      },
+      "entity_key": "openfootball:fixture:f0bf9e2da9b3a7880379",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_7874b4e1405970d6023d6e2c",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19777.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":17.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.7982972E12,\"label\":\"Sat 26 Dec 2026, 15:00 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.7982972E12,\"label\":\"Sat 26 Dec 2026, 15:00 GMT\"},\"teams\":[{\"team\":{\"name\":\"Everton\",\"club\":{\"name\":\"Everton\",\"shortName\":\"Everton\",\"abbr\":\"EVE\",\"id\":7.0},\"teamType\":\"FIRST\",\"shortName\":\"Everton\",\"id\":7.0}},{\"team\":{\"name\":\"Sunderland\",\"club\":{\"name\":\"Sunderland\",\"shortName\":\"Sunderland\",\"abbr\":\"SUN\",\"id\":29.0},\"teamType\":\"FIRST\",\"shortName\":\"Sunderland\",\"id\":29.0}}],\"replay\":false,\"ground\":{\"name\":\"Hill Dickinson Stadium\",\"city\":\"Liverpool\",\"source\":\"OPTA\",\"id\":9308.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129086.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_89bb4c3ec3fa28d7561cdd22",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 17\", \"date\": \"2026-12-26\", \"time\": \"15:00\", \"team1\": \"Everton FC\", \"team2\": \"Sunderland AFC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "00e86c9c63ca73a699a6464354dc51755dd1d92eba6bf686297b62a3baf86006",
+      "observations": [
+        {
+          "observed_value": "Matchday 17",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "17.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "17.0",
+        "Matchday 17"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 17",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Chelsea FC",
+        "away_team_id": "openfootball:team:3f38f4ff72ef322038ef",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:252c5d4dabe7f0dbf60e",
+        "home_team": "Coventry City FC",
+        "home_team_id": "openfootball:team:d5b556a403ccd4c7c2f2",
+        "kickoff_date": "2026-12-27",
+        "kickoff_utc": "2026-12-27T14:00:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "Coventry Building Society Arena"
+      },
+      "entity_key": "openfootball:fixture:252c5d4dabe7f0dbf60e",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_66de5a87566f98ad7cc65575",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19777.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":17.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.79838E12,\"label\":\"Sun 27 Dec 2026, 14:00 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.79838E12,\"label\":\"Sun 27 Dec 2026, 14:00 GMT\"},\"teams\":[{\"team\":{\"name\":\"Coventry City\",\"club\":{\"name\":\"Coventry City\",\"shortName\":\"Coventry\",\"abbr\":\"COV\",\"id\":5.0},\"teamType\":\"FIRST\",\"shortName\":\"Coventry\",\"id\":5.0}},{\"team\":{\"name\":\"Chelsea\",\"club\":{\"name\":\"Chelsea\",\"shortName\":\"Chelsea\",\"abbr\":\"CHE\",\"id\":4.0},\"teamType\":\"FIRST\",\"shortName\":\"Chelsea\",\"id\":4.0}}],\"replay\":false,\"ground\":{\"name\":\"Coventry Building Society Arena\",\"city\":\"Coventry\",\"source\":\"OPTA\",\"id\":9570.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129084.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_661dd691744678240d740b62",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 17\", \"date\": \"2026-12-27\", \"time\": \"14:00\", \"team1\": \"Coventry City FC\", \"team2\": \"Chelsea FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "4bb143c40282e3738be290f9924d8ebc04fb0138d06af1f2815a5342e5cf3c8a",
+      "observations": [
+        {
+          "observed_value": "Matchday 17",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "17.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "17.0",
+        "Matchday 17"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 17",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Nottingham Forest FC",
+        "away_team_id": "openfootball:team:e00a3970bf15ec09534e",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:4003897be10e9b4eae1d",
+        "home_team": "Manchester United FC",
+        "home_team_id": "openfootball:team:782f154be71e898d0d24",
+        "kickoff_date": "2026-12-27",
+        "kickoff_utc": "2026-12-27T16:30:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "Old Trafford"
+      },
+      "entity_key": "openfootball:fixture:4003897be10e9b4eae1d",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_11dc61e334a7147ed262642d",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19777.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":17.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.798389E12,\"label\":\"Sun 27 Dec 2026, 16:30 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.798389E12,\"label\":\"Sun 27 Dec 2026, 16:30 GMT\"},\"teams\":[{\"team\":{\"name\":\"Manchester United\",\"club\":{\"name\":\"Manchester United\",\"shortName\":\"Man Utd\",\"abbr\":\"MUN\",\"id\":12.0},\"teamType\":\"FIRST\",\"shortName\":\"Man Utd\",\"id\":12.0}},{\"team\":{\"name\":\"Nottingham Forest\",\"club\":{\"name\":\"Nottingham Forest\",\"shortName\":\"Nott\\u0027m Forest\",\"abbr\":\"NFO\",\"id\":15.0},\"teamType\":\"FIRST\",\"shortName\":\"Nott\\u0027m Forest\",\"id\":15.0}}],\"replay\":false,\"ground\":{\"name\":\"Old Trafford\",\"city\":\"Manchester\",\"source\":\"OPTA\",\"id\":9516.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129090.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_f7aa93a32994bea8cc21792f",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 17\", \"date\": \"2026-12-27\", \"time\": \"16:30\", \"team1\": \"Manchester United FC\", \"team2\": \"Nottingham Forest FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "0c4d5075e083762896755eb19949df3a1732dc4b1441adf7f3449fbe288f5248",
+      "observations": [
+        {
+          "observed_value": "Matchday 17",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "17.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "17.0",
+        "Matchday 17"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "pt-primeira-liga",
+      "current_value": "Matchday 16",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "CF Estrela da Amadora",
+        "away_team_id": "openfootball:team:4bc2691ca0b98df42804",
+        "competition_id": "pt-primeira-liga",
+        "fixture_id": "openfootball:fixture:54996c495aa76ed2a428",
+        "home_team": "CD Santa Clara",
+        "home_team_id": "openfootball:team:c56a26b2719f18407406",
+        "kickoff_date": "2026-12-27",
+        "kickoff_utc": "2026-12-27T15:30:00Z",
+        "season_id": "pt-primeira-liga:2026-27",
+        "venue": "Estádio Santa Clara"
+      },
+      "entity_key": "openfootball:fixture:54996c495aa76ed2a428",
+      "evidence": [
+        {
+          "authority": 0.85,
+          "content_sha256": "57cac2d6caab5a303d0b846ce523462b4571da10766a128ac0a5102bd0182e7e",
+          "evidence_id": "ev_9219e2b0992b92734df3eabb",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110229Z_57cac2d6caab5a30.metadata.json",
+          "quote": "{\"round\": \"Matchday 16\", \"date\": \"2026-12-27\", \"team1\": \"CD Santa Clara\", \"team2\": \"CF Estrela da Amadora\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110229Z_57cac2d6caab5a30.json",
+          "retrieved_at_utc": "2026-12-25T11:02:29Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/pt.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "5889465266fd2da154124944f390aec8c3c4253e7b4902ef432f4cf833820adc",
+      "observations": [
+        {
+          "observed_value": "Matchday 16",
+          "retrieved_at_utc": "2026-12-19T09:14:17Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/pt.1.json"
+        },
+        {
+          "observed_value": "16",
+          "retrieved_at_utc": "2026-12-17T12:46:32Z",
+          "source_id": "liga-portugal-official",
+          "source_url": "https://www.ligaportugal.pt/match/20262027/ligaportugalbetclic/16/7"
+        }
+      ],
+      "observed_values": [
+        "16",
+        "Matchday 16"
+      ],
+      "season_id": "pt-primeira-liga:2026-27",
+      "source_id": "canonical,liga-portugal-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 17",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Arsenal FC",
+        "away_team_id": "openfootball:team:2e356f0a570e31c267c9",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:a4ee2ae2452a841bd7ec",
+        "home_team": "Crystal Palace FC",
+        "home_team_id": "openfootball:team:b5a550c92bcddb432bac",
+        "kickoff_date": "2026-12-27",
+        "kickoff_utc": "2026-12-27T19:00:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "Selhurst Park"
+      },
+      "entity_key": "openfootball:fixture:a4ee2ae2452a841bd7ec",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_c503ce51ec7eb56ba0c612e5",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19777.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":17.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.798398E12,\"label\":\"Sun 27 Dec 2026, 19:00 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.798398E12,\"label\":\"Sun 27 Dec 2026, 19:00 GMT\"},\"teams\":[{\"team\":{\"name\":\"Crystal Palace\",\"club\":{\"name\":\"Crystal Palace\",\"shortName\":\"Crystal Palace\",\"abbr\":\"CRY\",\"id\":6.0},\"teamType\":\"FIRST\",\"shortName\":\"Crystal Palace\",\"id\":6.0}},{\"team\":{\"name\":\"Arsenal\",\"club\":{\"name\":\"Arsenal\",\"shortName\":\"Arsenal\",\"abbr\":\"ARS\",\"id\":1.0},\"teamType\":\"FIRST\",\"shortName\":\"Arsenal\",\"id\":1.0}}],\"replay\":false,\"ground\":{\"name\":\"Selhurst Park\",\"city\":\"London\",\"source\":\"OPTA\",\"id\":9431.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129085.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_88f92f5c3a9a9595f46baec7",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 17\", \"date\": \"2026-12-27\", \"time\": \"19:00\", \"team1\": \"Crystal Palace FC\", \"team2\": \"Arsenal FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "f056ea929bd4f072466ca64935f16c1d6e391a49018114ae8da02da8160b66ea",
+      "observations": [
+        {
+          "observed_value": "Matchday 17",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "17.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "17.0",
+        "Matchday 17"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "pt-primeira-liga",
+      "current_value": "Matchday 16",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "FC Arouca",
+        "away_team_id": "openfootball:team:022b6b1b0cee39805766",
+        "competition_id": "pt-primeira-liga",
+        "fixture_id": "openfootball:fixture:10babc5b2c628162e826",
+        "home_team": "Gil Vicente FC",
+        "home_team_id": "openfootball:team:480d72a584bea261ec60",
+        "kickoff_date": "2026-12-28",
+        "kickoff_utc": "2026-12-28T18:45:00Z",
+        "season_id": "pt-primeira-liga:2026-27",
+        "venue": "Estádio Gil Vicente FC"
+      },
+      "entity_key": "openfootball:fixture:10babc5b2c628162e826",
+      "evidence": [
+        {
+          "authority": 0.85,
+          "content_sha256": "57cac2d6caab5a303d0b846ce523462b4571da10766a128ac0a5102bd0182e7e",
+          "evidence_id": "ev_7ef5d3210e4305341a359348",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110229Z_57cac2d6caab5a30.metadata.json",
+          "quote": "{\"round\": \"Matchday 16\", \"date\": \"2026-12-27\", \"team1\": \"Gil Vicente FC\", \"team2\": \"FC Arouca\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110229Z_57cac2d6caab5a30.json",
+          "retrieved_at_utc": "2026-12-25T11:02:29Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/pt.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "1cfcdfa1333c42413192a11b3750572324474614371781a39b4bd7580cbff3d0",
+      "observations": [
+        {
+          "observed_value": "Matchday 16",
+          "retrieved_at_utc": "2026-12-19T09:14:17Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/pt.1.json"
+        },
+        {
+          "observed_value": "16",
+          "retrieved_at_utc": "2026-12-17T12:46:32Z",
+          "source_id": "liga-portugal-official",
+          "source_url": "https://www.ligaportugal.pt/match/20262027/ligaportugalbetclic/16/3"
+        }
+      ],
+      "observed_values": [
+        "16",
+        "Matchday 16"
+      ],
+      "season_id": "pt-primeira-liga:2026-27",
+      "source_id": "canonical,liga-portugal-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "pt-primeira-liga",
+      "current_value": "Matchday 16",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Sporting Clube de Braga",
+        "away_team_id": "openfootball:team:1e1d469369ea7bc4c717",
+        "competition_id": "pt-primeira-liga",
+        "fixture_id": "openfootball:fixture:4991014fb77102db19ad",
+        "home_team": "CS Marítimo",
+        "home_team_id": "openfootball:team:12bdf93c8bdd917cfe57",
+        "kickoff_date": "2026-12-28",
+        "kickoff_utc": "2026-12-28T18:00:00Z",
+        "season_id": "pt-primeira-liga:2026-27",
+        "venue": "Estádio Marítimo"
+      },
+      "entity_key": "openfootball:fixture:4991014fb77102db19ad",
+      "evidence": [
+        {
+          "authority": 0.85,
+          "content_sha256": "57cac2d6caab5a303d0b846ce523462b4571da10766a128ac0a5102bd0182e7e",
+          "evidence_id": "ev_80ab8727d6455499a46f3fbd",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110229Z_57cac2d6caab5a30.metadata.json",
+          "quote": "{\"round\": \"Matchday 16\", \"date\": \"2026-12-27\", \"team1\": \"CS Marítimo\", \"team2\": \"Sporting Clube de Braga\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110229Z_57cac2d6caab5a30.json",
+          "retrieved_at_utc": "2026-12-25T11:02:29Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/pt.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "3cbf9e4e60cbc2c91e90bcf3b6ede2c4b52ccaa7d65baaf7d12322bdd0c6bfff",
+      "observations": [
+        {
+          "observed_value": "Matchday 16",
+          "retrieved_at_utc": "2026-12-19T09:14:17Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/pt.1.json"
+        },
+        {
+          "observed_value": "16",
+          "retrieved_at_utc": "2026-12-17T12:46:32Z",
+          "source_id": "liga-portugal-official",
+          "source_url": "https://www.ligaportugal.pt/match/20262027/ligaportugalbetclic/16/4"
+        }
+      ],
+      "observed_values": [
+        "16",
+        "Matchday 16"
+      ],
+      "season_id": "pt-primeira-liga:2026-27",
+      "source_id": "canonical,liga-portugal-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "pt-primeira-liga",
+      "current_value": "Matchday 16",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "CD Nacional",
+        "away_team_id": "openfootball:team:0865900048e1760099a2",
+        "competition_id": "pt-primeira-liga",
+        "fixture_id": "openfootball:fixture:6152fa75b8d0ff4bab66",
+        "home_team": "FC Porto",
+        "home_team_id": "openfootball:team:3e91a3a2d129c27b3706",
+        "kickoff_date": "2026-12-28",
+        "kickoff_utc": "2026-12-28T20:45:00Z",
+        "season_id": "pt-primeira-liga:2026-27",
+        "venue": "Estádio FC Porto"
+      },
+      "entity_key": "openfootball:fixture:6152fa75b8d0ff4bab66",
+      "evidence": [
+        {
+          "authority": 0.85,
+          "content_sha256": "57cac2d6caab5a303d0b846ce523462b4571da10766a128ac0a5102bd0182e7e",
+          "evidence_id": "ev_94d45962212deffb8d56b960",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110229Z_57cac2d6caab5a30.metadata.json",
+          "quote": "{\"round\": \"Matchday 16\", \"date\": \"2026-12-27\", \"team1\": \"FC Porto\", \"team2\": \"CD Nacional\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110229Z_57cac2d6caab5a30.json",
+          "retrieved_at_utc": "2026-12-25T11:02:29Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/pt.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "13355ec28db6e163d80ed1e57ac44e6159177aad03dcbb2935a7cce9137bba4e",
+      "observations": [
+        {
+          "observed_value": "Matchday 16",
+          "retrieved_at_utc": "2026-12-19T09:14:17Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/pt.1.json"
+        },
+        {
+          "observed_value": "16",
+          "retrieved_at_utc": "2026-12-17T12:46:32Z",
+          "source_id": "liga-portugal-official",
+          "source_url": "https://www.ligaportugal.pt/match/20262027/ligaportugalbetclic/16/6"
+        }
+      ],
+      "observed_values": [
+        "16",
+        "Matchday 16"
+      ],
+      "season_id": "pt-primeira-liga:2026-27",
+      "source_id": "canonical,liga-portugal-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 18",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Manchester City FC",
+        "away_team_id": "openfootball:team:8387ad2886b76515bc7d",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:7a1fbbd57e7a2e8c94f3",
+        "home_team": "Everton FC",
+        "home_team_id": "openfootball:team:47aff2df473970acf64a",
+        "kickoff_date": "2026-12-29",
+        "kickoff_utc": "2026-12-29T20:15:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "Hill Dickinson Stadium"
+      },
+      "entity_key": "openfootball:fixture:7a1fbbd57e7a2e8c94f3",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_3c69e1569f5c913d4be58660",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19778.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":18.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.7985753E12,\"label\":\"Tue 29 Dec 2026, 20:15 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.7985753E12,\"label\":\"Tue 29 Dec 2026, 20:15 GMT\"},\"teams\":[{\"team\":{\"name\":\"Everton\",\"club\":{\"name\":\"Everton\",\"shortName\":\"Everton\",\"abbr\":\"EVE\",\"id\":7.0},\"teamType\":\"FIRST\",\"shortName\":\"Everton\",\"id\":7.0}},{\"team\":{\"name\":\"Manchester City\",\"club\":{\"name\":\"Manchester City\",\"shortName\":\"Man City\",\"abbr\":\"MCI\",\"id\":11.0},\"teamType\":\"FIRST\",\"shortName\":\"Man City\",\"id\":11.0}}],\"replay\":false,\"ground\":{\"name\":\"Hill Dickinson Stadium\",\"city\":\"Liverpool\",\"source\":\"OPTA\",\"id\":9308.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129096.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_c35df624a588bdc12709c4de",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 18\", \"date\": \"2026-12-29\", \"time\": \"20:15\", \"team1\": \"Everton FC\", \"team2\": \"Manchester City FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "e2f774193d086a4ce8f2fef718e0260106b6c9c35d5dde60c79c912ea3b3edbd",
+      "observations": [
+        {
+          "observed_value": "Matchday 18",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "18.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "18.0",
+        "Matchday 18"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 18",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Brighton & Hove Albion FC",
+        "away_team_id": "openfootball:team:c736e6ef9c8b4ce017f0",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:7df8ff2390cd34fb2779",
+        "home_team": "Tottenham Hotspur FC",
+        "home_team_id": "openfootball:team:893977c8958614b6fd8d",
+        "kickoff_date": "2026-12-29",
+        "kickoff_utc": "2026-12-29T19:30:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "Tottenham Hotspur Stadium"
+      },
+      "entity_key": "openfootball:fixture:7df8ff2390cd34fb2779",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_d3cffff651c9d20dee57251a",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19778.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":18.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.7985726E12,\"label\":\"Tue 29 Dec 2026, 19:30 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.7985726E12,\"label\":\"Tue 29 Dec 2026, 19:30 GMT\"},\"teams\":[{\"team\":{\"name\":\"Tottenham Hotspur\",\"club\":{\"name\":\"Tottenham Hotspur\",\"shortName\":\"Spurs\",\"abbr\":\"TOT\",\"id\":21.0},\"teamType\":\"FIRST\",\"shortName\":\"Spurs\",\"id\":21.0}},{\"team\":{\"name\":\"Brighton \\u0026 Hove Albion\",\"club\":{\"name\":\"Brighton and Hove Albion\",\"shortName\":\"Brighton\",\"abbr\":\"BHA\",\"id\":131.0},\"teamType\":\"FIRST\",\"shortName\":\"Brighton\",\"id\":131.0}}],\"replay\":false,\"ground\":{\"name\":\"Tottenham Hotspur Stadium\",\"city\":\"London\",\"source\":\"OPTA\",\"id\":3921.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129102.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_03c370980eef5d64e0308f6a",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 18\", \"date\": \"2026-12-29\", \"time\": \"19:30\", \"team1\": \"Tottenham Hotspur FC\", \"team2\": \"Brighton & Hove Albion FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "c0dbe5aa9a650b85ce13d7440a8b839decff478ab155d58ca74253ad8bbd1f0e",
+      "observations": [
+        {
+          "observed_value": "Matchday 18",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "18.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "18.0",
+        "Matchday 18"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "eng-pl",
+      "current_value": "Matchday 18",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Leeds United FC",
+        "away_team_id": "openfootball:team:0e84fadc314f32aa8198",
+        "competition_id": "eng-pl",
+        "fixture_id": "openfootball:fixture:b86fb3e5fdb7c566a748",
+        "home_team": "Hull City AFC",
+        "home_team_id": "openfootball:team:75555985c8e83f91e4da",
+        "kickoff_date": "2026-12-29",
+        "kickoff_utc": "2026-12-29T19:30:00Z",
+        "season_id": "eng-pl:2026-27",
+        "venue": "The MKM Stadium"
+      },
+      "entity_key": "openfootball:fixture:b86fb3e5fdb7c566a748",
+      "evidence": [
+        {
+          "authority": 1.0,
+          "content_sha256": "ab1ac245f08275c52e7758887954b3545a4184ac5a568fe8da687188af714f07",
+          "evidence_id": "ev_04c6f359bfccda445d8b3be8",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "premierleague-official",
+          "metadata_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.metadata.json",
+          "quote": "{\"gameweek\":{\"id\":19778.0,\"compSeason\":{\"label\":\"English Premier League Season 2026/2027\",\"competition\":{\"abbreviation\":\"EN_PR\",\"description\":\"Premier League\",\"level\":\"SEN\",\"source\":\"\",\"id\":1.0},\"id\":841.0},\"gameweek\":18.0,\"competitionPhase\":{\"id\":8163.0,\"type\":\"L\",\"gameweekRange\":[1.0,38.0]}},\"kickoff\":{\"completeness\":3.0,\"millis\":1.7985726E12,\"label\":\"Tue 29 Dec 2026, 19:30 GMT\"},\"provisionalKickoff\":{\"completeness\":3.0,\"millis\":1.7985726E12,\"label\":\"Tue 29 Dec 2026, 19:30 GMT\"},\"teams\":[{\"team\":{\"name\":\"Hull City\",\"club\":{\"name\":\"Hull City\",\"shortName\":\"Hull\",\"abbr\":\"HUL\",\"id\":41.0},\"teamType\":\"FIRST\",\"shortName\":\"Hull\",\"id\":41.0}},{\"team\":{\"name\":\"Leeds United\",\"club\":{\"name\":\"Leeds United\",\"shortName\":\"Leeds\",\"abbr\":\"LEE\",\"id\":9.0},\"teamType\":\"FIRST\",\"shortName\":\"Leeds\",\"id\":9.0}}],\"replay\":false,\"ground\":{\"name\":\"The MKM Stadium\",\"city\":\"Hull\",\"source\":\"OPTA\",\"id\":9569.0},\"neutralGround\":false,\"status\":\"U\",\"phase\":\"0\",\"fixtureType\":\"REGULAR\",\"extraTime\":false,\"shootout\":false,\"goals\":[],\"penaltyShootouts\":[],\"behindClosedDoors\":false,\"id\":129098.0}",
+          "raw_evidence_path": "completion-run/evidence/premierleague-official/20261225T110021Z_ab1ac245f08275c5.json",
+          "retrieved_at_utc": "2026-12-25T11:00:21Z",
+          "source_category": "competition",
+          "source_id": "premierleague-official",
+          "source_name": "Premier League official fixture API",
+          "url": "https://footballapi.pulselive.com/football/fixtures?compSeasons=841&page=0&pageSize=400"
+        },
+        {
+          "authority": 0.85,
+          "content_sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
+          "evidence_id": "ev_e484bbdbacc80956a0111981",
+          "field_name": "round",
+          "historical": false,
+          "independence_group": "openfootball",
+          "metadata_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.metadata.json",
+          "quote": "{\"round\": \"Matchday 18\", \"date\": \"2026-12-29\", \"time\": \"19:30\", \"team1\": \"Hull City AFC\", \"team2\": \"Leeds United FC\"}",
+          "raw_evidence_path": "completion-run/evidence/openfootball/20261225T110224Z_bb91f0ab3e8359df.json",
+          "retrieved_at_utc": "2026-12-25T11:02:24Z",
+          "source_category": "public_dataset",
+          "source_id": "openfootball",
+          "source_name": "OpenFootball football.json",
+          "url": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json"
+        }
+      ],
+      "evidence_failures": [],
+      "evidence_identity_matched": true,
+      "evidence_status": "FOUND",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "638422b4eaedefa0e60dabac151b8241356b1c450288c0388466edce2729e62d",
+      "observations": [
+        {
+          "observed_value": "Matchday 18",
+          "retrieved_at_utc": "2026-12-19T09:14:14Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/en.1.json"
+        },
+        {
+          "observed_value": "18.0",
+          "retrieved_at_utc": "2026-12-17T16:46:38Z",
+          "source_id": "premierleague-official",
+          "source_url": "https://footballapi.pulselive.com/football/fixtures?comps=1&compSeasons=841&page=0&pageSize=1000&sort=asc&statuses=U,L,C&altIds=true"
+        }
+      ],
+      "observed_values": [
+        "18.0",
+        "Matchday 18"
+      ],
+      "season_id": "eng-pl:2026-27",
+      "source_id": "canonical,premierleague-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "pt-primeira-liga",
+      "current_value": "Matchday 16",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "FC Famalicão",
+        "away_team_id": "openfootball:team:5e4afbeaae03b11b62bd",
+        "competition_id": "pt-primeira-liga",
+        "fixture_id": "openfootball:fixture:36fc43e245570d6d2757",
+        "home_team": "Casa Pia AC",
+        "home_team_id": "openfootball:team:487e44e0b44626e03486",
+        "kickoff_date": "2026-12-29",
+        "kickoff_utc": "2026-12-29T18:45:00Z",
+        "season_id": "pt-primeira-liga:2026-27",
+        "venue": "Estádio Casa Pia AC"
+      },
+      "entity_key": "openfootball:fixture:36fc43e245570d6d2757",
+      "evidence": [],
+      "evidence_failures": [],
+      "evidence_identity_matched": false,
+      "evidence_status": "NONE",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "d8d6dec0fa6079e7d0011c2a2d8776eaf0d780b3128ca472fa5ba37aee74038d",
+      "observations": [
+        {
+          "observed_value": "Matchday 16",
+          "retrieved_at_utc": "2026-12-19T09:14:17Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/pt.1.json"
+        },
+        {
+          "observed_value": "16",
+          "retrieved_at_utc": "2026-12-17T12:46:32Z",
+          "source_id": "liga-portugal-official",
+          "source_url": "https://www.ligaportugal.pt/match/20262027/ligaportugalbetclic/16/1"
+        }
+      ],
+      "observed_values": [
+        "16",
+        "Matchday 16"
+      ],
+      "season_id": "pt-primeira-liga:2026-27",
+      "source_id": "canonical,liga-portugal-official",
+      "state": "CONFLICTING"
+    },
+    {
+      "abstain_reason": "",
+      "competition_id": "pt-primeira-liga",
+      "current_value": "Matchday 16",
+      "dataset": "fixtures",
+      "entity": {
+        "away_team": "Sporting Clube de Portugal",
+        "away_team_id": "openfootball:team:60332da1e5ffbc6eb794",
+        "competition_id": "pt-primeira-liga",
+        "fixture_id": "openfootball:fixture:6db56ba37f2cb9bbf885",
+        "home_team": "Sport Lisboa e Benfica",
+        "home_team_id": "openfootball:team:ed5de77c1698ff01aea4",
+        "kickoff_date": "2026-12-29",
+        "kickoff_utc": "2026-12-29T20:45:00Z",
+        "season_id": "pt-primeira-liga:2026-27",
+        "venue": "Estádio SL Benfica"
+      },
+      "entity_key": "openfootball:fixture:6db56ba37f2cb9bbf885",
+      "evidence": [],
+      "evidence_failures": [],
+      "evidence_identity_matched": false,
+      "evidence_status": "NONE",
+      "field_name": "round",
+      "inference_warning": "",
+      "item_id": "62c88a82e030497fcc934a188a0dfcd771ded0c054ab4acaaf0c4a49edfc296e",
+      "observations": [
+        {
+          "observed_value": "Matchday 16",
+          "retrieved_at_utc": "2026-12-19T09:14:17Z",
+          "source_id": "canonical",
+          "source_url": "https://github.com/openfootball/football.json/blob/master/2026-27/pt.1.json"
+        },
+        {
+          "observed_value": "16",
+          "retrieved_at_utc": "2026-12-17T12:46:32Z",
+          "source_id": "liga-portugal-official",
+          "source_url": "https://www.ligaportugal.pt/match/20262027/ligaportugalbetclic/16/8"
+        }
+      ],
+      "observed_values": [
+        "16",
+        "Matchday 16"
+      ],
+      "season_id": "pt-primeira-liga:2026-27",
+      "source_id": "canonical,liga-portugal-official",
+      "state": "CONFLICTING"
+    }
+  ],
+  "queue_sha256": "0fe28e0b3b75d5dc03e69b545c507cba0d6399832742357fb4c37864fb746742",
+  "queue_version": "completion-investigation-queue-v1"
+}
