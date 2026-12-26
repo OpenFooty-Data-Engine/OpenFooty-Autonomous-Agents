@@ -25,6 +25,7 @@ class LedgerTransportError(LedgerStoreError):
 
 _T = TypeVar("_T")
 
+from openfooty_agents.coordinator.failures import LEASE_EXPIRED, validate_failure_class
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, validate_task
 
 
@@ -138,7 +139,8 @@ def recover_expired_claims(snapshot: LedgerSnapshot, now: datetime) -> LedgerSna
         tasks[task.task_id] = replace(
             task, status=status, owner=None, attempts=attempts,
             last_error="Task claim lease expired before a terminal result",
-            attempt_history=task.attempt_history + (f"attempt={attempts};failure=lease_expired",),
+            failure_class=LEASE_EXPIRED,
+            attempt_history=task.attempt_history + (f"attempt={attempts};failure={LEASE_EXPIRED}",),
         )
     updated = LedgerSnapshot(
         tasks=tuple(tasks[task.task_id] for task in snapshot.tasks),
@@ -267,6 +269,7 @@ def finish_task(
     now: datetime,
     success: bool,
     error: str = "",
+    failure_class: str = "",
 ) -> LedgerSnapshot:
     validate_snapshot(snapshot)
     current = _aware(now)
@@ -280,6 +283,7 @@ def finish_task(
                 status=TaskStatus.COMPLETED if success else TaskStatus.FAILED,
                 owner=None,
                 last_error="" if success else (error[:1000] or "Task failed"),
+                failure_class="" if success else validate_failure_class(failure_class),
             )
             if task.task_id == task_id else task
         )
@@ -356,6 +360,7 @@ def decode_snapshot(raw: str) -> LedgerSnapshot:
                 repair_head_sha=item.get("repair_head_sha", ""),
                 repair_pr_base_sha=item.get("repair_pr_base_sha", ""),
                 created_at=item.get("created_at", ""),
+                failure_class=item.get("failure_class", ""),
             ))
         claims = tuple(TaskClaim(**claim) for claim in payload["claims"])
     except (KeyError, TypeError, ValueError) as exc:

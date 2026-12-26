@@ -8,6 +8,7 @@ import re
 from typing import Iterable
 
 from openfooty_agents.contracts.role_contract import Role, TASK_ROLES, is_allowed_repository
+from openfooty_agents.coordinator.failures import validate_failure_class
 from openfooty_agents.providers.routing import FailureKind
 
 _SCAN_ID = re.compile(r"^[0-9a-f]{64}$")
@@ -58,6 +59,9 @@ class Task:
     repair_of: str | None = None
     role: str = Role.ENGINEERING.value
     attempt_history: tuple[str, ...] = ()
+    # Diagnosis category written where the failure is known, so a terminal
+    # record does not have to be re-derived by matching error prose.
+    failure_class: str = ""
     repair_pull_request: int | None = None
     repair_branch: str = ""
     repair_head_sha: str = ""
@@ -199,6 +203,7 @@ def validate_task(task: Task) -> None:
         or any(not isinstance(item, str) or not item.strip() or len(item) > 120 for item in task.attempt_history)
     ):
         raise ValueError("Task attempt history is invalid or exceeds its retention bound")
+    validate_failure_class(task.failure_class)
     item_ids = [item.item_id for item in task.work_items]
     if len(item_ids) != len(set(item_ids)) or any(not item_id.strip() for item_id in item_ids):
         raise ValueError("Work item IDs must be non-empty and unique")
@@ -243,6 +248,7 @@ def split_task(task: Task, max_items: int = 2) -> tuple[Task, ...]:
             attempts=0,
             checkpoint="",
             last_error="",
+            failure_class="",
             attempt_history=(),
         ))
     return tuple(chunks)
@@ -289,16 +295,26 @@ def select_ready_tasks(
     return tuple(selected)
 
 
-def apply_failure(task: Task, failure: FailureKind | str, reason: str = "") -> Task:
-    """Retry bounded repairable failures; defer cooldowns without consuming attempts."""
+def apply_failure(
+    task: Task, failure: FailureKind | str, reason: str = "",
+    *, failure_class: str = "",
+) -> Task:
+    """Retry bounded repairable failures; defer cooldowns without consuming attempts.
+
+    ``failure_class`` overrides the class derived from ``failure`` for terminal
+    states the coordinator decides itself (a closed pull request is an
+    invalid-output attempt, but the diagnosis is ``pull_request_closed``).
+    """
     validate_task(task)
     try:
         kind = FailureKind(failure)
     except (TypeError, ValueError):
         kind = FailureKind.UNKNOWN
+    stored_class = validate_failure_class(failure_class) or kind.value
 
     if kind is FailureKind.COOLDOWN:
-        # No provider request was made and no task attempt was consumed.
+        # No provider request was made and no task attempt was consumed, so the
+        # record keeps the class of whatever failure it last recorded.
         return replace(
             task, status=TaskStatus.QUEUED, owner=None,
             last_error="A configured provider or GitHub API is temporarily rate limited or cooling down",
@@ -309,16 +325,19 @@ def apply_failure(task: Task, failure: FailureKind | str, reason: str = "") -> T
         return replace(
             task, status=status, attempts=attempts,
             last_error=reason[:1000] or kind.value,
+            failure_class=stored_class,
             attempt_history=task.attempt_history + (f"attempt={attempts};failure={kind.value}",),
         )
     if kind in (FailureKind.QUOTA_EXHAUSTED, FailureKind.CONFIGURATION,
                 FailureKind.PERMISSION, FailureKind.UNKNOWN):
         return replace(
             task, status=TaskStatus.BLOCKED, last_error=reason[:1000] or kind.value,
+            failure_class=stored_class,
             attempt_history=task.attempt_history + (f"attempt={task.attempts};failure={kind.value}",),
         )
     return replace(
         task, status=TaskStatus.FAILED, last_error=reason[:1000] or kind.value,
+        failure_class=stored_class,
         attempt_history=task.attempt_history + (f"attempt={task.attempts};failure={kind.value}",),
     )
 

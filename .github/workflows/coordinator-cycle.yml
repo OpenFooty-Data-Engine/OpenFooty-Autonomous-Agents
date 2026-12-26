@@ -30,6 +30,10 @@ jobs:
     permissions:
       contents: write
       issues: write
+      # The task health monitor closes superseded coordinator-run alerts once a
+      # later run succeeds, which needs to read workflow runs. A job-level block
+      # replaces the workflow-level one, so this must be repeated here.
+      actions: read
     steps:
       - name: Checkout central control plane without persisting credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

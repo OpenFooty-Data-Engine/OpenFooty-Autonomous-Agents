@@ -13,20 +13,34 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Iterable, Mapping
 
-ABANDONED_PR = "abandoned_pull_request"
-MODEL_CONTRACT = "model_output_contract"
-ISOLATED_TESTS = "isolated_test_failure"
-SANDBOX_ACCEPTANCE = "sandbox_acceptance_mismatch"
-CLOSED_REPAIR = "closed_repair_target"
-WEAKENED_TESTS = "weakened_test_coverage"
-INFRASTRUCTURE = "infrastructure_or_transient"
-UNCLASSIFIED = "unclassified"
+from openfooty_agents.coordinator.failures import (
+    ABANDONED_PULL_REQUEST, BASE_DESCENT_MISMATCH, CLOSED_REPAIR_TARGET,
+    EVIDENCE_UNPROVEN, INFRASTRUCTURE_OR_TRANSIENT, ISOLATED_TEST_FAILURE,
+    MODEL_OUTPUT_CONTRACT, SANDBOX_ACCEPTANCE_MISMATCH, UNCLASSIFIED,
+    WEAKENED_TEST_COVERAGE, category_for,
+)
+
+ABANDONED_PR = ABANDONED_PULL_REQUEST
+MODEL_CONTRACT = MODEL_OUTPUT_CONTRACT
+ISOLATED_TESTS = ISOLATED_TEST_FAILURE
+SANDBOX_ACCEPTANCE = SANDBOX_ACCEPTANCE_MISMATCH
+CLOSED_REPAIR = CLOSED_REPAIR_TARGET
+WEAKENED_TESTS = WEAKENED_TEST_COVERAGE
+INFRASTRUCTURE = INFRASTRUCTURE_OR_TRANSIENT
 
 # Ordered: the first matching prefix wins, so a specific reason is never
 # swallowed by a broader one.
 _RULES: tuple[tuple[str, str], ...] = (
     ("Published pull request was closed without merge", ABANDONED_PR),
     ("Reviewed pull request is closed; a repair cannot be published", CLOSED_REPAIR),
+    # The two dominant terminal reasons in the live ledger. They are evidence
+    # bookkeeping, not engineering defects, and must never read as unclassified.
+    ("Merged pull request lacks valid exact-head completion evidence", EVIDENCE_UNPROVEN),
+    ("Merged pull request does not descend from the tested base", BASE_DESCENT_MISMATCH),
+    ("PR commit parent does not match the tested review checkpoint", BASE_DESCENT_MISMATCH),
+    ("Published PR tree does not match the tested review checkpoint", EVIDENCE_UNPROVEN),
+    ("Review checkpoint is invalid", EVIDENCE_UNPROVEN),
+    ("Task claim lease expired before a terminal result", INFRASTRUCTURE),
     ("Patch weakens test coverage", WEAKENED_TESTS),
     ("Model proposal rejected by patch contract", MODEL_CONTRACT),
     ("Model proposal did not satisfy the strict patch contract", MODEL_CONTRACT),
@@ -56,10 +70,13 @@ class Record:
     attempts: int
     status: str
     reason: str
+    # Written by the coordinator when the failure happened. Older records have
+    # no class and fall back to the reason text below.
+    failure_class: str = ""
 
     @property
     def category(self) -> str:
-        return classify(self.reason)
+        return category_for(self.failure_class) or classify(self.reason)
 
 
 @dataclass
@@ -103,6 +120,7 @@ def _records(tasks: Iterable[dict]) -> tuple[Record, ...]:
             attempts=int(task.get("attempts", 0) or 0),
             status=str(task.get("status", "")),
             reason=str(task.get("last_error") or ""),
+            failure_class=str(task.get("failure_class") or ""),
         ))
     return tuple(records)
 

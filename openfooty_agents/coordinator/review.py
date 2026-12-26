@@ -10,6 +10,9 @@ from openfooty_agents.contracts.role_contract import Role, is_allowed_repository
 from openfooty_agents.coordinator.completion import (
     StaleReviewCheckpointError, completion_evidence_errors,
 )
+from openfooty_agents.coordinator.failures import (
+    BASE_MOVED, EVIDENCE_STALE, PULL_REQUEST_CLOSED,
+)
 from openfooty_agents.coordinator.ledger import LedgerSnapshot, mutate_snapshot
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, apply_failure, validate_task
 from openfooty_agents.providers.routing import FailureKind
@@ -554,6 +557,7 @@ def _settle_blocked_review(task: Task, evidence_reader) -> Task | None:
                 task, FailureKind.INVALID_OUTPUT,
                 "Published pull request was closed without merge "
                 f"(PR #{checkpoint.pull_request})",
+                failure_class=PULL_REQUEST_CLOSED,
             ),
             checkpoint="", owner=None,
         )
@@ -576,6 +580,7 @@ def _settle_blocked_review(task: Task, evidence_reader) -> Task | None:
                 "Merged pull request does not descend from the tested base; "
                 "completion could not be verified"
             ),
+            failure_class=BASE_MOVED,
         )
     except Exception:
         return None
@@ -598,6 +603,7 @@ def _settle_blocked_review(task: Task, evidence_reader) -> Task | None:
             "Merged pull request lacks valid exact-head completion evidence; "
             "operator reconciliation required"
         ),
+        failure_class=EVIDENCE_STALE,
     )
 
 
@@ -671,6 +677,7 @@ def reconcile_review_once(
                 tasks[task.task_id] = replace(
                     task, status=TaskStatus.BLOCKED, owner=None,
                     last_error="Review checkpoint is invalid; operator repair required",
+                    failure_class=EVIDENCE_STALE,
                 )
                 blocked.append(task.task_id)
                 changed = True
@@ -706,6 +713,7 @@ def reconcile_review_once(
                             "Merged pull request does not descend from the tested base; "
                             "completion could not be verified"
                         ),
+                        failure_class=BASE_MOVED,
                     )
                     failed.append(task.task_id)
                 else:
@@ -715,6 +723,7 @@ def reconcile_review_once(
                             "PR commit parent does not match the tested review checkpoint; "
                             "operator reconciliation required"
                         ),
+                        failure_class=BASE_MOVED,
                     )
                     blocked.append(task.task_id)
                 changed = True
@@ -729,6 +738,7 @@ def reconcile_review_once(
                 retried = apply_failure(
                     task, FailureKind.INVALID_OUTPUT,
                     "Published pull request was closed without merge",
+                    failure_class=PULL_REQUEST_CLOSED,
                 )
                 tasks[task.task_id] = replace(retried, checkpoint="", owner=None)
                 changed = True
@@ -759,6 +769,7 @@ def reconcile_review_once(
                         "Published PR tree does not match the tested review checkpoint; "
                         "operator reconciliation required"
                     ),
+                    failure_class=EVIDENCE_STALE,
                 )
                 blocked.append(task.task_id)
                 changed = True
@@ -779,6 +790,7 @@ def reconcile_review_once(
                             "Merged pull request lacks valid exact-head completion evidence; "
                             "operator reconciliation required"
                         ),
+                        failure_class=EVIDENCE_STALE,
                     )
                     blocked.append(task.task_id)
                     changed = True
@@ -831,6 +843,7 @@ def reconcile_review_once(
                             "Merged pull request lacks valid exact-head completion evidence; "
                             "operator reconciliation required"
                         ),
+                        failure_class=EVIDENCE_STALE,
                     )
                     blocked.append(task.task_id)
                     changed = True
@@ -953,6 +966,7 @@ def reconcile_review_once(
                         "Published pull request was closed without merge "
                         f"(PR #{checkpoint.pull_request})"
                     ),
+                    failure_class=EVIDENCE_STALE if merged else PULL_REQUEST_CLOSED,
                 )
             else:
                 continue

@@ -19,6 +19,12 @@ from openfooty_agents.integrations.github_ledger import (
 
 _API_ROOT = "https://api.github.com"
 _ALERT_PREFIX = "[Agent Alert]"
+_COORDINATOR_RUN_TITLE = f"{_ALERT_PREFIX} Coordinator run "
+_COORDINATOR_WORKFLOW = "coordinator-cycle.yml"
+_COORDINATOR_RUN_ALERT_BODY = (
+    "Resolved: a later production coordinator run succeeded. "
+    "This alert records one historical failed run."
+)
 _FAILURE_CONCLUSIONS = {"failure", "timed_out", "cancelled"}
 # Alert publishing is best-effort: both coordinator workers run the monitor at
 # the same time, so writes are paced and throttled responses are retried.
@@ -67,6 +73,7 @@ def build_task_alerts(snapshot, now: datetime) -> tuple[AgentAlert, ...]:
             continue
         key = f"task:{task.task_id}"
         title = f"{_ALERT_PREFIX} Task {_safe(task.task_id, 80)}"
+        failure_class = getattr(task, "failure_class", "") or ""
         body = (
             "## Autonomous agent task alert\n\n"
             f"- **Task ID:** `{_safe(task.task_id, 100)}`\n"
@@ -75,6 +82,7 @@ def build_task_alerts(snapshot, now: datetime) -> tuple[AgentAlert, ...]:
             f"- **Agent seat:** `{_safe(task.role, 80)}`\n"
             f"- **State:** `{state}`\n"
             f"- **Attempts:** {task.attempts}/{task.max_attempts}\n"
+            f"- **Failure class:** {f'`{_safe(failure_class, 60)}`' if failure_class else 'not recorded (legacy record)'}\n"
             f"- **Last recorded error:** {_safe(task.last_error, 1000) or 'No error detail recorded'}\n\n"
             f"{explanation}\n"
         )
@@ -112,7 +120,7 @@ def build_workflow_alert(event: object) -> AgentAlert | None:
     run_id = run.get("id")
     if isinstance(run_id, bool) or not isinstance(run_id, int) or run_id < 1:
         return None
-    title = f"{_ALERT_PREFIX} Coordinator run {run_id}"
+    title = f"{_COORDINATOR_RUN_TITLE}{run_id}"
     body = (
         "## Production coordinator workflow failed\n\n"
         f"- **Run ID:** {run_id}\n"
@@ -244,6 +252,55 @@ class GitHubIssueAlertSink:
                 closed += 1
         return {"created": created, "updated": updated, "closed": closed}
 
+    def _latest_successful_coordinator_run_id(self) -> int | None:
+        owner, name = DEFAULT_REPOSITORY.split("/", 1)
+        payload = self._request(
+            "GET",
+            f"/repos/{quote(owner)}/{quote(name)}/actions/workflows/"
+            f"{_COORDINATOR_WORKFLOW}/runs?status=success&per_page=1",
+        )
+        if not isinstance(payload, dict):
+            return None
+        runs = payload.get("workflow_runs")
+        if not isinstance(runs, list) or not runs:
+            return None
+        run_id = runs[0].get("id") if isinstance(runs[0], dict) else None
+        if isinstance(run_id, bool) or not isinstance(run_id, int) or run_id < 1:
+            return None
+        return run_id
+
+    def close_superseded_workflow_alerts(self) -> int:
+        """Close per-run coordinator alerts once a later run has succeeded.
+
+        A scheduled failure alert is resolved by the next green run. Without
+        this, every failed run leaves an issue open forever and the alert
+        channel stops meaning anything.
+        """
+        latest = self._latest_successful_coordinator_run_id()
+        if latest is None:
+            return 0
+        owner, name = DEFAULT_REPOSITORY.split("/", 1)
+        prefix = f"/repos/{quote(owner)}/{quote(name)}"
+        closed = 0
+        for issue in self._all_alert_issues():
+            title = issue.get("title")
+            if not isinstance(title, str) or not title.startswith(_COORDINATOR_RUN_TITLE):
+                continue
+            if issue.get("state") != "open":
+                continue
+            suffix = title[len(_COORDINATOR_RUN_TITLE):].strip()
+            if not suffix.isdigit() or int(suffix) >= latest:
+                continue
+            number = issue.get("number")
+            if isinstance(number, int):
+                self._request("PATCH", f"{prefix}/issues/{number}", {
+                    "state": "closed",
+                    "body": (issue.get("body") or "") + "\n\n" + _COORDINATOR_RUN_ALERT_BODY,
+                })
+                closed += 1
+                time.sleep(self.write_interval)
+        return closed
+
     def create_workflow_alert(self, alert: AgentAlert) -> bool:
         issues = self._all_alert_issues()
         existing = next((item for item in issues if item.get("title") == alert.title), None)
@@ -278,6 +335,13 @@ def main() -> int:
         version = store.load()
         alerts = build_task_alerts(version.snapshot, datetime.now(timezone.utc))
         result = sink.sync_task_alerts(alerts)
+        try:
+            result["workflow_alerts_closed"] = sink.close_superseded_workflow_alerts()
+        except (AlertSinkError, RuntimeError):
+            # Reading workflow runs needs `actions: read`. Cleanup is a
+            # convenience; it must never fail the alert sync that carries the
+            # real signal.
+            result["workflow_alerts_closed"] = None
     except AlertSinkError as exc:
         # The status code is safe to publish; the response body is not.
         print(json.dumps({
