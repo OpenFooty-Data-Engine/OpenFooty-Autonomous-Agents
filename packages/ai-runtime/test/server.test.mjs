@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import net from "node:net";
 import { test } from "node:test";
 import { createSidecar } from "../src/server.mjs";
 
@@ -105,4 +106,28 @@ test("unknown routes are refused without echoing the path back", async () => {
 
 test("a short token is rejected at construction, not at request time", () => {
   assert.throws(() => createSidecar({ token: "short" }), /at least 16 characters/);
+});
+
+test("a malformed request target is refused instead of throwing", async () => {
+  await withSidecar({}, async (base) => {
+    const { port } = new URL(base);
+    const reply = await new Promise((resolve, reject) => {
+      const socket = net.connect(Number(port), "127.0.0.1", () => {
+        socket.write("GET http:// HTTP/1.1\r\nhost: 127.0.0.1\r\nconnection: close\r\n\r\n");
+      });
+      let data = "";
+      socket.on("data", (chunk) => { data += chunk.toString(); });
+      socket.on("end", () => resolve(data));
+      socket.on("error", reject);
+    });
+    assert.match(reply, /^HTTP\/1\.1 400/);
+  });
+});
+
+test("a token that differs only in its last character is still refused", async () => {
+  await withSidecar({}, async (base) => {
+    const almost = `${TOKEN.slice(0, -1)}${TOKEN.endsWith("9") ? "8" : "9"}`;
+    const response = await fetch(`${base}/v1/generate`, request(valid, { authorization: `Bearer ${almost}` }));
+    assert.equal(response.status, 401);
+  });
 });

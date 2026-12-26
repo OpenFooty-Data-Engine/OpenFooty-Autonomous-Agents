@@ -1,8 +1,20 @@
+import { timingSafeEqual } from "node:crypto";
 import { createServer as createHttpServer } from "node:http";
 import { ContractError, failure, validateRequest } from "./contract.mjs";
 import { generateOnce } from "./generate.mjs";
 
 const MAX_BODY_BYTES = 1_000_000;
+
+/**
+ * The token is compared in constant time: the sidecar listens on loopback, and a
+ * local process should not be able to guess it one byte at a time.
+ */
+function tokenMatches(header, token) {
+  if (typeof header !== "string") return false;
+  const provided = Buffer.from(header, "utf8");
+  const expected = Buffer.from(`Bearer ${token}`, "utf8");
+  return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
 
 function send(response, status, body) {
   const payload = JSON.stringify(body);
@@ -48,12 +60,28 @@ export function createSidecar({
   const allowed = new Set(allowedModels);
 
   return createHttpServer(async (request, response) => {
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    if (request.method === "GET" && url.pathname === "/health") {
+    try {
+      await handle(request, response);
+    } catch (error) {
+      // A handler bug must not take the sidecar down; the caller sees a fault.
+      if (!response.headersSent) send(response, 500, failure("unknown", String(error)));
+      else response.end();
+    }
+  });
+
+  async function handle(request, response) {
+    let pathname;
+    try {
+      pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    } catch {
+      send(response, 400, failure("configuration", "request target is not a URL"));
+      return;
+    }
+    if (request.method === "GET" && pathname === "/health") {
       send(response, 200, { ok: true });
       return;
     }
-    if (url.pathname !== "/v1/generate") {
+    if (pathname !== "/v1/generate") {
       send(response, 404, failure("configuration", "unknown route"));
       return;
     }
@@ -61,7 +89,7 @@ export function createSidecar({
       send(response, 405, failure("configuration", "use POST"));
       return;
     }
-    if (request.headers.authorization !== `Bearer ${token}`) {
+    if (!tokenMatches(request.headers.authorization, token)) {
       send(response, 401, failure("permission", "missing or wrong bearer token"));
       return;
     }
@@ -86,7 +114,7 @@ export function createSidecar({
       return;
     }
     send(response, 200, await generateOnce(body, { modelFactory, sdk }));
-  });
+  }
 }
 
 export async function startSidecar({ env = process.env } = {}) {
