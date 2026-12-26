@@ -1,0 +1,24 @@
+{
+  "name": "@openfooty/ai-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Single-attempt AI SDK executor behind Python-owned routing policy",
+  "main": "src/server.mjs",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "peerDependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.112",
+    "ai": "^7.1.20"
+  },
+  "peerDependenciesMeta": {
+    "ai": {
+      "optional": true
+    },
+    "@ai-sdk/openai-compatible": {
+      "optional": true
+    }
+  }
+}
