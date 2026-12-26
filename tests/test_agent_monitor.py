@@ -40,13 +40,17 @@ class AgentMonitorTests(unittest.TestCase):
         failed = replace(
             task(), task_id="issue-902", status=TaskStatus.FAILED,
             attempts=3, last_error="Executor failed (invalid_output)",
+            failure_class="invalid_output",
         )
         alerts = build_task_alerts(LedgerSnapshot((blocked, failed)), NOW)
         self.assertEqual(len(alerts), 2)
         self.assertIn("issue-901", alerts[0].title)
         self.assertIn("blocked", alerts[0].body)
+        # A legacy record has no class; the body says so rather than inventing one.
+        self.assertIn("Failure class:** not recorded", alerts[0].body)
         self.assertIn("issue-902", alerts[1].title)
         self.assertIn("3/3", alerts[1].body)
+        self.assertIn("`invalid_output`", alerts[1].body)
 
     def test_alerts_expired_worker_lease_before_recovery(self):
         running = replace(
@@ -157,7 +161,63 @@ class AlertSinkRetryTests(unittest.TestCase):
         self.assertIn("403", str(caught.exception))
 
 
+class SupersededWorkflowAlertTests(unittest.TestCase):
+    """A failed-run alert is resolved by the next green coordinator run."""
+
+    def _sink(self, issues, latest_success):
+        from openfooty_agents.coordinator.monitor import GitHubIssueAlertSink
+
+        class Sink(GitHubIssueAlertSink):
+            def __init__(self):
+                super().__init__("token", write_interval_seconds=0)
+                self.requests = []
+
+            def _request(self, method, path, payload=None):
+                self.requests.append((method, path, payload))
+                if "/actions/workflows/" in path:
+                    if latest_success is None:
+                        return {"workflow_runs": []}
+                    return {"workflow_runs": [{"id": latest_success}]}
+                if method == "GET" and "/issues" in path:
+                    return issues
+                return {}
+
+        return Sink()
+
+    def test_alerts_from_runs_older_than_the_last_success_are_closed(self):
+        issues = [
+            {"number": 11, "state": "open", "title": "[Agent Alert] Coordinator run 500", "body": "old"},
+            {"number": 12, "state": "open", "title": "[Agent Alert] Coordinator run 900", "body": "new"},
+            {"number": 13, "state": "open", "title": "[Agent Alert] Task issue-1", "body": "task"},
+        ]
+        sink = self._sink(issues, latest_success=700)
+        self.assertEqual(sink.close_superseded_workflow_alerts(), 1)
+        patches = [item for item in sink.requests if item[0] == "PATCH"]
+        self.assertEqual([item[1].rsplit("/", 1)[-1] for item in patches], ["11"])
+        self.assertEqual(patches[0][2]["state"], "closed")
+
+    def test_no_close_when_no_run_has_succeeded(self):
+        issues = [
+            {"number": 11, "state": "open", "title": "[Agent Alert] Coordinator run 500", "body": "old"},
+        ]
+        sink = self._sink(issues, latest_success=None)
+        self.assertEqual(sink.close_superseded_workflow_alerts(), 0)
+        self.assertEqual([item for item in sink.requests if item[0] == "PATCH"], [])
+
+    def test_an_already_closed_issue_is_left_alone(self):
+        issues = [
+            {"number": 11, "state": "closed", "title": "[Agent Alert] Coordinator run 500", "body": "old"},
+        ]
+        sink = self._sink(issues, latest_success=700)
+        self.assertEqual(sink.close_superseded_workflow_alerts(), 0)
+
+
 class CoordinatorMonitorWorkflowTests(unittest.TestCase):
+    def test_monitor_declares_actions_read_for_run_lookup(self):
+        from pathlib import Path
+        workflow = Path(".github/workflows/agent-health-monitor.yml").read_text()
+        self.assertIn("actions: read", workflow)
+
     def test_health_alerts_run_in_one_worker_only(self):
         from pathlib import Path
         workflow = Path(".github/workflows/coordinator-cycle.yml").read_text()
