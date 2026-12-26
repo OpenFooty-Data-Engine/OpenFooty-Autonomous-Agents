@@ -212,13 +212,57 @@ class SupersededWorkflowAlertTests(unittest.TestCase):
         self.assertEqual(sink.close_superseded_workflow_alerts(), 0)
 
 
+MONITOR_COMMAND = "python -m openfooty_agents.coordinator.monitor"
+
+
+def _permission_scope(lines: list[str], start: int) -> set[str]:
+    """Read a ``permissions:`` block whose key line is ``start``."""
+    granted = set()
+    for line in lines[start + 1:]:
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent <= len(lines[start]) - len(lines[start].lstrip()):
+            break
+        granted.add(line.strip())
+    return granted
+
+
+def _effective_monitor_permissions(text: str) -> set[str]:
+    """Return the permission set the monitor job actually runs with.
+
+    A job-level ``permissions`` block replaces the workflow-level one, so
+    finding the string somewhere in the file proves nothing.
+    """
+    lines = text.splitlines()
+    jobs_at = next(i for i, line in enumerate(lines) if line.rstrip() == "jobs:")
+    top = set()
+    for index, line in enumerate(lines[:jobs_at]):
+        if line.rstrip() == "permissions:":
+            top = _permission_scope(lines, index)
+    starts = [
+        index for index, line in enumerate(lines[jobs_at:], start=jobs_at)
+        if len(line) - len(line.lstrip()) == 2 and line.strip().endswith(":")
+    ]
+    for position, start in enumerate(starts):
+        end = starts[position + 1] if position + 1 < len(starts) else len(lines)
+        block = lines[start:end]
+        if not any(MONITOR_COMMAND in line for line in block):
+            continue
+        for offset, line in enumerate(block):
+            if line.strip() == "permissions:":
+                return _permission_scope(lines, start + offset)
+        return top
+    raise AssertionError("no job in this workflow runs the monitor")
+
+
 class CoordinatorMonitorWorkflowTests(unittest.TestCase):
     def test_every_monitor_caller_can_read_run_conclusions(self):
         from pathlib import Path
         for name in ("agent-health-monitor.yml", "coordinator-cycle.yml"):
-            workflow = Path(".github/workflows") / name
+            text = (Path(".github/workflows") / name).read_text()
             self.assertIn(
-                "actions: read", workflow.read_text(),
+                "actions: read", _effective_monitor_permissions(text),
                 f"{name} runs the monitor but cannot read the run it must resolve",
             )
 
