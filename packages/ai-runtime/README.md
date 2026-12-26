@@ -39,17 +39,44 @@ reads that file and fails if the two lists drift.
 Transport answers are `400` (bad request, or model outside the allowlist), `401`
 (bad token), `403` (`AI_SDK_ZERO_COST_CONFIRMED` not true), `404`, `405`.
 
+## Variables
+
+Two groups of variables meet in this process, and they answer different questions.
+The `AI_SDK_*` names belong to the sidecar itself (its own gate and its own
+allowlist). The `AI_GATEWAY_*`, `GEMINI_*`, `NVIDIA_*` and `CLOUDFLARE_*` names
+belong to the providers it calls. The sidecar does not read the Python provider
+configuration: it receives a provider id and a model in each request and reads the
+credential for that provider from its own environment.
+
+| Variable | Read by | Meaning |
+| --- | --- | --- |
+| `AI_SDK_ZERO_COST_CONFIRMED` | sidecar | `true` or every request is refused with `403` |
+| `AI_SDK_ALLOWED_MODELS` | sidecar | comma-separated `provider:model` pairs; anything else is `400` |
+| `AI_RUNTIME_TOKEN` | sidecar, Python client | bearer token, at least 16 characters, loopback only |
+| `AI_RUNTIME_PORT` | sidecar | port to listen on, default 8791 |
+| `AI_GATEWAY_BASE_URL` | `ai-gateway` provider | the owner's OpenAI-compatible gateway |
+| `AI_GATEWAY_API_KEY` | `ai-gateway` provider | optional; with no key no Authorization header is sent |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | `workers-ai` provider | account-scoped Workers AI URL |
+| `GEMINI_API_KEY` | `gemini` provider | Gemini's OpenAI-compatible surface |
+| `NVIDIA_API_KEY`, `NVIDIA_BASE_URL` | `nvidia` provider | NIM; the base URL may be repinned |
+| `AI_SDK_BASE_URL`, `AI_SDK_API_KEY` | `openai-compatible` provider | any other OpenAI-compatible endpoint |
+
+So a request for `{"provider": "ai-gateway", "model": "openai/gpt-oss-120b"}`
+needs `AI_GATEWAY_BASE_URL`, and `AI_SDK_ALLOWED_MODELS` must contain
+`ai-gateway:openai/gpt-oss-120b`. A model reaches a provider only when both the
+allowlist and that provider's own configuration agree, and the sidecar refuses
+anything else with a fixed reason rather than guessing.
+
+The `openai-compatible` provider keeps the `AI_SDK_*` names on purpose: its job is
+to reach an endpoint that is not one of the four above, and the Python provider
+entry that used to hold those names is now `ai_gateway`.
+
 ## Cost and credential rules
 
 - `AI_SDK_ZERO_COST_CONFIRMED=true` is required. Without it every attempt is
   refused; the sidecar cannot spend by accident.
-- `AI_SDK_ALLOWED_MODELS` is a comma-separated `provider:model` allowlist. A model
-  that is not named there is refused, so a typo cannot reach a paid model.
-- Provider credentials are read from the sidecar's own environment
-  (`CLOUDFLARE_API_TOKEN`, `GEMINI_API_KEY`, `NVIDIA_API_KEY`, `AI_GATEWAY_API_KEY`,
-  `AI_SDK_API_KEY`) and never from a request body, which keeps request logs safe to
-  keep. `ai-gateway` needs only `AI_GATEWAY_BASE_URL`: with no key it sends no
-  Authorization header, matching the direct adapter.
+- Provider credentials are read from the sidecar's own environment and never from
+  a request body, which keeps request logs safe to keep.
 - The server binds `127.0.0.1` only. The Python client refuses a non-loopback
   `base_url` unless `allow_remote` is passed deliberately.
 
