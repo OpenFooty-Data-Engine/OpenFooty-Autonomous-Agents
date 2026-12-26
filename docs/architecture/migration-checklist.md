@@ -14,7 +14,7 @@ Each item lists *definition of done* and the command or artefact that proves it.
 
 | # | Item | DoD | Proof |
 | --- | --- | --- | --- |
-| 0.1 | Approve D1–D9 from [target-architecture.md](target-architecture.md) §13 | written decision in the PR that starts Phase 1 | PR description |
+| 0.1 | Approve D1–D9 from [target-architecture-operations.md](target-architecture-operations.md) §13 | written decision in the PR that starts Phase 1 | PR description |
 | 0.2 | Decide the `ai_sdk` naming collision (existing gateway entry vs new SDK layer) | one name per concept; `config/provider_manifest.json` and `agent_roster.json` consistent | `grep -r ai_sdk` returns only the renamed entry or the new package |
 | 0.3 | Confirm `$0` policy is retained for everything in scope | `config/agent_roster.json.cost_policy.maximum_spend == 0` unchanged | diff shows no change |
 
@@ -72,7 +72,7 @@ Proof: run URLs.
 
 ## Phase 2 — Repository authorisation registry (Part 6)
 
-- [ ] `config/repositories.json` with the schema in [target-architecture.md](target-architecture.md) §8, **seeded from today's `ALLOWED_REPOSITORIES`, `ALLOWED_ORGANIZATIONS`, `merge_policy.json` and `runtime_policy.json`** — migration must not change any current permission.
+- [ ] `config/repositories.json` with the schema in [target-architecture-system.md](target-architecture-system.md) §8, **seeded from today's `ALLOWED_REPOSITORIES`, `ALLOWED_ORGANIZATIONS`, `merge_policy.json` and `runtime_policy.json`** — migration must not change any current permission.
 - [ ] `role_contract.is_allowed_repository()` reads the registry; absent = denied.
 - [ ] Permission snapshot recorded on the task at claim time; a later registry edit cannot widen a running task.
 - [ ] Access audit: a command that prints, for each repository, the effective permissions and the source line that granted them.
