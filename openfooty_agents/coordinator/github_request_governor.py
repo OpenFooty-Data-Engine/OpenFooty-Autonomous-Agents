@@ -12,9 +12,10 @@ from email.utils import parsedate_to_datetime
 from datetime import timezone
 from functools import wraps
 import math
+import os
 import threading
 import time
-from typing import Any
+from typing import Any, Mapping
 
 
 def _synchronized(method):
@@ -36,6 +37,10 @@ class GitHubRequestGovernor:
         "merge": {"merge"},
         "ledger": {"ledger"},
     }
+    # The auditor seat acts under a real GitHub login, not the literal word
+    # "auditor". Without this the review lane falls into "other" and is starved by
+    # the smallest share of the budget while it does the most work.
+    _ROLE_LOGIN_ENV = {"auditor": "OPENFOOTY_EXPECTED_AUDITOR_LOGIN"}
 
     def __init__(
         self,
@@ -43,6 +48,7 @@ class GitHubRequestGovernor:
         max_requests: int = 180,
         max_cache_entries: int = 128,
         clock=time.time,
+        environ: Mapping[str, str] | None = None,
     ) -> None:
         if isinstance(max_requests, bool) or not isinstance(max_requests, int) or max_requests < 1:
             raise ValueError("max_requests must be a positive integer")
@@ -50,6 +56,9 @@ class GitHubRequestGovernor:
             raise ValueError("max_cache_entries must be a positive integer")
         self.max_requests = max_requests
         self.max_cache_entries = max_cache_entries
+        self._role_identities = self._configured_role_identities(
+            os.environ if environ is None else environ
+        )
         # Re-entrant because snapshot() and record_rate_limit() call other
         # governed methods while already holding the lock.
         self._lock = threading.RLock()
@@ -99,15 +108,24 @@ class GitHubRequestGovernor:
         self._metrics["cached_reads"] += 1
         return True, value
 
-    @staticmethod
-    def _budget_role(identity: str) -> str:
+    @classmethod
+    def _configured_role_identities(cls, environ: Mapping[str, str]) -> dict[str, set[str]]:
+        roles = {role: set(identities) for role, identities in cls._ROLE_IDENTITIES.items()}
+        for role, variable in cls._ROLE_LOGIN_ENV.items():
+            login = (environ.get(variable) or "").strip().casefold()
+            if login:
+                roles[role].add(login)
+        return roles
+
+    def _budget_role(self, identity: str) -> str:
         normalized = identity.strip().casefold()
         if normalized in {"jacksonader003-ship-it", "publisher"}:
             return "publisher_primary"
         if normalized == "cyber-ghorst":
             return "publisher_secondary"
-        if normalized in {"auditor", "merge", "ledger"}:
-            return normalized
+        for role, identities in self._role_identities.items():
+            if normalized in identities:
+                return role
         return "other"
 
     def _protected_role_reserve(self, role: str, now: float) -> int:

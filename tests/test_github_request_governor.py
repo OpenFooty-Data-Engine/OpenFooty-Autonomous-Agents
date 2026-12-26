@@ -166,6 +166,44 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         self.assertEqual(snapshot["identity_requests"]["merge"], 2)
         self.assertEqual(snapshot["identity_budget_deferrals"], 1)
 
+    def test_configured_auditor_login_gets_the_auditor_share(self):
+        governor = GitHubRequestGovernor(
+            max_requests=10, environ={"OPENFOOTY_EXPECTED_AUDITOR_LOGIN": "CyGhJa002"}
+        )
+        self.assertEqual(governor._budget_role("CyGhJa002"), "auditor")
+        self.assertEqual(governor._budget_role("cyghja002"), "auditor")
+
+    def test_auditor_share_allows_more_requests_than_the_other_share(self):
+        environ = {"OPENFOOTY_EXPECTED_AUDITOR_LOGIN": "CyGhJa002"}
+        governor = GitHubRequestGovernor(max_requests=10, environ=environ)
+        for _ in range(3):
+            governor.reserve("CyGhJa002")
+        # "other" caps at 1 for ten requests; the auditor seat is not that small.
+        self.assertEqual(governor.snapshot()["identity_requests"]["CyGhJa002"], 3)
+        self.assertEqual(governor.snapshot()["identity_budget_deferrals"], 0)
+
+    def test_an_unconfigured_login_still_falls_into_the_other_share(self):
+        governor = GitHubRequestGovernor(max_requests=10, environ={})
+        self.assertEqual(governor._budget_role("CyGhJa002"), "other")
+        governor.reserve("CyGhJa002")
+        with self.assertRaisesRegex(RuntimeError, "identity_request_budget_exhausted"):
+            governor.reserve("CyGhJa002")
+
+    def test_a_blank_or_absent_login_variable_is_ignored(self):
+        governor = GitHubRequestGovernor(
+            max_requests=10,
+            environ={"OPENFOOTY_EXPECTED_AUDITOR_LOGIN": "   "},
+        )
+        self.assertEqual(governor._budget_role("auditor"), "auditor")
+        self.assertEqual(governor._budget_role("merge"), "merge")
+        self.assertEqual(governor._budget_role("someone"), "other")
+
+    def test_the_publisher_rule_still_wins_for_a_publisher_login(self):
+        governor = GitHubRequestGovernor(
+            max_requests=10, environ={"OPENFOOTY_EXPECTED_AUDITOR_LOGIN": "Cyber-Ghorst"}
+        )
+        self.assertEqual(governor._budget_role("Cyber-Ghorst"), "publisher_secondary")
+
 
 if __name__ == "__main__":
     unittest.main()
