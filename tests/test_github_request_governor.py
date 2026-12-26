@@ -204,6 +204,26 @@ class GitHubRequestGovernorTests(unittest.TestCase):
         )
         self.assertEqual(governor._budget_role("Cyber-Ghorst"), "publisher_secondary")
 
+    def test_the_budget_ceiling_can_be_configured_for_the_review_lane(self):
+        governor = GitHubRequestGovernor(max_requests=400)
+        self.assertEqual(governor.max_requests, 400)
+        self.assertEqual(governor.snapshot()["identity_role_limits"]["auditor"], 120)
+
+    def test_the_budget_ceiling_is_read_from_the_environment_when_unset(self):
+        governor = GitHubRequestGovernor(environ={"OPENFOOTY_GITHUB_REQUEST_BUDGET": "400"})
+        self.assertEqual(governor.max_requests, 400)
+
+    def test_a_missing_or_blank_budget_variable_keeps_the_default(self):
+        self.assertEqual(GitHubRequestGovernor(environ={}).max_requests, 180)
+        self.assertEqual(
+            GitHubRequestGovernor(environ={"OPENFOOTY_GITHUB_REQUEST_BUDGET": "  "}).max_requests, 180
+        )
+
+    def test_a_malformed_budget_variable_is_refused_rather_than_ignored(self):
+        for value in ("0", "-5", "many"):
+            with self.assertRaisesRegex(ValueError, "positive integer"):
+                GitHubRequestGovernor(environ={"OPENFOOTY_GITHUB_REQUEST_BUDGET": value})
+
 
 if __name__ == "__main__":
     unittest.main()

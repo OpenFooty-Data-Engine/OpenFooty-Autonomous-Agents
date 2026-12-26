@@ -125,6 +125,9 @@ jobs:
           OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN: Cyber-Ghorst
           OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}
           OPENFOOTY_EXPECTED_AUDITOR_LOGIN: CyGhJa002
+          # One review of a large pull request costs about 150 calls, so the
+          # default 180-call cycle guard is too small for this lane.
+          OPENFOOTY_GITHUB_REQUEST_BUDGET: ${{ vars.OPENFOOTY_GITHUB_REQUEST_BUDGET || '400' }}
           OPENFOOTY_RUNTIME_POLICY_JSON: ${{ secrets.OPENFOOTY_RUNTIME_POLICY_JSON || vars.OPENFOOTY_RUNTIME_POLICY_JSON }}
           OPENFOOTY_PROVIDER_COOLDOWN_STORE: ${{ vars.OPENFOOTY_PROVIDER_COOLDOWN_STORE }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
