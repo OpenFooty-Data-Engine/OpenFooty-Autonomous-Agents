@@ -1,6 +1,7 @@
 # Migration and implementation checklist
 
-**Status:** plan. No item below is implemented.
+**Status:** Phase 1 items 1.2 (taxonomy) and 1.3 (superseded-run alerts) are implemented on
+`feature/failure-taxonomy-and-alert-lifecycle`; everything else below is still a plan.
 **Baseline:** `main@3c8e3c46fb06`; `python3 -m unittest discover -s tests -q` → 1203 tests, OK (73.5 s).
 
 Ordering rule: **reliability before capability.** Every item in Phase 1 is failure bookkeeping that already exists in production; every item in Phases 3–5 adds load to it. Doing it the other way multiplies the failure mode the ledger already shows (106 of 150 failures are evidence/ancestry bookkeeping, not coding).
@@ -30,18 +31,25 @@ Proof: new `tests/test_task_store_migration.py` replays the current 1.05 MB blob
 
 ### 1.2 Failure taxonomy and dead letter
 
-- [ ] Persist `failure: {class, code, detail, attempt}` on every failed attempt, using `routing.FailureKind` plus execution classes.
+- [x] Persist a `failure_class` on the task record (provider `FailureKind` values plus
+      `evidence_stale`, `base_moved`, `pull_request_closed`, `lease_expired`), written where
+      the failure is decided. Done in `openfooty_agents/coordinator/failures.py`.
 - [ ] Add `DEAD_LETTER` after `max_attempts`; the monitor reads it instead of inferring from text.
-- [ ] Fix the dominant classes at source: `stale_evidence` (80) and `base_moved` (26) get explicit repair paths, not a generic retry.
+- [ ] Fix the dominant classes at source: `evidence_stale` and `base_moved` get explicit repair
+      paths, not a generic retry. The class now makes the size of each path measurable
+      (`ledger_audit` reports `evidence_unproven` and `base_descent_mismatch`).
 
 DoD: no failure is recorded only as free text; `ledger_audit.classify` reads the persisted class.
 Proof: `tests/test_failure_taxonomy.py` with one fixture per class; replay of current ledger shows 100% of 150 failures classified without text heuristics.
 
 ### 1.3 Alert lifecycle
 
-- [ ] Alert identity = `(repository, task_id, class)`; one issue, updated in place.
-- [ ] Auto-close on recovery, retention window, no new issue per evidence generation.
-- [ ] Release-watch: one issue updated per repository instead of one per version (#725, #733, #762, #769, #822 collapse to one).
+- [x] Per-run coordinator alerts close once a later run succeeds (previously every failed
+      run left an issue open forever). Task alert bodies now name the failure class.
+- [ ] Alert identity = `(repository, task_id, class)`; one issue per generation collapses.
+- [ ] Retention window for resolved alerts.
+- [ ] Release-watch: one issue updated per repository instead of one per version
+      (#725, #733, #762, #769, #822 collapse to one).
 
 DoD: a simulated 100-task outage produces ≤ 5 open issues; recovery closes them.
 Proof: `tests/test_alert_identity.py`; manual dry run against a scratch repository.
