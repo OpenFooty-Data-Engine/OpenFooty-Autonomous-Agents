@@ -8,6 +8,9 @@ on:
 permissions:
   contents: write
   issues: write
+  # The task health monitor closes superseded coordinator-run alerts once a
+  # later run succeeds, which needs to read workflow runs.
+  actions: read
 
 concurrency:
   group: openfooty-engineering1-development-lane

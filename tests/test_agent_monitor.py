@@ -213,10 +213,14 @@ class SupersededWorkflowAlertTests(unittest.TestCase):
 
 
 class CoordinatorMonitorWorkflowTests(unittest.TestCase):
-    def test_monitor_declares_actions_read_for_run_lookup(self):
+    def test_every_monitor_caller_can_read_run_conclusions(self):
         from pathlib import Path
-        workflow = Path(".github/workflows/agent-health-monitor.yml").read_text()
-        self.assertIn("actions: read", workflow)
+        for name in ("agent-health-monitor.yml", "coordinator-cycle.yml"):
+            workflow = Path(".github/workflows") / name
+            self.assertIn(
+                "actions: read", workflow.read_text(),
+                f"{name} runs the monitor but cannot read the run it must resolve",
+            )
 
     def test_health_alerts_run_in_one_worker_only(self):
         from pathlib import Path
