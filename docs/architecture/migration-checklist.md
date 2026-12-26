@@ -96,7 +96,7 @@ Proof: Test A run on a dry-run repo; plan artefact validated; budget refusal tes
 
 Full design in [ai-sdk-integration-plan.md](ai-sdk-integration-plan.md). Condensed order:
 
-- [ ] Rename `ai_sdk` provider entry (0.2).
+- [x] Rename `ai_sdk` provider entry to `ai_gateway` (0.2). The id, its `AI_GATEWAY_*` variables and the workflow mappings moved together; `AI_SDK_*` now belongs to `packages/ai-runtime` alone. Operators must rename `AI_SDK_BASE_URL`, `AI_SDK_MODEL`, `AI_SDK_FREE_MODELS` and `AI_SDK_ZERO_COST_CONFIRMED` to their `AI_GATEWAY_*` equivalents.
 - [ ] `packages/ai-runtime/` skeleton: server, provider registry, schemas, classification parity, mock-gateway tests, CI job on Node 24.
 - [ ] `AiRuntimeClient` (stdlib urllib) + `AI_RUNTIME=shadow` wiring at one call site.
 - [ ] Router/breaker + routing log persisted into the task record.

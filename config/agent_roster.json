@@ -601,13 +601,13 @@
       "enabled": true,
       "status": "candidate_requires_free_model_allowlist_and_smoke_test"
     },
-    "ai_sdk": {
-      "display_name": "AI SDK (keyless client gateway)",
+    "ai_gateway": {
+      "display_name": "AI gateway (keyless client)",
       "secret_name": "",
       "keyless": true,
-      "base_url_env": "AI_SDK_BASE_URL",
-      "zero_cost_confirmation_env": "AI_SDK_ZERO_COST_CONFIRMED",
-      "free_model_allowlist_env": "AI_SDK_FREE_MODELS",
+      "base_url_env": "AI_GATEWAY_BASE_URL",
+      "zero_cost_confirmation_env": "AI_GATEWAY_ZERO_COST_CONFIRMED",
+      "free_model_allowlist_env": "AI_GATEWAY_FREE_MODELS",
       "free_tier_candidate": true,
       "quota_policy": "free-tier monthly credit with per-model caps; only models on the free-tier subset; hard-stop when credit is exhausted",
       "must_block_paid_overage": true,

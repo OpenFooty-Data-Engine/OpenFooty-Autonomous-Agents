@@ -29,7 +29,7 @@ class RoleProviderOverrideTests(unittest.TestCase):
                 with self.subTest(role=role):
                     self.assertEqual(
                         providers_for_role(role)[-4:],
-                        ("nvidia", "openrouter", "runcrate", "ai_sdk"),
+                        ("nvidia", "openrouter", "runcrate", "ai_gateway"),
                     )
 
     def test_override_cannot_introduce_unapproved_provider(self):
@@ -50,7 +50,7 @@ class RoleProviderOverrideTests(unittest.TestCase):
                 providers_for_role("engineering"),
                 (
                     "gemini", "cloudflare", "nvidia",
-                    "openrouter", "runcrate", "ai_sdk",
+                    "openrouter", "runcrate", "ai_gateway",
                 ),
             )
 

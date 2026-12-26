@@ -22,7 +22,7 @@
 Two facts from the repository audit constrain the plan more than the SDK documentation does:
 
 1. The runtime is **Python**, and the CI already has Node 22 for `clock/` tests — so a Node sidecar is possible today with no new infrastructure.
-2. The repository already has a provider literally named `ai_sdk` in `config/provider_manifest.json`, which is **not** the AI SDK: it is a keyless OpenAI-compatible gateway (`openfooty_agents/providers/http_adapters.py:153`). Keeping that name while adding the SDK would guarantee confusion. **Rename it** (`ai_gateway`) in the same change that introduces `packages/ai-runtime/`, or scope it under an `ai_sdk:` key with a `note` field. This is a one-line config decision but it must be made before any code lands.
+2. The repository already has a provider literally named `ai_sdk` in `config/provider_manifest.json`, which is **not** the AI SDK: it is a keyless OpenAI-compatible gateway (`openfooty_agents/providers/http_adapters.py`). Keeping that name while adding the SDK would guarantee confusion. **Resolved in the sidecar change:** the provider id is now `ai_gateway`, its variables are `AI_GATEWAY_*`, and the `AI_SDK_*` namespace belongs to `packages/ai-runtime` alone. The old variable names are not aliased; the owner renames four repository variables, as recorded in `migration-checklist.md` (0.2).
 
 ---
 

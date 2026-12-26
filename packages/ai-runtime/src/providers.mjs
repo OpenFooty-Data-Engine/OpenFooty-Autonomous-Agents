@@ -22,6 +22,13 @@ const ENDPOINTS = {
     apiKey: (env) => env.NVIDIA_API_KEY,
     requires: ["NVIDIA_API_KEY"],
   },
+  "ai-gateway": {
+    name: "ai-gateway",
+    baseURL: (env) => env.AI_GATEWAY_BASE_URL,
+    // The repository's own gateway is keyless; no key means no Authorization header.
+    apiKey: (env) => env.AI_GATEWAY_API_KEY,
+    requires: ["AI_GATEWAY_BASE_URL"],
+  },
   "openai-compatible": {
     name: "openai-compatible",
     baseURL: (env) => env.AI_SDK_BASE_URL,

@@ -20,7 +20,7 @@ token is refused before any provider is contacted.
 
 ```json
 {
-  "provider": "workers-ai | gemini | nvidia | openai-compatible",
+  "provider": "workers-ai | gemini | nvidia | ai-gateway | openai-compatible",
   "model": "gemini-3.5-flash-lite",
   "prompt": "…",
   "system": "optional",
@@ -46,8 +46,10 @@ Transport answers are `400` (bad request, or model outside the allowlist), `401`
 - `AI_SDK_ALLOWED_MODELS` is a comma-separated `provider:model` allowlist. A model
   that is not named there is refused, so a typo cannot reach a paid model.
 - Provider credentials are read from the sidecar's own environment
-  (`CLOUDFLARE_API_TOKEN`, `GEMINI_API_KEY`, `NVIDIA_API_KEY`, `AI_SDK_API_KEY`) and
-  never from a request body, which keeps request logs safe to keep.
+  (`CLOUDFLARE_API_TOKEN`, `GEMINI_API_KEY`, `NVIDIA_API_KEY`, `AI_GATEWAY_API_KEY`,
+  `AI_SDK_API_KEY`) and never from a request body, which keeps request logs safe to
+  keep. `ai-gateway` needs only `AI_GATEWAY_BASE_URL`: with no key it sends no
+  Authorization header, matching the direct adapter.
 - The server binds `127.0.0.1` only. The Python client refuses a non-loopback
   `base_url` unless `allow_remote` is passed deliberately.
 

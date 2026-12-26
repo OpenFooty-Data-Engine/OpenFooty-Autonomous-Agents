@@ -23,13 +23,13 @@ _ALLOWLIST_ENV = {
     "nvidia": "NVIDIA_FREE_MODELS",
     "openrouter": "OPENROUTER_FREE_MODELS",
     "runcrate": "RUNCRATE_FREE_MODELS",
-    "ai_sdk": "AI_SDK_FREE_MODELS",
+    "ai_gateway": "AI_GATEWAY_FREE_MODELS",
 }
 # Providers that serve exactly one configured model.
 _SINGLE_MODEL_ENV = {
     "kilo": "KILO_FREE_MODEL",
 }
-PROVIDERS = ("gemini", "cloudflare", "nvidia", "kilo", "openrouter", "runcrate", "ai_sdk")
+PROVIDERS = ("gemini", "cloudflare", "nvidia", "kilo", "openrouter", "runcrate", "ai_gateway")
 
 
 def _split(raw: str | None) -> tuple[str, ...]:
