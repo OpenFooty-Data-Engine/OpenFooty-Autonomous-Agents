@@ -42,14 +42,19 @@ class GitHubRequestGovernor:
     # the smallest share of the budget while it does the most work.
     _ROLE_LOGIN_ENV = {"auditor": "OPENFOOTY_EXPECTED_AUDITOR_LOGIN"}
 
+    DEFAULT_MAX_REQUESTS = 180
+    BUDGET_ENV = "OPENFOOTY_GITHUB_REQUEST_BUDGET"
+
     def __init__(
         self,
         *,
-        max_requests: int = 180,
+        max_requests: int | None = None,
         max_cache_entries: int = 128,
         clock=time.time,
         environ: Mapping[str, str] | None = None,
     ) -> None:
+        if max_requests is None:
+            max_requests = self._budget_from_env(os.environ if environ is None else environ)
         if isinstance(max_requests, bool) or not isinstance(max_requests, int) or max_requests < 1:
             raise ValueError("max_requests must be a positive integer")
         if isinstance(max_cache_entries, bool) or not isinstance(max_cache_entries, int) or max_cache_entries < 1:
@@ -107,6 +112,23 @@ class GitHubRequestGovernor:
         self._cache[key] = value
         self._metrics["cached_reads"] += 1
         return True, value
+
+    @classmethod
+    def _budget_from_env(cls, environ: Mapping[str, str]) -> int:
+        # One review of a large pull request costs more than a hundred calls, and
+        # the identity's hourly allowance is thousands, so the review lane sets a
+        # ceiling above the default cycle guard rather than treating the guard as
+        # the allowance.
+        raw = (environ.get(cls.BUDGET_ENV) or "").strip()
+        if not raw:
+            return cls.DEFAULT_MAX_REQUESTS
+        try:
+            value = int(raw)
+        except ValueError:
+            raise ValueError(f"{cls.BUDGET_ENV} must be a positive integer") from None
+        if value < 1:
+            raise ValueError(f"{cls.BUDGET_ENV} must be a positive integer")
+        return value
 
     @classmethod
     def _configured_role_identities(cls, environ: Mapping[str, str]) -> dict[str, set[str]]:

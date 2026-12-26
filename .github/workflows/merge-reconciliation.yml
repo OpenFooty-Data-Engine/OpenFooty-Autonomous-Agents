@@ -108,6 +108,9 @@ jobs:
           OPENFOOTY_EXPECTED_SECONDARY_PUBLISHER_LOGIN: Cyber-Ghorst
           OPENFOOTY_AUDITOR_TOKEN: ${{ secrets.OPENFOOTY_AUDITOR_TOKEN }}
           OPENFOOTY_EXPECTED_AUDITOR_LOGIN: CyGhJa002
+          # Matches the review lane: registering, dispatching and settling a large
+          # review needs more than the default guard.
+          OPENFOOTY_GITHUB_REQUEST_BUDGET: ${{ vars.OPENFOOTY_GITHUB_REQUEST_BUDGET || '400' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
           GEMINI_FREE_MODELS: ${{ vars.GEMINI_FREE_MODELS }}
