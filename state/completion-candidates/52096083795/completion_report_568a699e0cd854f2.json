@@ -1,0 +1,84 @@
+{
+  "coverage": {
+    "deferred_items": 0,
+    "investigated_items": 20,
+    "investigated_share": 1.0,
+    "queue_items_total": 20
+  },
+  "current_season": null,
+  "generated_at_utc": "2026-12-27T10:44:17.114027Z",
+  "groups": [
+    {
+      "abstain_reasons": {},
+      "abstained": 0,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "eng-championship",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 1,
+      "provider": "canonical,database,efl-official,football-data-org,goal-api,raw",
+      "queued_incomplete": 1,
+      "reject_reasons": {
+        "CONTRADICTION_REQUIRES_ADJUDICATION": 1
+      },
+      "rejected": 1,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {},
+      "abstained": 0,
+      "accepted": 1,
+      "accepted_share_of_queued": 0.0833,
+      "competition_id": "eng-pl",
+      "dataset": "fixtures",
+      "field_name": "round",
+      "proposed": 12,
+      "provider": "canonical,premierleague-official",
+      "queued_incomplete": 12,
+      "reject_reasons": {
+        "QUOTE_DOES_NOT_CONTAIN_VALUE": 11
+      },
+      "rejected": 11,
+      "verified_completeness_after_if_promoted": 1
+    },
+    {
+      "abstain_reasons": {
+        "NO_SUPPLIED_EVIDENCE": 3
+      },
+      "abstained": 3,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "pt-primeira-liga",
+      "dataset": "fixtures",
+      "field_name": "round",
+      "proposed": 7,
+      "provider": "canonical,liga-portugal-official",
+      "queued_incomplete": 7,
+      "reject_reasons": {
+        "CONTRADICTION_REQUIRES_ADJUDICATION": 4
+      },
+      "rejected": 4,
+      "verified_completeness_after_if_promoted": 0
+    }
+  ],
+  "queue_sha256": "ce989f8807fd587625c5316771229f447445a316d773b97b85ab9835ae660d22",
+  "queue_summary": {},
+  "report_sha256": "568a699e0cd854f235455e7c7d926d4e6bf8094144730837a72252c06ab8fb36",
+  "report_version": "completion-report-v1",
+  "summary": {
+    "abstain_reasons": {
+      "NO_SUPPLIED_EVIDENCE": 3
+    },
+    "abstained": 3,
+    "accepted": 1,
+    "important_limit": "verified_completeness_after_if_promoted counts accepted candidates only. No candidate is promoted by this report; canonical fixtures and results are unchanged.",
+    "proposed": 20,
+    "queued_incomplete": 20,
+    "reject_reasons": {
+      "CONTRADICTION_REQUIRES_ADJUDICATION": 5,
+      "QUOTE_DOES_NOT_CONTAIN_VALUE": 11
+    },
+    "rejected": 16
+  }
+}
