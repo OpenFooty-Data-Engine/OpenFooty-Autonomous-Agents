@@ -1,0 +1,31 @@
+{
+  "version": "repository-registry-v1",
+  "description": "Which repositories this control plane may touch, and at what level. Entries are matched in order and the first match wins, so a denial placed above a wildcard revokes the wildcard for that repository. A repository with no matching entry is denied. Seeded from ALLOWED_REPOSITORIES, ALLOWED_ORGANIZATIONS and REVIEW_ONLY_REPOSITORIES in openfooty_agents/contracts/role_contract.py, config/merge_policy.json and config/runtime_policy.json; tests/test_repository_registry.py fails if this file and those constants drift apart.",
+  "grants": [
+    {
+      "pattern": "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
+      "access": "review_only",
+      "reason": "Control-plane repository. Exact-head review evidence only; no executor access profile."
+    },
+    {
+      "pattern": "OpenFooty-Data-Engine/OpenFooty-Data-Engine",
+      "access": "execute",
+      "reason": "Owner-reviewed runtime policy block in config/runtime_policy.json."
+    },
+    {
+      "pattern": "OpenFooty-Data-Engine/OpenFooty-Agent-Actions",
+      "access": "execute",
+      "reason": "Owner-reviewed runtime policy block in config/runtime_policy.json."
+    },
+    {
+      "pattern": "OpenFooty-Data-Engine/OpenFooty-Agent-Sandbox",
+      "access": "execute",
+      "reason": "Owner-reviewed runtime policy block in config/runtime_policy.json."
+    },
+    {
+      "pattern": "OpenFooty-Data-Engine/*",
+      "access": "inspect",
+      "reason": "Every repository in this organization is eligible for read-only inspection; execution still needs a runtime policy block."
+    }
+  ]
+}
