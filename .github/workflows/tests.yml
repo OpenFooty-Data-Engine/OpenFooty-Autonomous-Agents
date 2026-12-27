@@ -40,6 +40,13 @@ jobs:
         run: node --check clock/coordinator/shadow.js
       - name: Run read-only ledger shadow integration tests
         run: node --test clock/coordinator/shadow.test.js
+      - name: Validate AI runtime sidecar syntax
+        run: |
+          for file in packages/ai-runtime/src/*.mjs; do node --check "$file"; done
+      # The SDK-dependent assertions in generate.test.mjs skip themselves when
+      # `ai` is absent, so this job needs no npm install and stays offline.
+      - name: Run AI runtime sidecar contract tests
+        run: node --test "packages/ai-runtime/test/*.test.mjs"
 
   handoff-action-smoke:
     runs-on: ubuntu-latest

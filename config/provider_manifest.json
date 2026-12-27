@@ -1,10 +1,10 @@
 {
-  "ai_sdk": {
+  "ai_gateway": {
     "keyless": true,
     "required": [
-      "AI_SDK_BASE_URL",
-      "AI_SDK_FREE_MODELS",
-      "AI_SDK_ZERO_COST_CONFIRMED"
+      "AI_GATEWAY_BASE_URL",
+      "AI_GATEWAY_FREE_MODELS",
+      "AI_GATEWAY_ZERO_COST_CONFIRMED"
     ]
   },
   "cloudflare": {

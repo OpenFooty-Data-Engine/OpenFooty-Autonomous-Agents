@@ -13,7 +13,7 @@ on:
           - cloudflare
           - openrouter
           - runcrate
-          - ai_sdk
+          - ai_gateway
           - decider
       confirm_live_call:
         description: I verified this exact account/model cannot incur charges
@@ -77,10 +77,10 @@ jobs:
       RUNCRATE_FREE_MODELS: ${{ secrets.RUNCRATE_FREE_MODELS }}
       RUNCRATE_ZERO_COST_CONFIRMED: ${{ secrets.RUNCRATE_ZERO_COST_CONFIRMED }}
       AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
-      AI_SDK_BASE_URL: ${{ secrets.AI_SDK_BASE_URL }}
-      AI_SDK_MODEL: ${{ secrets.AI_SDK_MODEL }}
-      AI_SDK_FREE_MODELS: ${{ secrets.AI_SDK_FREE_MODELS }}
-      AI_SDK_ZERO_COST_CONFIRMED: ${{ secrets.AI_SDK_ZERO_COST_CONFIRMED }}
+      AI_GATEWAY_BASE_URL: ${{ secrets.AI_GATEWAY_BASE_URL }}
+      AI_GATEWAY_MODEL: ${{ secrets.AI_GATEWAY_MODEL }}
+      AI_GATEWAY_FREE_MODELS: ${{ secrets.AI_GATEWAY_FREE_MODELS }}
+      AI_GATEWAY_ZERO_COST_CONFIRMED: ${{ secrets.AI_GATEWAY_ZERO_COST_CONFIRMED }}
     steps:
       - name: Checkout runtime
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -899,7 +899,7 @@ def _persist_github_cooldown_state(state_store, governor) -> str:
 
 
 _AUDITOR_FAILURE_PROVIDERS = (
-    "ai_sdk", "cloudflare", "gemini", "gemini_live", "kilo",
+    "ai_gateway", "cloudflare", "gemini", "gemini_live", "kilo",
     "nvidia", "openrouter", "runcrate",
 )
 

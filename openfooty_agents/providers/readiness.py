@@ -34,24 +34,24 @@ PROVIDER_REQUIREMENTS = {
     "runcrate": (
         "RUNCRATE_API_KEY", "RUNCRATE_FREE_MODELS", "RUNCRATE_ZERO_COST_CONFIRMED",
     ),
-    "ai_sdk": (
-        "AI_SDK_BASE_URL", "AI_SDK_FREE_MODELS", "AI_SDK_ZERO_COST_CONFIRMED",
+    "ai_gateway": (
+        "AI_GATEWAY_BASE_URL", "AI_GATEWAY_FREE_MODELS", "AI_GATEWAY_ZERO_COST_CONFIRMED",
     ),
 }
 FREE_MODEL_ALLOWLIST_ENV = {
     "nvidia": "NVIDIA_FREE_MODELS",
     "openrouter": "OPENROUTER_FREE_MODELS",
     "runcrate": "RUNCRATE_FREE_MODELS",
-    "ai_sdk": "AI_SDK_FREE_MODELS",
+    "ai_gateway": "AI_GATEWAY_FREE_MODELS",
 }
 FREE_MODEL_ENV = {
     "nvidia": "NVIDIA_MODEL",
     "openrouter": "OPENROUTER_MODEL",
     "runcrate": "RUNCRATE_MODEL",
-    "ai_sdk": "AI_SDK_MODEL",
+    "ai_gateway": "AI_GATEWAY_MODEL",
 }
 # Providers whose route is keyless; never require a *_API_KEY for these.
-NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations", "ai_sdk"})
+NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations", "ai_gateway"})
 DISABLED_PROVIDERS = ("kimi_direct", "deepseek_direct", "zai")
 
 

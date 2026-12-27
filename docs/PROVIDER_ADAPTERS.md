@@ -10,7 +10,7 @@ The runtime contains stdlib HTTP adapters for the following provider APIs:
 | Kilo AI Gateway | Anonymous; no API key. Requires `KILO_FREE_ZERO_COST_CONFIRMED=true` and `KILO_FREE_DATA_POLICY_CONFIRMED=true` | OpenAI-compatible chat completions | Manual-only adapter, pinned to `recursive/flint-v1.1:free`; not in production role routing |
 | OpenRouter | `OPENROUTER_API_KEY`, `OPENROUTER_FREE_MODELS`, `OPENROUTER_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Free-tier candidate; only model IDs ending in `:free` |
 | Runcrate | `RUNCRATE_API_KEY`, `RUNCRATE_FREE_MODELS`, `RUNCRATE_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Free-tier candidate; weekly free allowance, never workspace credit |
-| AI SDK | `AI_SDK_BASE_URL`, `AI_SDK_FREE_MODELS`, `AI_SDK_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Keyless client gateway; point it at your own AI SDK endpoint, no Authorization header |
+| AI gateway | `AI_GATEWAY_BASE_URL`, `AI_GATEWAY_FREE_MODELS`, `AI_GATEWAY_ZERO_COST_CONFIRMED=true` | OpenAI-compatible chat completions | Keyless OpenAI-compatible gateway; point it at your own endpoint, no Authorization header |
 | Z.ai | Not configured | OpenAI-compatible chat completions | **Disabled: no verified $0 entitlement** |
 | Kimi direct API | `KIMI_API_KEY`, `KIMI_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
 | DeepSeek direct API | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | OpenAI-compatible chat completions | **Not eligible: direct API is pay-as-you-go** |
@@ -27,7 +27,7 @@ DeepSeek API keys cannot trigger a request.
 The production preference lists are in
 `openfooty_agents/providers/role_routing.py`. Each role prefers Gemini or
 Cloudflare, then follows the shared `FREE_PROVIDER_FALLBACKS` tail:
-`nvidia, gemini, cloudflare, openrouter, runcrate, ai_sdk`.
+`nvidia, gemini, cloudflare, openrouter, runcrate, ai_gateway`.
 
 NVIDIA leads that tail because it is the current free-tier candidate under
 evaluation. The four free gateways trail the verified routes and are used only
@@ -35,7 +35,7 @@ when their zero-cost attestation and free-model allowlist are configured.
 
 ### Free-model allowlists
 
-Each gateway requires an explicit owner allowlist: `NVIDIA_FREE_MODELS`, `OPENROUTER_FREE_MODELS`, `RUNCRATE_FREE_MODELS`, and `AI_SDK_FREE_MODELS`.
+Each gateway requires an explicit owner allowlist: `NVIDIA_FREE_MODELS`, `OPENROUTER_FREE_MODELS`, `RUNCRATE_FREE_MODELS`, and `AI_GATEWAY_FREE_MODELS`.
 The selected model must appear in its list. OpenRouter models must also end in
 `:free`; the dynamic `openrouter/free` alias is rejected because its upstream
 model can change without this repository's review. The documented endpoints are
@@ -47,7 +47,7 @@ Published free allowances are small and change without notice:
 - OpenRouter: 20 requests/minute and 50 requests/day on the free pool.
 - Runcrate: a weekly allowance that resets on Monday; never continue on
   workspace credit after it is exhausted.
-- AI SDK: whatever quota your own gateway enforces; the adapter sends no credentials.
+- AI gateway: whatever quota your own gateway enforces; the adapter sends no credentials.
 - NVIDIA: the API Catalog trial entitlement on the account. The allowlist is the
   owner's statement that those exact model IDs are free on that account; the
   measured per-model capability is recorded in `docs/PROVIDER_QUALIFICATION.md`.

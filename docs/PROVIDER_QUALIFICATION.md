@@ -18,7 +18,7 @@ prompt, 2026-12-13.
 | nvidia | pass | local adapter run, 2026-12-15 | run 49083770638 failed closed on the unset `NVIDIA_FREE_DATA_POLICY_CONFIRMED`; that attestation and the `NVIDIA_FREE_MODELS` allowlist are now set, see the NVIDIA sweep below |
 | openrouter | blocked | run 49083806566 | HTTP 429 `transient`; no free-model quota available right now |
 | runcrate | blocked | run 49083880067 | HTTP 503 `transient` |
-| ai_sdk | blocked | run 49083901905 | `AI_SDK_BASE_URL` and `AI_SDK_MODEL` are unset |
+| ai_gateway | blocked | run 49083901905 | `AI_GATEWAY_BASE_URL` and `AI_GATEWAY_MODEL` are unset |
 | kilo | not dispatchable | — | the workflow offers no `kilo` choice, so it cannot be qualified this way |
 
 Two of the seven platforms answer: **gemini** and **cloudflare**. That matches the

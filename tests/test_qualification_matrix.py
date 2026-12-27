@@ -33,7 +33,7 @@ class CapabilityMatrixTests(unittest.TestCase):
 
     def test_unconfigured_providers_are_skipped_not_qualified(self):
         jobs = {job["provider"]: job for job in capability_matrix(CONFIGURED)}
-        for provider in ("nvidia", "kilo", "openrouter", "runcrate", "ai_sdk"):
+        for provider in ("nvidia", "kilo", "openrouter", "runcrate", "ai_gateway"):
             self.assertFalse(jobs[provider]["configured"], provider)
             self.assertEqual(jobs[provider]["model"], "")
             self.assertIn(jobs[provider]["reason"], {"not_configured", "no_zero_cost_models"})

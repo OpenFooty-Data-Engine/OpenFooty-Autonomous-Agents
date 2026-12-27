@@ -44,7 +44,7 @@ class RoleProviderRoutingTests(unittest.TestCase):
             # Verified routes come first; the free gateways trail as fallbacks.
             self.assertEqual(
                 providers[-4:],
-                ("nvidia", "openrouter", "runcrate", "ai_sdk"),
+                ("nvidia", "openrouter", "runcrate", "ai_gateway"),
             )
             for disabled in ("kimi", "deepseek", "zai"):
                 self.assertNotIn(disabled, providers)
@@ -58,7 +58,7 @@ class RoleProviderRoutingTests(unittest.TestCase):
             set(FREE_PROVIDER_FALLBACKS),
             {
                 "nvidia", "gemini", "cloudflare",
-                "openrouter", "runcrate", "ai_sdk",
+                "openrouter", "runcrate", "ai_gateway",
             },
         )
 

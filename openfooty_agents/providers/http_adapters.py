@@ -92,9 +92,9 @@ ENV = {
     # provider's *_FREE_MODELS allowlist; see FREE_MODEL_ALLOWLIST_ENV.
     "openrouter": ("OPENROUTER_API_KEY", "OPENROUTER_MODEL"),
     "runcrate": ("RUNCRATE_API_KEY", "RUNCRATE_MODEL"),
-    # The AI SDK is a client library, not a keyed vendor: it uses the caller's
-    # gateway URL and sends no Authorization header unless a key is supplied.
-    "ai_sdk": ("AI_GATEWAY_API_KEY", "AI_SDK_MODEL"),
+    # The owner's own OpenAI-compatible gateway. It is not the Vercel AI SDK:
+    # that is packages/ai-runtime, which keeps the AI_SDK_* namespace.
+    "ai_gateway": ("AI_GATEWAY_API_KEY", "AI_GATEWAY_MODEL"),
 }
 # Direct Kimi/DeepSeek and unverified Z.ai routes are disabled under the $0 policy.
 DISABLED_PROVIDERS = frozenset({"kimi", "deepseek", "zai"})
@@ -105,7 +105,7 @@ ZERO_COST_CONFIRMATION_ENV = {
     "kilo": "KILO_FREE_ZERO_COST_CONFIRMED",
     "openrouter": "OPENROUTER_ZERO_COST_CONFIRMED",
     "runcrate": "RUNCRATE_ZERO_COST_CONFIRMED",
-    "ai_sdk": "AI_SDK_ZERO_COST_CONFIRMED",
+    "ai_gateway": "AI_GATEWAY_ZERO_COST_CONFIRMED",
 }
 # Providers that may only use an explicitly listed free model. The owner sets
 # the allowlist, so a paid model ID cannot be selected by accident.
@@ -113,7 +113,7 @@ FREE_MODEL_ALLOWLIST_ENV = {
     "nvidia": "NVIDIA_FREE_MODELS",
     "openrouter": "OPENROUTER_FREE_MODELS",
     "runcrate": "RUNCRATE_FREE_MODELS",
-    "ai_sdk": "AI_SDK_FREE_MODELS",
+    "ai_gateway": "AI_GATEWAY_FREE_MODELS",
 }
 # NVIDIA NIM reasoning models spend a small completion budget on reasoning and
 # return an empty content field, so the adapter reserves room for the answer.
@@ -128,7 +128,7 @@ DATA_POLICY_CONFIRMATION_ENV = {
     "nvidia": "NVIDIA_FREE_DATA_POLICY_CONFIRMED",
 }
 # These providers use an anonymous or keyless route; no *_API_KEY is required.
-NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations", "ai_sdk"})
+NO_KEY_REQUIRED_PROVIDERS = frozenset({"kilo", "ovhcloud", "llm7", "pollinations", "ai_gateway"})
 
 
 DEFAULT_ENDPOINTS = {
@@ -148,10 +148,10 @@ def _free_model_allowlist(name: str, values: Mapping[str, str]) -> tuple[str, ..
 
 
 def _pinned_base_url(name: str, values: Mapping[str, str]) -> str:
-    # Free vendor gateways are pinned in code. The keyless AI SDK entry is the
-    # exception: the caller supplies the gateway it runs locally.
-    if name == "ai_sdk":
-        return values.get("AI_SDK_BASE_URL", "").strip()
+    # Free vendor gateways are pinned in code. ai_gateway is the exception: the
+    # owner supplies the gateway URL it runs.
+    if name == "ai_gateway":
+        return values.get("AI_GATEWAY_BASE_URL", "").strip()
     return DEFAULT_ENDPOINTS.get(name, "")
 
 

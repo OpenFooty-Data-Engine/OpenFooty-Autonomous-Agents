@@ -30,7 +30,7 @@ Configure these in the autonomous-agent repository's **Settings → Secrets and 
 | `NVIDIA_API_KEY` | Candidate provider: add only after NVIDIA endpoint access and the exact account/model free entitlement are verified. |
 | `OPENROUTER_API_KEY` | Free-tier gateway candidate; only model IDs ending in `:free` are accepted. |
 | `RUNCRATE_API_KEY` | Free-tier gateway candidate; stop at the weekly free allowance and never use workspace credit. |
-| `AI_SDK_BASE_URL` | Base URL of your own AI SDK-compatible gateway. The AI SDK entry is keyless and sends no Authorization header. |
+| `AI_GATEWAY_BASE_URL` | Base URL of your own OpenAI-compatible gateway. The `ai_gateway` entry is keyless and sends no Authorization header. |
 | `OPENHANDS_API_KEY` | OpenHands Cloud app-server key for the agent-runtime candidate. Add it only after confirming the account allowance; see [OpenHands agent runtime](OPENHANDS_AGENT.md). |
 | `OPENHANDS_ZERO_COST_CONFIRMED` | Set to `true` only after confirming that the OpenHands account cannot incur spend this repository has not approved. The adapter refuses every call without it. |
 
@@ -62,8 +62,8 @@ Configure these in **Settings → Secrets and variables → Actions → Variable
 To change activation, change the variables and `config/activation.json` in the same pull request, so the record and the switch are reviewed together. Values are booleans and variable names only; the record never holds credentials.
 
 Current record: production dispatch **enabled**, review repair **enabled**, recorded 2026-12-12 for the controlled sandbox pilot.
-- `GEMINI_ZERO_COST_CONFIRMED`, `CLOUDFLARE_ZERO_COST_CONFIRMED`, `NVIDIA_ZERO_COST_CONFIRMED`, `OPENROUTER_ZERO_COST_CONFIRMED`, `RUNCRATE_ZERO_COST_CONFIRMED`, `AI_SDK_ZERO_COST_CONFIRMED`, and `NVIDIA_FREE_DATA_POLICY_CONFIRMED`: set to `true` only after independently verifying that the exact account/model cannot incur paid charges and that the provider's free data policy is acceptable.
-- `OPENROUTER_FREE_MODELS`, `RUNCRATE_FREE_MODELS`, and `AI_SDK_FREE_MODELS`: comma-separated exact free model IDs. A gateway stays disabled while its list is empty or the selected model is not in it.
+- `GEMINI_ZERO_COST_CONFIRMED`, `CLOUDFLARE_ZERO_COST_CONFIRMED`, `NVIDIA_ZERO_COST_CONFIRMED`, `OPENROUTER_ZERO_COST_CONFIRMED`, `RUNCRATE_ZERO_COST_CONFIRMED`, `AI_GATEWAY_ZERO_COST_CONFIRMED`, and `NVIDIA_FREE_DATA_POLICY_CONFIRMED`: set to `true` only after independently verifying that the exact account/model cannot incur paid charges and that the provider's free data policy is acceptable.
+- `OPENROUTER_FREE_MODELS`, `RUNCRATE_FREE_MODELS`, and `AI_GATEWAY_FREE_MODELS`: comma-separated exact free model IDs. A gateway stays disabled while its list is empty or the selected model is not in it.
 - `GEMINI_FREE_MODELS`: exact Gemini models confirmed free for the account/project.
 - `CLOUDFLARE_MODEL`: exact tested Cloudflare model.
 - `NVIDIA_FREE_MODELS`: comma-separated exact free NVIDIA model IDs. The provider stays disabled while its list is empty or the selected model is not in it.
@@ -78,7 +78,7 @@ The runtime policy example sets `auditor_logins` to `CyGhJa002` and lists only `
 - **NVIDIA:** four allowlisted models answer the reviewer contract and the code-patch contract; see the sweep in `docs/PROVIDER_QUALIFICATION.md`. `NVIDIA_FREE_MODELS` and both attestations are set, so the provider is ready. It is last in every roster seat list, and third in the shared free-gateway order after Cloudflare and Gemini, which is the order the runtime actually iterates. `nvidia/nemotron-3.5-bolt-e4b` answers HTTP 400 `DEGRADED` and is recorded as unavailable, not routed.
 - **OpenRouter:** free-tier candidate limited to model IDs ending in `:free` (20 RPM, 50 requests/day). Never use the dynamic `openrouter/free` alias.
 - **Runcrate:** free-tier candidate with a weekly allowance that resets Monday. Do not continue on workspace credit after the free allowance is exhausted.
-- **AI SDK:** keyless client entry. Set `AI_SDK_BASE_URL` to your own gateway; the adapter sends no credentials and only uses models on `AI_SDK_FREE_MODELS`.
+- **AI gateway:** keyless client entry, renamed from `ai_sdk` so that `AI SDK` now names only `packages/ai-runtime`. Set `AI_GATEWAY_BASE_URL` to your own OpenAI-compatible gateway; the adapter sends no credentials and only uses models on `AI_GATEWAY_FREE_MODELS`.
 - **OpenHands:** agent-runtime candidate, registered but disabled. It runs one bounded conversation per task and its reply is an untrusted proposal; it is never a reviewer lane, publisher, merger or ledger writer. It stays disabled until `OPENHANDS_ZERO_COST_CONFIRMED` is set and the bounded smoke probe in [OpenHands agent runtime](OPENHANDS_AGENT.md) succeeds.
 - **Groq, Mistral, SiliconFlow, and Requesty:** not in the approved provider roster. **Direct Kimi and direct DeepSeek:** not in the approved provider roster.
 

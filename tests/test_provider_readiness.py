@@ -63,12 +63,12 @@ class ProviderReadinessTests(unittest.TestCase):
             "RUNCRATE_API_KEY": "secret",
             "RUNCRATE_FREE_MODELS": "zai-org/GLM-5.3-Flash",
             "RUNCRATE_ZERO_COST_CONFIRMED": "true",
-            "AI_SDK_BASE_URL": "http://127.0.0.1:4000/v1",
-            "AI_SDK_FREE_MODELS": "openai/gpt-oss-120b",
-            "AI_SDK_ZERO_COST_CONFIRMED": "true",
+            "AI_GATEWAY_BASE_URL": "http://127.0.0.1:4000/v1",
+            "AI_GATEWAY_FREE_MODELS": "openai/gpt-oss-120b",
+            "AI_GATEWAY_ZERO_COST_CONFIRMED": "true",
         }
         result = inspect_provider_readiness(values)
-        for name in ("openrouter", "runcrate", "ai_sdk"):
+        for name in ("openrouter", "runcrate", "ai_gateway"):
             self.assertTrue(result["providers"][name]["ready"], name)
         self.assertEqual(
             result["providers"]["openrouter"]["selected_model"],

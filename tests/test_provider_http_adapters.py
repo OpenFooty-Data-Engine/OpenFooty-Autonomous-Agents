@@ -652,25 +652,25 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(openrouter.model, "meta/muse-ember-1.1:free")
         self.assertEqual(openrouter.base_url, "https://openrouter.ai/api/v1")
 
-        ai_sdk = load_provider_config("ai_sdk", {
-            "AI_SDK_BASE_URL": "http://127.0.0.1:4000/v1",
-            "AI_SDK_ZERO_COST_CONFIRMED": "true",
-            "AI_SDK_FREE_MODELS": "openai/gpt-oss-120b",
+        ai_gateway = load_provider_config("ai_gateway", {
+            "AI_GATEWAY_BASE_URL": "http://127.0.0.1:4000/v1",
+            "AI_GATEWAY_ZERO_COST_CONFIRMED": "true",
+            "AI_GATEWAY_FREE_MODELS": "openai/gpt-oss-120b",
         })
-        self.assertEqual(ai_sdk.model, "openai/gpt-oss-120b")
-        self.assertEqual(ai_sdk.base_url, "http://127.0.0.1:4000/v1")
-        self.assertEqual(ai_sdk.api_key, "")
+        self.assertEqual(ai_gateway.model, "openai/gpt-oss-120b")
+        self.assertEqual(ai_gateway.base_url, "http://127.0.0.1:4000/v1")
+        self.assertEqual(ai_gateway.api_key, "")
 
-    def test_ai_sdk_is_keyless_and_sends_no_authorization_header(self):
+    def test_ai_gateway_is_keyless_and_sends_no_authorization_header(self):
         with patch.dict(os.environ, {
-            "AI_SDK_BASE_URL": "http://127.0.0.1:4000/v1",
-            "AI_SDK_ZERO_COST_CONFIRMED": "true",
-            "AI_SDK_FREE_MODELS": "openai/gpt-oss-120b",
+            "AI_GATEWAY_BASE_URL": "http://127.0.0.1:4000/v1",
+            "AI_GATEWAY_ZERO_COST_CONFIRMED": "true",
+            "AI_GATEWAY_FREE_MODELS": "openai/gpt-oss-120b",
         }, clear=True), patch(
             "openfooty_agents.providers.http_adapters._post",
             return_value={"choices": [{"message": {"content": "OK"}}]},
         ) as post:
-            result = generate("ai_sdk", "Say OK")
+            result = generate("ai_gateway", "Say OK")
         self.assertEqual(result.text, "OK")
         self.assertEqual(post.call_args.args[0], "http://127.0.0.1:4000/v1/chat/completions")
         self.assertNotIn("Authorization", post.call_args.args[2])

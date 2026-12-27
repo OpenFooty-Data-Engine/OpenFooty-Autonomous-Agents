@@ -37,7 +37,7 @@ class CooldownLedgerTests(unittest.TestCase):
         self.assertEqual(self.ledger().snapshot(), {})
 
     def test_cooldown_is_bounded(self):
-        expiry = self.ledger().defer("ai_sdk", 10**9)
+        expiry = self.ledger().defer("ai_gateway", 10**9)
         self.assertEqual(expiry, NOW + timedelta(seconds=MAX_COOLDOWN_SECONDS))
 
     def test_concurrent_defers_keep_every_provider(self):
