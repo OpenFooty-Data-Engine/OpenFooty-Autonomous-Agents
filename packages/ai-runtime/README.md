@@ -87,6 +87,11 @@ timeout, dropped connection, a 5xx or a body that is not JSON),
 (non-loopback URL or a short token, so nothing was sent). Records carry lengths and digests, never the prompt, the completion or the
 token, so they are safe to attach to a run summary.
 
+`python -m openfooty_agents.providers.ai_runtime_parity <log>` turns those records
+into the promotion table: identical/differs/refused/unavailable per provider, the
+identical rate over answered calls only, and a non-zero exit when the rate is below
+`--require-identical-rate` (default 0.9).
+
 The Python answer is what the caller receives in every case, and an unreachable
 sidecar changes only the record. Unset `AI_RUNTIME` to remove the sidecar from the
 process entirely.

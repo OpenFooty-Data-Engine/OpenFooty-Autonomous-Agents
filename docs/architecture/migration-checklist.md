@@ -127,6 +127,10 @@ Full design in [ai-sdk-integration-plan.md](ai-sdk-integration-plan.md). Condens
   Proof: `tests/test_ai_runtime_shadow.py` — real loopback endpoint for both routes, one test driving a
   real provider call and asserting the record, one killing the sidecar mid-run and asserting the Python
   answer survives. Rollback exercised in the same file: with `AI_RUNTIME` unset no socket is opened.
+  Landed next: `openfooty_agents/providers/ai_runtime_parity.py` reads the JSONL log and prints the
+  promotion table (identical/differs/refused/unavailable per provider, identical rate over answered
+  calls only) and exits non-zero below `--require-identical-rate` (default 0.9), so promotion is a
+  command with an exit code rather than an opinion.
   Still open in Phase 4: measured parity on the real fixtures, a second model lane (Test C) and the
   sidecar as a *primary* route for one task class.
 - [ ] Router/breaker + routing log persisted into the task record.
