@@ -27,6 +27,7 @@ _T = TypeVar("_T")
 
 from openfooty_agents.coordinator.failures import LEASE_EXPIRED, validate_failure_class
 from openfooty_agents.coordinator.scheduler import Task, TaskStatus, WorkItem, validate_task
+from openfooty_agents.policies.repository_registry import snapshot_for
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,9 @@ class TaskClaim:
     owner: str
     claimed_at: str
     expires_at: str
+    # The registry decision in force when the lease was taken. A later edit to
+    # config/repositories.json cannot widen a claim that is already running.
+    access: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -185,6 +189,7 @@ def claim_task(
         owner=owner.strip(),
         claimed_at=current.isoformat(),
         expires_at=(current + timedelta(seconds=lease_seconds)).isoformat(),
+        access=snapshot_for(task.repository),
     )
     tasks[task_id] = replace(task, status=TaskStatus.RUNNING, owner=owner.strip())
     updated = LedgerSnapshot(

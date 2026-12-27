@@ -10,6 +10,13 @@ from enum import Enum
 import re
 from typing import Iterable
 
+from openfooty_agents.policies.repository_registry import (
+    ACCESS_DENIED,
+    ACCESS_REVIEW_ONLY,
+    access_for,
+    is_valid_repository_name,
+)
+
 
 class Role(str, Enum):
     COORDINATOR = "coordinator"
@@ -101,40 +108,33 @@ ALLOWED_REPOSITORIES = frozenset({
 # tests and an explicit path allowlist; this set only removes the code-level
 # per-repository gate.
 ALLOWED_ORGANIZATIONS = frozenset({"OpenFooty-Data-Engine"})
-_ALLOWED_ORGANIZATION_KEYS = frozenset(org.casefold() for org in ALLOWED_ORGANIZATIONS)
 
 # Repositories in this set may be inspected for exact-head review evidence only.
 # They must never receive a runtime execution profile or enter repair dispatch.
 REVIEW_ONLY_REPOSITORIES = frozenset({
     "OpenFooty-Data-Engine/OpenFooty-Autonomous-Agents",
 })
-_REVIEW_ONLY_KEYS = frozenset(repo.casefold() for repo in REVIEW_ONLY_REPOSITORIES)
 _SHA = re.compile(r"^[0-9a-f]{40}$")
-_OWNER_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}\Z")
-_REPOSITORY_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\Z")
 
 
 def is_allowed_repository(repository: str) -> bool:
-    """Return whether a repository is in the approved project scope."""
-    if not isinstance(repository, str):
+    """Return whether a repository is in the approved project scope.
+
+    The registry in ``config/repositories.json`` is the authority; the module-level
+    frozensets above are its seed and a test keeps the two in step. An unreadable
+    registry denies everything rather than falling back to the seed, so a broken
+    configuration cannot silently re-grant a repository somebody revoked.
+    """
+    if not is_valid_repository_name(repository):
         return False
-    owner, separator, name = repository.partition("/")
-    if (
-        not separator or not owner or not name or "/" in name
-        or _OWNER_PART.fullmatch(owner) is None
-        or _REPOSITORY_PART.fullmatch(name) is None
-        or name in {".", ".."}
-    ):
-        return False
-    return (
-        repository in ALLOWED_REPOSITORIES
-        or owner.casefold() in _ALLOWED_ORGANIZATION_KEYS
-    )
+    return access_for(repository) != ACCESS_DENIED
 
 
 def is_review_only_repository(repository: str) -> bool:
     """Return whether a repository is restricted to exact-head review evidence."""
-    return isinstance(repository, str) and repository.casefold() in _REVIEW_ONLY_KEYS
+    if not is_valid_repository_name(repository):
+        return False
+    return access_for(repository) == ACCESS_REVIEW_ONLY
 
 
 def permits(role: Role | str, action: Action | str) -> bool:

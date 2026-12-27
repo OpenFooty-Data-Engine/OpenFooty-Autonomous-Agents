@@ -1,7 +1,7 @@
 # Migration and implementation checklist
 
-**Status:** Phase 1 items 1.2 (taxonomy) and 1.3 (superseded-run alerts) are implemented on
-`feature/failure-taxonomy-and-alert-lifecycle`; everything else below is still a plan.
+**Status:** Phase 0 (0.2 provider rename), Phase 1 items 1.2 (taxonomy) and 1.3 (superseded-run
+alerts) and Phase 2 (repository registry) are implemented; the rest below is still a plan.
 **Baseline:** `main@3c8e3c46fb06`; `python3 -m unittest discover -s tests -q` → 1203 tests, OK (73.5 s).
 
 Ordering rule: **reliability before capability.** Every item in Phase 1 is failure bookkeeping that already exists in production; every item in Phases 3–5 adds load to it. Doing it the other way multiplies the failure mode the ledger already shows (106 of 150 failures are evidence/ancestry bookkeeping, not coding).
@@ -70,15 +70,38 @@ Proof: `tests/test_evidence_gate_parity.py` extended to compare both readers ove
 DoD: the workflow's conclusion is meaningful for 7 consecutive runs.
 Proof: run URLs.
 
-## Phase 2 — Repository authorisation registry (Part 6)
+## Phase 2 — Repository authorisation registry (Part 6) — done
 
-- [ ] `config/repositories.json` with the schema in [target-architecture-system.md](target-architecture-system.md) §8, **seeded from today's `ALLOWED_REPOSITORIES`, `ALLOWED_ORGANIZATIONS`, `merge_policy.json` and `runtime_policy.json`** — migration must not change any current permission.
-- [ ] `role_contract.is_allowed_repository()` reads the registry; absent = denied.
-- [ ] Permission snapshot recorded on the task at claim time; a later registry edit cannot widen a running task.
-- [ ] Access audit: a command that prints, for each repository, the effective permissions and the source line that granted them.
+- [x] `config/repositories.json` with the schema in [target-architecture-system.md](target-architecture-system.md) §8, **seeded from today's `ALLOWED_REPOSITORIES`, `ALLOWED_ORGANIZATIONS`, `merge_policy.json` and `runtime_policy.json`** — migration must not change any current permission.
+- [x] `role_contract.is_allowed_repository()` reads the registry; absent = denied.
+- [x] Permission snapshot recorded on the task at claim time; a later registry edit cannot widen a running task.
+- [x] Access audit: a command that prints, for each repository, the effective permissions and the source line that granted them.
 
 DoD: adding a repository is a registry-only diff; removing one revokes access on the next claim.
 Proof: `tests/test_repository_registry.py` (grant, revoke, wildcard, absent); `python -m openfooty_agents.policies.access_audit` output attached.
+
+How it works: `config/repositories.json` is an ordered grant list, first match wins, so
+`{"pattern": "org/repo", "access": "denied"}` placed above `{"pattern": "org/*"}` revokes the
+wildcard for that one repository without a code change. `access` is one of `execute`,
+`review_only`, `inspect` (read-only: eligible for inspection, never for execution without a
+runtime profile) or `denied`. An unreadable registry denies everything rather than falling back
+to the compiled seed, so a broken file cannot silently re-grant a revoked repository.
+
+The seed is parity-tested, not trusted: `tests/test_repository_registry.py` compares the registry
+with `ALLOWED_REPOSITORIES`, `REVIEW_ONLY_REPOSITORIES` and `runtime_policy.json.execution_targets`,
+so the two cannot drift while the constants remain published for importers.
+
+`TaskClaim.access` carries the decision in force when the lease was taken
+(`{repository, access, pattern, registry_version}`), so a registry edit mid-task cannot widen a
+running claim; the field is optional, and an older ledger payload without it still decodes.
+
+Nothing was revoked in this change. Today's effective permissions are identical: the same five
+repositories are allowed, `OpenFooty-Autonomous-Agents` is still review-only, and any other
+`OpenFooty-Data-Engine` repository is still inspectable.
+
+Outstanding for Test I: the refusal path now exists at claim, review and completion, but the
+"unauthorised write refused with a readable reason" demonstration needs the write path from Phase
+3 to be exercised against a repository that the registry denies.
 
 **Test A (independence)** and **Test I (permissions)** are satisfiable at the end of this phase for read-only inspection; write paths need Phase 3.
 
