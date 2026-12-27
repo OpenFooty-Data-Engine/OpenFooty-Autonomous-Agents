@@ -54,12 +54,41 @@ credential for that provider from its own environment.
 | `AI_SDK_ALLOWED_MODELS` | sidecar | comma-separated `provider:model` pairs; anything else is `400` |
 | `AI_RUNTIME_TOKEN` | sidecar, Python client | bearer token, at least 16 characters, loopback only |
 | `AI_RUNTIME_PORT` | sidecar | port to listen on, default 8791 |
+| `AI_RUNTIME` | Python | `python` (default) or `shadow`; `shadow` replays each answered request here and records the comparison |
+| `AI_RUNTIME_URL` | Python | sidecar address for the shadow run, default `http://127.0.0.1:8791`; must be loopback |
+| `AI_RUNTIME_SHADOW_TIMEOUT_SECONDS` | Python | shadow call timeout, default 20 |
+| `OPENFOOTY_AI_RUNTIME_PARITY_LOG` | Python | append shadow records to this JSONL file instead of stdout |
 | `AI_GATEWAY_BASE_URL` | `ai-gateway` provider | the owner's OpenAI-compatible gateway |
 | `AI_GATEWAY_API_KEY` | `ai-gateway` provider | optional; with no key no Authorization header is sent |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | `workers-ai` provider | account-scoped Workers AI URL |
 | `GEMINI_API_KEY` | `gemini` provider | Gemini's OpenAI-compatible surface |
 | `NVIDIA_API_KEY`, `NVIDIA_BASE_URL` | `nvidia` provider | NIM; the base URL may be repinned |
 | `AI_SDK_BASE_URL`, `AI_SDK_API_KEY` | `openai-compatible` provider | any other OpenAI-compatible endpoint |
+
+### Shadow mode
+
+`AI_RUNTIME=shadow` is how the sidecar earns its place. The Python lane answers
+first; then `openfooty_agents/providers/ai_runtime_shadow.py` sends the same request
+here and writes one record comparing the two:
+
+```json
+{"event":"ai_runtime_shadow","provider":"ai_gateway","sidecar_provider":"ai-gateway",
+ "model":"openai/gpt-oss-120b","mode":"text",
+ "python":{"ok":true,"chars":812,"sha256":"f0c1..."},
+ "sidecar":{"ok":true,"chars":805,"sha256":"ab34...","identical":false},
+ "parity":"differs","duration_ms":1840}
+```
+
+`parity` is one of `identical`, `differs`, `refused` (the sidecar answered 4xx: its
+zero-cost gate, its allowlist or a malformed body), `unavailable` (no status at all:
+not listening, timeout, 5xx), `unsupported_provider` (a Python platform with no
+sidecar route) or `misconfigured` (non-loopback URL or a short token, so nothing was
+sent). Records carry lengths and digests, never the prompt, the completion or the
+token, so they are safe to attach to a run summary.
+
+The Python answer is what the caller receives in every case, and an unreachable
+sidecar changes only the record. Unset `AI_RUNTIME` to remove the sidecar from the
+process entirely.
 
 So a request for `{"provider": "ai-gateway", "model": "openai/gpt-oss-120b"}`
 needs `AI_GATEWAY_BASE_URL`, and `AI_SDK_ALLOWED_MODELS` must contain

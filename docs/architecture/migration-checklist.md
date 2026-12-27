@@ -121,7 +121,14 @@ Full design in [ai-sdk-integration-plan.md](ai-sdk-integration-plan.md). Condens
 
 - [x] Rename `ai_sdk` provider entry to `ai_gateway` (0.2). The id, its `AI_GATEWAY_*` variables and the workflow mappings moved together; `AI_SDK_*` now belongs to `packages/ai-runtime` alone. Operators must rename `AI_SDK_BASE_URL`, `AI_SDK_MODEL`, `AI_SDK_FREE_MODELS` and `AI_SDK_ZERO_COST_CONFIRMED` to their `AI_GATEWAY_*` equivalents.
 - [ ] `packages/ai-runtime/` skeleton: server, provider registry, schemas, classification parity, mock-gateway tests, CI job on Node 24.
-- [ ] `AiRuntimeClient` (stdlib urllib) + `AI_RUNTIME=shadow` wiring at one call site.
+- [x] `AiRuntimeClient` (stdlib urllib) + `AI_RUNTIME=shadow` wiring at one call site.
+  Landed: the client (PR #825) and the shadow runner in `openfooty_agents/providers/ai_runtime_shadow.py`,
+  wired into `generate_with_fallback` (the single funnel every model call passes through).
+  Proof: `tests/test_ai_runtime_shadow.py` — real loopback endpoint for both routes, one test driving a
+  real provider call and asserting the record, one killing the sidecar mid-run and asserting the Python
+  answer survives. Rollback exercised in the same file: with `AI_RUNTIME` unset no socket is opened.
+  Still open in Phase 4: measured parity on the real fixtures, a second model lane (Test C) and the
+  sidecar as a *primary* route for one task class.
 - [ ] Router/breaker + routing log persisted into the task record.
 - [ ] Expand seats only on parity evidence; high-risk review last and only with approval.
 

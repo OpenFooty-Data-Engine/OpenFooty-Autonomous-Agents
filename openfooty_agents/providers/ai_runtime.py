@@ -31,6 +31,9 @@ class RuntimeReply:
     kind: FailureKind | None = None
     detail: str = ""
     usage: dict[str, Any] | None = None
+    # Present only when the sidecar answered with an HTTP status; a transport
+    # failure leaves it None, which callers use to tell a refusal from an outage.
+    status_code: int | None = None
 
 
 def _is_loopback(host: str) -> bool:
@@ -116,12 +119,16 @@ class AiRuntimeClient:
         except urllib.error.HTTPError as error:
             detail = self._error_detail(error)
             if error.code == 401:
-                return RuntimeReply(False, kind=FailureKind.PERMISSION, detail=detail)
+                return RuntimeReply(False, kind=FailureKind.PERMISSION, detail=detail,
+                                    status_code=error.code)
             if error.code == 429:
-                return RuntimeReply(False, kind=FailureKind.QUOTA_EXHAUSTED, detail=detail)
+                return RuntimeReply(False, kind=FailureKind.QUOTA_EXHAUSTED, detail=detail,
+                                    status_code=error.code)
             if error.code >= 500:
-                return RuntimeReply(False, kind=FailureKind.TRANSIENT, detail=detail)
-            return RuntimeReply(False, kind=FailureKind.CONFIGURATION, detail=detail)
+                return RuntimeReply(False, kind=FailureKind.TRANSIENT, detail=detail,
+                                    status_code=error.code)
+            return RuntimeReply(False, kind=FailureKind.CONFIGURATION, detail=detail,
+                                status_code=error.code)
         except (socket.timeout, TimeoutError):
             return RuntimeReply(False, kind=FailureKind.TRANSIENT, detail="ai runtime timed out")
         except urllib.error.URLError as error:

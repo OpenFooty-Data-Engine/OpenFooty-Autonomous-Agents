@@ -18,6 +18,7 @@ from urllib.request import Request, urlopen
 from openfooty_agents.providers.cooldowns import (
     DAILY_QUOTA_COOLDOWN_SECONDS, TRANSIENT_COOLDOWN_SECONDS,
 )
+from openfooty_agents.providers.ai_runtime_shadow import observe as observe_shadow
 from openfooty_agents.providers.routing import FailureKind, classify_failure, choose_next
 
 _MAX_INLINE_RETRY_AFTER_SECONDS = 30.0
@@ -767,6 +768,12 @@ def generate_with_fallback(
             _record_usage(current, "success")
             if cooldown_ledger is not None:
                 cooldown_ledger.clear(current)
+            # AI_RUNTIME=shadow replays this request on the sidecar and records the
+            # comparison; the answer returned here is the Python lane's either way.
+            observe_shadow(
+                provider=current, model=response.model, prompt=prompt,
+                python_text=response.text, schema=response_schema,
+            )
             return response
         except ProviderError as exc:
             _record_usage(current, exc.kind.value)
