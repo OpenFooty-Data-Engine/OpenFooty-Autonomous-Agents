@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -108,6 +109,38 @@ class AiRuntimeClientTests(unittest.TestCase):
         reply = self.client.generate(provider="gemini", model="m", prompt="hi")
         self.assertEqual(reply.kind, FailureKind.CONFIGURATION)
         self.assertIn("ZERO_COST", reply.detail)
+
+    def test_a_200_that_says_not_ok_carries_its_status(self):
+        """A refusal inside a 200 is an answer, so it must not look like an outage."""
+        _Stub.body = {"ok": False, "kind": "permission", "detail": "model filtered the request"}
+        reply = self.client.generate(provider="gemini", model="m", prompt="hi")
+        self.assertFalse(reply.ok)
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.kind, FailureKind.PERMISSION)
+
+    def test_a_connection_dropped_mid_reply_is_transient_and_does_not_raise(self):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+
+        def accept_and_drop():
+            connection, _ = listener.accept()
+            # Read the request line then close without sending a status line.
+            connection.recv(4096)
+            connection.close()
+
+        thread = threading.Thread(target=accept_and_drop, daemon=True)
+        thread.start()
+        client = AiRuntimeClient(f"http://127.0.0.1:{listener.getsockname()[1]}", TOKEN, timeout_seconds=5)
+        try:
+            reply = client.generate(provider="gemini", model="m", prompt="hi")
+        finally:
+            listener.close()
+            thread.join(timeout=5)
+        self.assertFalse(reply.ok)
+        self.assertEqual(reply.kind, FailureKind.TRANSIENT)
+        self.assertIsNone(reply.status_code)
+        self.assertIn("transport", reply.detail)
 
     def test_a_server_error_is_transient(self):
         _Stub.status = 503
