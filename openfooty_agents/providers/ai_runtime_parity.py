@@ -110,7 +110,9 @@ def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
     try:
         records, unreadable = read_records(arguments.log)
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
+        # A log truncated mid-character by a killed process is unreadable in the
+        # same way a missing one is, and must not arrive as a traceback.
         print(json.dumps({"ok": False, "error": "parity_log_unreadable", "detail": str(exc)}))
         return 2
     if not records:

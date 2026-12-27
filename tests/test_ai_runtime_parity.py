@@ -134,6 +134,16 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(payload["total"]["identical"], 1)
         self.assertEqual(payload["required_identical_rate"], ai_runtime_parity.DEFAULT_MIN_IDENTICAL_RATE)
 
+    def test_a_log_that_is_not_utf8_is_a_diagnostic_not_a_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "parity.jsonl"
+            path.write_bytes(b'{"event": "ai_runtime_shadow"}\n\xff\xfe truncated mid-character\n')
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                status = parity_main([str(path)])
+        self.assertEqual(status, 2)
+        self.assertEqual(json.loads(buffer.getvalue())["error"], "parity_log_unreadable")
+
     def test_an_empty_log_is_refused_rather_than_read_as_perfect(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "parity.jsonl"
