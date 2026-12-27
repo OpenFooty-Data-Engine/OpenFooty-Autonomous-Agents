@@ -79,11 +79,12 @@ here and writes one record comparing the two:
  "parity":"differs","duration_ms":1840}
 ```
 
-`parity` is one of `identical`, `differs`, `refused` (the sidecar answered 4xx: its
-zero-cost gate, its allowlist or a malformed body), `unavailable` (no status at all:
-not listening, timeout, 5xx), `unsupported_provider` (a Python platform with no
-sidecar route) or `misconfigured` (non-loopback URL or a short token, so nothing was
-sent). Records carry lengths and digests, never the prompt, the completion or the
+`parity` is one of `identical`, `differs`, `refused` (the sidecar considered the
+request and declined it: a 4xx from its zero-cost gate or its allowlist, or a `200`
+whose body says `ok: false`), `unavailable` (no answer at all: not listening,
+timeout, dropped connection, a 5xx or a body that is not JSON),
+`unsupported_provider` (a Python platform with no sidecar route) or `misconfigured`
+(non-loopback URL or a short token, so nothing was sent). Records carry lengths and digests, never the prompt, the completion or the
 token, so they are safe to attach to a run summary.
 
 The Python answer is what the caller receives in every case, and an unreachable

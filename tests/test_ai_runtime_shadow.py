@@ -247,6 +247,45 @@ class FailureTests(unittest.TestCase):
         self.assertEqual(json.loads(buffer.getvalue().strip())["parity"], IDENTICAL)
 
 
+    def test_a_refusal_inside_a_200_is_recorded_as_refused(self) -> None:
+        """The sidecar answering ok=false is a decision, not an outage."""
+        with _Server({"ok": False, "kind": "permission", "detail": "model refused"}) as server:
+            record = quiet(
+                observe, provider="gemini", model="m", prompt=PROMPT, python_text="t",
+                environ=_environ(server.url),
+            )[0]
+        self.assertEqual(record["parity"], REFUSED)
+        self.assertEqual(record["sidecar"]["status_code"], 200)
+
+    def test_a_server_error_is_recorded_as_unavailable(self) -> None:
+        with _Server({"ok": False, "kind": "transient", "detail": "provider down"}, status=503) as server:
+            record = quiet(
+                observe, provider="gemini", model="m", prompt=PROMPT, python_text="t",
+                environ=_environ(server.url),
+            )[0]
+        self.assertEqual(record["parity"], UNAVAILABLE)
+
+    def test_the_token_budget_reaches_the_replay(self) -> None:
+        with _Server({"ok": True, "text": "t"}) as server:
+            quiet(
+                observe, provider="gemini", model="m", prompt=PROMPT, python_text="t",
+                max_output_tokens=512, environ=_environ(server.url),
+            )
+        self.assertEqual(server.received[0]["body"]["max_output_tokens"], 512)
+
+    def test_a_client_that_raises_is_recorded_and_swallowed(self) -> None:
+        class _Exploding:
+            def generate(self, **kwargs):
+                raise RuntimeError("boom, with detail that must not leak")
+
+        record = quiet(
+            observe, provider="gemini", model="m", prompt=PROMPT, python_text="t",
+            environ={"AI_RUNTIME": "shadow"}, client=_Exploding(),
+        )[0]
+        self.assertEqual(record["parity"], UNAVAILABLE)
+        self.assertEqual(record["sidecar"]["detail"], "RuntimeError")
+        self.assertNotIn("boom", json.dumps(record))
+
 class ClientAndHookTests(unittest.TestCase):
     def test_the_hook_is_wired_into_the_fallback_funnel(self) -> None:
         """A real provider call must leave a shadow record when the mode is on."""

@@ -143,6 +143,7 @@ def observe(
     python_text: str,
     schema: dict[str, Any] | None = None,
     system: str | None = None,
+    max_output_tokens: int | None = None,
     environ: Mapping[str, str] | None = None,
     client: AiRuntimeClient | None = None,
 ) -> dict[str, Any] | None:
@@ -175,16 +176,24 @@ def observe(
             record["duration_ms"] = 0
             record_path(record, config)
             return record
-    reply = client.generate(
-        provider=sidecar_provider, model=model, prompt=prompt,
-        system=system, schema=schema,
-    )
+    try:
+        reply = client.generate(
+            provider=sidecar_provider, model=model, prompt=prompt,
+            system=system, schema=schema, max_output_tokens=max_output_tokens,
+        )
+    except Exception as exc:  # noqa: BLE001 - an observer must never fail its cycle
+        record["sidecar"] = {"ok": False, "kind": "unexplained", "detail": type(exc).__name__}
+        record["parity"] = UNAVAILABLE
+        record["duration_ms"] = int((time.monotonic() - started) * 1000)
+        record_path(record, config)
+        return record
     record["sidecar"] = compare_reply(python_text, reply)
     if reply.ok:
         record["parity"] = IDENTICAL if record["sidecar"]["identical"] else DIFFERS
-    elif reply.status_code is not None and 400 <= reply.status_code < 500:
-        # A 4xx is the sidecar declining this request (zero-cost gate, allowlist,
-        # malformed body). A transport failure has no status and is an outage.
+    elif reply.status_code is not None and reply.status_code < 500:
+        # The sidecar considered the request and declined it: a 4xx, or a 200 whose
+        # body says ok=false (a model-level refusal). Anything without a status, or
+        # a 5xx, means the lane could not answer and is an outage.
         record["parity"] = REFUSED
     else:
         record["parity"] = UNAVAILABLE

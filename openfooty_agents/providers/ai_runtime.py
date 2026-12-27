@@ -6,6 +6,7 @@ changes provider is written to the ledger by the code that owns the ledger.
 """
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import socket
@@ -115,7 +116,7 @@ class AiRuntimeClient:
         )
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:
-                return self._reply(json.loads(response.read().decode("utf-8")))
+                return self._reply(json.loads(response.read().decode("utf-8")), status_code=200)
         except urllib.error.HTTPError as error:
             detail = self._error_detail(error)
             if error.code == 401:
@@ -146,6 +147,13 @@ class AiRuntimeClient:
             return RuntimeReply(
                 False, kind=FailureKind.INVALID_OUTPUT, detail=f"ai runtime reply is not JSON: {error}"
             )
+        except (OSError, http.client.HTTPException) as error:
+            # A sidecar that closes the connection mid-reply, resets it, or sends a
+            # short body is a transport failure like any other: the caller gets a
+            # transient reply, never an exception it did not ask to handle.
+            return RuntimeReply(
+                False, kind=FailureKind.TRANSIENT, detail=f"ai runtime transport failed: {type(error).__name__}"
+            )
 
     @staticmethod
     def _error_detail(error: urllib.error.HTTPError) -> str:
@@ -157,22 +165,27 @@ class AiRuntimeClient:
         return detail if isinstance(detail, str) else f"ai runtime returned HTTP {error.code}"
 
     @staticmethod
-    def _reply(body: dict[str, Any]) -> RuntimeReply:
+    def _reply(body: dict[str, Any], *, status_code: int | None = None) -> RuntimeReply:
         if not isinstance(body, dict):
             return RuntimeReply(
-                False, kind=FailureKind.INVALID_OUTPUT, detail="ai runtime reply is not an object"
+                False, kind=FailureKind.INVALID_OUTPUT, detail="ai runtime reply is not an object",
+                status_code=status_code,
             )
         usage = body.get("usage")
         if not body.get("ok"):
+            # A 200 carrying ok=false is the sidecar declining the request, so the
+            # status travels with the reply and callers can tell it from an outage.
             return RuntimeReply(
                 False,
                 kind=_kind_from(body.get("kind")),
                 detail=str(body.get("detail", "")),
                 usage=usage if isinstance(usage, dict) else None,
+                status_code=status_code,
             )
         return RuntimeReply(
             True,
             text=body.get("text") or "",
             value=body.get("value"),
             usage=usage if isinstance(usage, dict) else None,
+            status_code=status_code,
         )

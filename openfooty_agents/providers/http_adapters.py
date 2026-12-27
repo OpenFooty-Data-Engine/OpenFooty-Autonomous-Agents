@@ -773,6 +773,7 @@ def generate_with_fallback(
             observe_shadow(
                 provider=current, model=response.model, prompt=prompt,
                 python_text=response.text, schema=response_schema,
+                max_output_tokens=max_tokens,
             )
             return response
         except ProviderError as exc:
