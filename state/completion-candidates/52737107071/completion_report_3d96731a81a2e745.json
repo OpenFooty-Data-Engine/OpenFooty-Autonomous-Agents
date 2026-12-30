@@ -1,0 +1,113 @@
+{
+  "coverage": {
+    "deferred_items": 0,
+    "investigated_items": 20,
+    "investigated_share": 1.0,
+    "queue_items_total": 20
+  },
+  "current_season": null,
+  "generated_at_utc": "2026-12-30T11:12:46.322517Z",
+  "groups": [
+    {
+      "abstain_reasons": {
+        "DEFERRED_PROVIDER_COOLDOWN": 8
+      },
+      "abstained": 8,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "eng-pl",
+      "dataset": "fixtures",
+      "field_name": "round",
+      "proposed": 8,
+      "provider": "canonical,premierleague-official",
+      "queued_incomplete": 8,
+      "reject_reasons": {},
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {
+        "DEFERRED_PROVIDER_COOLDOWN": 3
+      },
+      "abstained": 3,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "es-laliga",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 3,
+      "provider": "canonical,football-data-org,laliga-official,raw",
+      "queued_incomplete": 3,
+      "reject_reasons": {},
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {
+        "DEFERRED_PROVIDER_COOLDOWN": 3
+      },
+      "abstained": 3,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "fr-ligue-1",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 3,
+      "provider": "canonical,football-data-org,lfp-official,raw",
+      "queued_incomplete": 3,
+      "reject_reasons": {},
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {
+        "DEFERRED_PROVIDER_COOLDOWN": 5
+      },
+      "abstained": 5,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "it-serie-a",
+      "dataset": "fixtures",
+      "field_name": "kickoff_time_local",
+      "proposed": 5,
+      "provider": "canonical,football-data-org,lega-serie-a-official,raw",
+      "queued_incomplete": 5,
+      "reject_reasons": {},
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 0
+    },
+    {
+      "abstain_reasons": {
+        "DEFERRED_PROVIDER_COOLDOWN": 1
+      },
+      "abstained": 1,
+      "accepted": 0,
+      "accepted_share_of_queued": 0.0,
+      "competition_id": "pt-primeira-liga",
+      "dataset": "fixtures",
+      "field_name": "round",
+      "proposed": 1,
+      "provider": "canonical,liga-portugal-official",
+      "queued_incomplete": 1,
+      "reject_reasons": {},
+      "rejected": 0,
+      "verified_completeness_after_if_promoted": 0
+    }
+  ],
+  "queue_sha256": "5e6f83a2cc49885fe578f0d79131c8aec408b73b1213f451bf14f2490c7c5a5f",
+  "queue_summary": {},
+  "report_sha256": "3d96731a81a2e745f385d431459a9bf87025311c605ec000b1b2dd5d2a1ae8f5",
+  "report_version": "completion-report-v1",
+  "summary": {
+    "abstain_reasons": {
+      "DEFERRED_PROVIDER_COOLDOWN": 20
+    },
+    "abstained": 20,
+    "accepted": 0,
+    "important_limit": "verified_completeness_after_if_promoted counts accepted candidates only. No candidate is promoted by this report; canonical fixtures and results are unchanged.",
+    "proposed": 20,
+    "queued_incomplete": 20,
+    "reject_reasons": {},
+    "rejected": 0
+  }
+}
